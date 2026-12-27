@@ -1,0 +1,1 @@
+{"compilerOptions":{"target":"esnext","module":"esnext","moduleResolution":"bundler","strict":true,"noUncheckedIndexedAccess":true,"allowImportingTsExtensions":true,"noEmit":true,"skipLibCheck":true}}

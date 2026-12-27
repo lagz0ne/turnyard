@@ -1,0 +1,19 @@
+<svg class="chart" viewBox="0 0 380 452" role="img" aria-label="State chart: Waits, Running, Needs you, Done">
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z"/></marker></defs>
+<text x="190" y="14" text-anchor="middle">You send a task</text>
+<g fill="none" stroke="#111" stroke-width="1.5">
+<path d="M190 20V42" marker-end="url(#a)"/><path d="M190 100V160" marker-end="url(#a)"/><path d="M190 216V276" marker-end="url(#a)"/>
+<path d="M66 304H34V190H64" marker-end="url(#a)"/><path d="M314 190H346V420H316" marker-end="url(#a)"/></g>
+<rect x="66" y="44" width="248" height="56" fill="#fff" stroke="#111" stroke-width="1.5"/>
+<rect x="66" y="162" width="248" height="54" fill="#111"/>
+<rect x="66" y="278" width="248" height="54" fill="#d8180c"/>
+<rect x="66" y="394" width="248" height="52" fill="#f4f4f3" stroke="#111" stroke-width="1.5"/>
+<text x="80" y="68">Waits in its thread</text><text x="80" y="87" class="m">edit it, move it, or take it back</text>
+<text x="80" y="186" class="w">Running</text><text x="80" y="204" class="m" style="fill:#fff">the agent opens the links now</text>
+<text x="80" y="302" class="w">Needs you</text><text x="80" y="320" class="m" style="fill:#fff">a question or a fault</text>
+<text x="80" y="417">Done</text><text x="80" y="435" class="m">the result is new until you read it</text>
+<text x="200" y="126" class="m">it is first in its thread,</text><text x="200" y="143" class="m">and a place is free</text>
+<text x="200" y="252" class="m">it cannot go on</text>
+<text transform="translate(24 290) rotate(-90)" class="m">you answer</text>
+<text transform="translate(360 262) rotate(90)" class="m">the turn ends</text>
+</svg>
