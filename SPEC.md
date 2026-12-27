@@ -350,6 +350,7 @@ send  ({ thread, id, text, with, how })
 answer({ thread, question, value })
 stop  ({ thread })
 branch({ thread, after, id, text })
+use   ({ thread, account })
 read  ({ thread, after })
 follow({ thread, tell, want })
 
@@ -628,20 +629,50 @@ $ turnyard join --code 7KQ2-M9 \
 | Level | When | What |
 |---|---|---|
 | Sign of life | With each beat. | Free places. |
-| Look | At join, when the agent's program changed, each 30 minutes, or when you press. | Version, sign-in, models, skills. No model call, and no settings of the project. |
+| Look | At join, when the agent's program changed, each 30 minutes, or when you press. | Version, the sign-in of each account, models, skills. No model call, and no settings of the project. |
 | Try | Only when you press. | One short real turn. |
 
 Each fact has its time, and the page shows it: "ready, 12 minutes ago". A turn that fails with "signed out" changes the fact at once.
 
 ## 14. Accounts and other servers
 
-**You choose the account when you start a thread.** At a limit the thread waits and shows the time. It never takes another account by itself.
+**A project lists its accounts, and a thread uses one of them at a time.** At a limit the thread waits and shows the time. It never takes another account by itself.
 
 | Account | The secret is | Works on |
 |---|---|---|
 | API key | On our server. The agent gets a pass. | Each host. |
 | Your Claude or ChatGPT plan | On the host where you signed in, in the agent's own folder. Our server never gets it. | That host only. Sign in once on each host. |
 | GitHub | On our server. The gate uses a pass for one repository, for one hour. | Each host. |
+
+**Give and switch.** You give accounts to a project. You choose one of them when you start a thread, and you can change it later:
+
+```ts
+// what this project may use
+project({
+  name: "shop",
+  accounts: ["work", "home"],
+})
+
+// your tap: from the next run on
+use({ thread: "shop-1",
+  account: "home" })
+```
+
+- Several containers on one host can use the same account at the same time, or different ones.
+- A container gets only the account of its thread. It cannot see that there are others.
+- A switch starts a new container for the next run. The session, the folder and the waiting tasks stay. A running run ends with the account that it started with.
+- The page says before a switch what it costs: the next call reads the whole session again with no cache, and the model can lose its own earlier thinking.
+- The agent must be the same. An account of another provider is for another thread.
+- A child thread can use only the accounts of its project.
+- The pass names the account. The gate refuses a call that comes with another one.
+- When you take an account back, no new run starts with it, and its passes end.
+
+How a container gets a plan, which stays on its host:
+
+| Agent | What the container gets | Who renews it |
+|---|---|---|
+| Claude Code | A token that you make once with `claude setup-token`, as a variable of the run. | You, once a year. The page warns you a month before. |
+| Codex | The folder of the account, with the sessions of this thread inside it. Never a copy, and never the file alone. | The host, with Codex itself, before a run. One at a time for each account. |
 
 **One gate for all agents.** Each model call of Claude Code, Codex and our own loop goes through the same capsule, `gate`. It runs in two places:
 
@@ -666,7 +697,7 @@ gate({ adds: "nothing" })
 - The gate knows two forms of a call: Anthropic Messages and OpenAI Responses. It does not change one into the other.
 - It sends the text of a call on as it came, byte for byte. So the cache of the provider still works.
 - The agent signs in with its own program and renews that sign-in. The gate sees it only while a call passes. It never writes it to a file, a line, a log or a trace.
-- A plan works only for its owner, and only in the agent that it belongs to: a Claude plan in Claude Code, a ChatGPT plan in Codex. No sharing, and no change from one plan to another.
+- A plan works only for its owner, and only in the agent that it belongs to: a Claude plan in Claude Code, a ChatGPT plan in Codex. No sharing between people, and the app never changes from one plan to another by itself.
 - An agent that cannot take another address calls its model directly. The thread then shows only what the agent tells us.
 
 **Other MCP servers** go through the mediator. You sign in once, on the page.
@@ -808,7 +839,8 @@ last run  r-31  trace 5f0c...
 - Keys are sealed on disk. Only the gate on the server and the mediator open them, in memory.
 - The mediator calls only listed servers, no private addresses, and follows no redirect to another host.
 - Our server never gets the sign-in of a plan. The gate on the host sends the server only counts, limits and traces.
-- With your own plan, the agent can read its sign-in on that host. For code from strangers, use an API key.
+- With your own plan, the agent can read the sign-in of the account that its container got. For code from strangers, use an API key.
+- Threads that share a Codex account also share the small files that Codex keeps beside its sign-in. Give a secret project its own account.
 - You can stop one host, one account, or all new turns with one switch.
 - We record each approval, each use of a key and each change of a rule. No text of a task goes into the program's log.
 
@@ -868,7 +900,7 @@ What must be true in each of them:
 | 2. The page | List, thread, waiting tasks, links and copies, parts, sign-in. | You use it from your phone. |
 | 3. Real work | Claude Code on one repository, one host, a container for each thread, the gate for models and Git, on the server and on the host, the probe, subagents and background work in the turn, the saved files of each task, and branches. | You give it real work, and a kill at any time loses nothing. |
 | 4. It reaches you | Phone messages, then one bridge: Slack or GitHub. | You close the page and wait. |
-| 5. More of each | Codex and ACP, child threads, a second host, moving a thread, a second account, other MCP servers, the terminal app. | One day of work on two hosts, with Linear or GitHub as a tool. |
+| 5. More of each | Codex and ACP, child threads, a second host, moving a thread, a second account and the switch, other MCP servers, the terminal app. | One day of work on two hosts, with Linear or GitHub as a tool. |
 | 6. Many servers | Postgres, NATS, object store, three zones, a collector with alarms, updates with no stop. | A server, a copy and the main database go away, and no task is lost. |
 | 7. The first size | The gate alone, limits for each account, load. | 1,000 turns and 5,000 pages for one hour, with one zone gone. |
 
@@ -876,7 +908,7 @@ What must be true in each of them:
 
 **Left out on purpose.** Do not build these, and do not prepare for them.
 
-- The app does not choose the agent, the model or the account for you.
+- The app does not choose the agent, the model or the account for you. It also does not change accounts to get around a limit.
 - No place that keeps the sign-in of a plan and shares it between hosts, agents or people.
 - An agent does not hand its running turn to another agent.
 - No tree inside one thread. Another way is another thread.
