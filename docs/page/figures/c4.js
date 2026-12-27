@@ -19,7 +19,7 @@ app:{tab:'1 System',title:'System',say:'Who uses it, and what it talks to.',cols
   ['app','git','It gets the code and pushes branches','Git',across(1,2,r(1))],
   ['app','agent','It starts turns and gives tools','Agent SDK, App Server, ACP',across(1,2,r(2))],
   ['app','model','It passes on model calls, with the API key','HTTPS',across(1,2,r(3))],
-  ['agent','model','Call it with your plan','HTTPS',down(2,2,3)]]},
+  ['agent','model','Call it with your plan, through our gate on the host','HTTPS',down(2,2,3)]]},
 parts:{tab:'2 Containers',title:'Containers',say:'Each box is a program or a store. One host program runs on each machine.',cols:4,rows:7,
  edge:[[c(1,'-'),r(0,'-')],[c(3,'+'),r(0,'-')],[c(3,'+'),r(2,'+')],[c(2,'+'),r(2,'+')],[c(2,'+'),r(5,'+')],[c(2,'-'),r(5,'+')],[c(2,'-'),r(3,'+')],[c(1,'-'),r(3,'+')]],
  box:[['you','You','who','Person','',0,1,1],
@@ -42,7 +42,7 @@ parts:{tab:'2 Containers',title:'Containers',say:'Each box is a program or a sto
   ['agent','server','Uses tools, Git and the model, with a pass','MCP, Git, HTTPS',across(1,2,r(5))],
   ['server','mcp','Adds the key and sends the call or the push','MCP, Git',across(2,3,r(4))],
   ['server','model','Adds the API key and sends the call','HTTPS',across(2,3,r(5))],
-  ['agent','model','Goes there itself, when you use your plan','HTTPS',{pts:[[c(1,1),r(6,.6)],[c(3,0),r(6,.6)]],at:[c(2),r(6,.6)]}],
+  ['agent','model','With your plan: through the gate of its host','HTTPS',{pts:[[c(1,1),r(6,.6)],[c(3,0),r(6,.6)]],at:[c(2),r(6,.6)]}],
   ['server','you','Tells you when a thread needs you','push message',{pts:[[c(2,0),r(0,.4)],[c(0),r(0,.4)],[c(0),r(1,0)]],at:[c(0,1),r(0,.4)]}]],
  walk:[[0,'You write "Fix the slow search" in a thread, and add a link.'],[1,'The page sends the task.'],[2,'The server writes it into the thread. From here it cannot be lost.'],[3,'The thread goes in line. If a turn runs there, the task waits behind it.'],[5,'A host with a free place asks for work, and gets the thread.'],[5,'The host makes a folder for the thread. The code comes through the server.'],[6,'It starts the agent with your words. The link is opened now, not before.'],[7,'The agent asks the model and uses tools. It has only a pass, not a key.'],[9,'The server adds the real key and passes the model call on.'],[2,'Each piece of the text goes to the open page at once. A whole block is a line in the thread.'],[11,'The turn is over, or the agent has a question. You get a message.']]},
 doors:{tab:'3 Surfaces',title:'All ways in and out',say:'On the left they call us. On the right we call them. Slack and GitHub also send your words in. Each call says who speaks, and "sign-in" decides what that person may do.',cols:4,rows:5,
@@ -96,15 +96,17 @@ server:{tab:'3 Server',title:'Inside the server',say:'Each box in the middle is 
   ['gate','acc','Asks for the key of the account','direct call',{pts:[[c(1),r(6,0)],[c(1),r(5,.75)],[c(2,0),r(5,.75)]],at:[g(1),r(5,.75)],under:true}],
   ['agent','gate','Calls the model and uses Git, with a pass','HTTPS',across(0,1,r(6))],
   ['gate','model','Sends the call on, with the key','HTTPS',across(1,3,r(6),2)]]},
-host:{tab:'3 Host',title:'Inside the host program',say:'It has no database and no key of ours. If it dies, it starts, cleans up and takes the thread again.',cols:4,rows:5,
- edge:[[c(1,'-'),r(0,'-')],[c(2,'+'),r(0,'-')],[c(2,'+'),r(4,'+')],[c(1,'-'),r(4,'+')]],group:[[2,1],[2,4]],
- box:[['server','Server','ext','Container','',0,0,4,'server'],
+host:{tab:'3 Host',title:'Inside the host program',say:'It has no database and no key of ours. If it dies, it starts, cleans up and takes the thread again.',cols:4,rows:6,
+ edge:[[c(1,'-'),r(0,'-')],[c(2,'+'),r(0,'-')],[c(2,'+'),r(5,'+')],[c(1,'-'),r(5,'+')]],group:[[2,1],[2,4]],
+ box:[['server','Server','ext','Container','',0,0,5,'server'],
   ['worker','worker','','Capsule','Takes a thread, runs one turn, sends each step. It counts the places.',1,0,2],
   ['probe','probe','','Capsule','What is installed, signed in, and ready?',1,3,4],
   ['folder','folder','','Capsule','One Git worktree for each thread.',2,0,0],
-  ['git','Gate','ext','On the server','',3,0,0],
+  ['git','Server gate','ext','Adds the keys','',3,0,0],
   ['a1','Claude Code adapter','','Capsule','',2,1,1],['a2','Codex adapter','','Capsule','',2,2,2],['a3','ACP adapter','','Capsule','',2,3,3],['own','Our own loop','','Capsule','Model and tools are slots.',2,4,4],
-  ['p1','Claude Code','ext','Program','',3,1,1],['p2','Codex','ext','Program','',3,2,2],['p3','Other agents','ext','Program','',3,3,3]],
+  ['p1','Claude Code','ext','Program','',3,1,1],['p2','Codex','ext','Program','',3,2,2],['p3','Other agents','ext','Program','',3,3,3],
+  ['gate','gate','','Capsule','For your own plan. It adds no key, and keeps no sign-in.',2,5,5],
+  ['model','Models','ext','Software system','',3,5,5]],
  line:[['worker','server','Asks for a turn, sends each step','WebSocket',across(1,0,r(1))],
   ['probe','server','Tells what works on this host','WebSocket',across(1,0,r(3))],
   ['worker','folder','Wants a folder for the thread','direct call',across(1,2,r(0))],
@@ -114,7 +116,10 @@ host:{tab:'3 Host',title:'Inside the host program',say:'It has no database and n
   ['a1','p1','Starts it and reads its steps','Agent SDK',across(2,3,r(1))],
   ['a2','p2','Starts it and reads its steps','App Server',across(2,3,r(2))],
   ['a3','p3','Starts it and reads its steps','ACP',across(2,3,r(3))],
-  ['own','server','Calls the model through our gate','HTTPS',{pts:[[c(2),r(4,1)],[c(2),r(4,'++')],[c(0),r(4,'++')],[c(0),r(4,1)]],at:[c(1),r(4,'++')]}]]},
+  ['own','server','Uses the gate of the server','HTTPS',{pts:[[c(2),r(4,1)],[c(2),h(4)],[c(0,1),h(4)]],at:[c(1),h(4)],under:true}],
+  ['p1 p2 p3','gate','Call the model with your plan, and a pass','HTTPS',{pts:[[c(3),r(3,1)],[c(3),r(4,.5)],[g(2),r(4,.5)],[g(2),r(5,.15)],[c(2,1),r(5,.15)]],at:[c(3),r(4,.5)],under:true}],
+  ['gate','model','Sends the call on','HTTPS',across(2,3,r(5,.8))],
+  ['gate','server','Tells tokens and limits','WebSocket',{pts:[[c(2,0),r(5,.8)],[c(0,1),r(5,.8)]],at:[c(1),r(5,.8)]}]]},
 page:{tab:'3 Page',title:'Inside the page',say:'It keeps nothing of its own. Close it, open it on another phone, and the same thread is there.',cols:4,rows:4,
  edge:[[c(1,'-'),r(0,'-')],[c(2,'+'),r(0,'-')],[c(2,'+'),r(3,'+')],[c(1,'-'),r(3,'+')]],
  box:[['you','You','who','Person','',0,0,3],
@@ -166,8 +171,8 @@ const draw=()=>{const v=views[at],pic=$('c4pic'),W=pic.clientWidth,wide=W>=700;
  const Y=p=>p.low!==undefined?top+p.low*(rh+gy)+rh+p.f*gy:top+p.row*(rh+gy)+(p.f==='-'?-pad:p.f==='+'?rh+pad:p.f==='++'?rh+pad+(wide?24:15):p.f*rh);
  const low=v.line.some(l=>l[4].pts.some(p=>p[1].f==='++'));pic.style.height=top+v.rows*(rh+gy)-gy+pad+(low?(wide?30:22):4)+'px';
  const line=pts=>pts.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join('');
- const active=step>=0?[v.walk[step][0]]:sel?v.line.flatMap((l,i)=>l[0]===sel||l[1].split(' ').includes(sel)?[i]:[]):[];
- const lit=new Set(active.flatMap(i=>[v.line[i][0],...v.line[i][1].split(' ')]));if(sel)lit.add(sel);
+ const active=step>=0?[v.walk[step][0]]:sel?v.line.flatMap((l,i)=>l[0].split(' ').includes(sel)||l[1].split(' ').includes(sel)?[i]:[]):[];
+ const lit=new Set(active.flatMap(i=>[...v.line[i][0].split(' '),...v.line[i][1].split(' ')]));if(sel)lit.add(sel);
  pic.className='c4'+(lit.size?' pick':'');pic.setAttribute('aria-label',v.title);
  const head=(on)=>`<marker id="c4a${on?1:0}" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="${on?5:7}" markerHeight="${on?5:7}" orient="auto"><path d="M0 0L8 4L0 8z" style="stroke:none;fill:${on?'#d8180c':lit.size?'#ccc':'#111'}"/></marker>`;
  const box=v.box.map(b=>{const [id,name,kind,type,words,col,a,z,to]=b,x=X(c(col,0)),y=Y(r(a,0)),end=Array.isArray(z)?Y(r(z[0],z[1])):Y(r(z,1));

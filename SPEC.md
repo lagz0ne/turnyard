@@ -85,7 +85,7 @@ A "turn" in Codex and in ACP is one run here. Only the adapters use their words.
 | Program | What it does |
 |---|---|
 | Server | Keeps all rules and all keys. It serves the surfaces and the hosts. |
-| Host program | Takes a thread, makes its folder, runs the agent, sends each step. |
+| Host program | Takes a thread, makes its folder, runs the agent, sends each step. It has a `gate` for your own plan. |
 | Command line and terminal app | Two surfaces that call the server. |
 
 **The capsules on the server**
@@ -98,7 +98,7 @@ A "turn" in Codex and in ACP is one run here. Only the adapters use their words.
 | `accounts` | The keys and their limits. |
 | `tools` | Our own tools for the agents. |
 | `mediator` | The door to other MCP servers. |
-| `gate` | The door to the models and to Git. |
+| `gate` | The door to the models and to Git. A host has the same capsule for your own plan. |
 | `files` | Copies in and out. |
 | `telemetry` | Traces, numbers and program logs. |
 | `page`, `api`, `slack`, `github`, `phone`, `webhook` | One for each surface. |
@@ -288,7 +288,7 @@ When the host has no free time left and the link comes back, it beats first. If 
 
 ## 7. Effects outside
 
-**We cannot take back a push, so it has its own rules.** The container of an agent reaches only our server, the package servers that you list, and the model if you use your own plan.
+**We cannot take back a push, so it has its own rules.** The container of an agent reaches only our server, the package servers that you list, and, with your own plan, the gate on its host and the sign-in address of that plan.
 
 1. The agent asks our server for the effect.
 2. The server checks the lease and your rule for this tool: yes, ask, or no.
@@ -640,8 +640,34 @@ Each fact has its time, and the page shows it: "ready, 12 minutes ago". A turn t
 | Account | The secret is | Works on |
 |---|---|---|
 | API key | On our server. The agent gets a pass. | Each host. |
-| Your Claude or ThreadGPT plan | On the host where you signed in, in the agent's own folder. Our server never gets it. | That host only. |
+| Your Claude or ChatGPT plan | On the host where you signed in, in the agent's own folder. Our server never gets it. | That host only. Sign in once on each host. |
 | GitHub | On our server. The gate uses a pass for one repository, for one hour. | Each host. |
+
+**One gate for all agents.** Each model call of Claude Code, Codex and our own loop goes through the same capsule, `gate`. It runs in two places:
+
+```ts
+// on the server: it adds the API key
+gate({ adds: "key", accounts })
+
+// on a host: the agent has its own
+// sign-in, and the gate adds nothing
+gate({ adds: "nothing" })
+```
+
+| The gate does this once | How |
+|---|---|
+| Lets a call in | Only with the pass of a lease that is alive. The pass has its own header, and the gate takes it off. |
+| Counts | The tokens of each call go to the run, the task and the account. |
+| Knows the limit | It reads how much of the plan is used from each answer, and when it is free again. The page shows both. |
+| Handles "full" | It gives the answer of the provider to the agent. The turn waits until the time that the provider gave. |
+| Stops | One switch for an account, a host or all. |
+| Traces | One span for each call, in the trace of the run. |
+
+- The gate knows two forms of a call: Anthropic Messages and OpenAI Responses. It does not change one into the other.
+- It sends the text of a call on as it came, byte for byte. So the cache of the provider still works.
+- The agent signs in with its own program and renews that sign-in. The gate sees it only while a call passes. It never writes it to a file, a line, a log or a trace.
+- A plan works only for its owner, and only in the agent that it belongs to: a Claude plan in Claude Code, a ChatGPT plan in Codex. No sharing, and no change from one plan to another.
+- An agent that cannot take another address calls its model directly. The thread then shows only what the agent tells us.
 
 **Other MCP servers** go through the mediator. You sign in once, on the page.
 
@@ -779,8 +805,9 @@ last run  r-31  trace 5f0c...
 
 - People sign in with OpenID Connect. The start command names the provider. One guard checks each call.
 - A pass is for one thread and one lease, and ends with the lease.
-- Keys are sealed on disk. Only the gate and the mediator open them, in memory.
+- Keys are sealed on disk. Only the gate on the server and the mediator open them, in memory.
 - The mediator calls only listed servers, no private addresses, and follows no redirect to another host.
+- Our server never gets the sign-in of a plan. The gate on the host sends the server only counts, limits and traces.
 - With your own plan, the agent can read its sign-in on that host. For code from strangers, use an API key.
 - You can stop one host, one account, or all new turns with one switch.
 - We record each approval, each use of a key and each change of a rule. No text of a task goes into the program's log.
@@ -839,7 +866,7 @@ What must be true in each of them:
 |---|---|---|
 | 1. The core | `decide`, the slots in memory and SQLite, the API, the command line, a scripted agent, traces in a file, `why`. | The seeded test passes with each cut. You queue tasks from a terminal. |
 | 2. The page | List, thread, waiting tasks, links and copies, parts, sign-in. | You use it from your phone. |
-| 3. Real work | Claude Code on one repository, one host, a container for each thread, the gate for models and Git, the probe, subagents and background work in the turn, the saved files of each task, and branches. | You give it real work, and a kill at any time loses nothing. |
+| 3. Real work | Claude Code on one repository, one host, a container for each thread, the gate for models and Git, on the server and on the host, the probe, subagents and background work in the turn, the saved files of each task, and branches. | You give it real work, and a kill at any time loses nothing. |
 | 4. It reaches you | Phone messages, then one bridge: Slack or GitHub. | You close the page and wait. |
 | 5. More of each | Codex and ACP, child threads, a second host, moving a thread, a second account, other MCP servers, the terminal app. | One day of work on two hosts, with Linear or GitHub as a tool. |
 | 6. Many servers | Postgres, NATS, object store, three zones, a collector with alarms, updates with no stop. | A server, a copy and the main database go away, and no task is lost. |
@@ -850,6 +877,7 @@ What must be true in each of them:
 **Left out on purpose.** Do not build these, and do not prepare for them.
 
 - The app does not choose the agent, the model or the account for you.
+- No place that keeps the sign-in of a plan and shares it between hosts, agents or people.
 - An agent does not hand its running turn to another agent.
 - No tree inside one thread. Another way is another thread.
 - No plan language for steps and branches. An agent, or you, starts child threads.
