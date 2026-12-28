@@ -356,7 +356,16 @@ It runs on Tinker (Core, React, Bun) and TanStack Router.
 - **The list shows first what needs you,** then new results, then what runs, what waits, and the rest.
 - **Agents can draw** a choice, a form, a table, a picture or a code change. They pick from our parts. No code from an agent runs in the page.
 
-<details><summary>Exact: the calls, the API, the drawn parts</summary>
+**A way of working is a surface too.** A project chat, a mission or a board uses the same calls as the page. The queue does not know them. Tap one.
+
+<!-- figure: ways -->
+
+- It is a program, or a thread with a skill.
+- Its plan and its notes are files in the project. What happened is in the threads.
+- When it stops, it reads the threads again and goes on. The same task id counts once.
+- It can send and read. It can never say yes for you.
+
+<details><summary>Exact: the calls, the API, the drawn parts, ways of working</summary>
 
 ```ts
 send  ({ thread, id, text, with, how })
@@ -365,6 +374,7 @@ stop  ({ thread })
 branch({ thread, after, id, text })
 take  ({ from, to })
 use   ({ thread, account })
+list  ({ project, state })
 read  ({ thread, after })
 follow({ thread, tell, want })
 
@@ -412,6 +422,13 @@ part({
 - A button works when the part is complete, and once. The server checks each tap.
 - The feed turns lines into rows, the catalog knows the parts, and the painter draws. Each surface has its own painter.
 
+**Ways of working**
+
+- `list` shows only the project of the caller.
+- The order of tasks is the work of the surface: it sends a task when the tasks before it are done. `follow` tells it when a thread ends.
+- A check is a task for a command. It must fail before the work and pass at the end. The host runs it, not an agent. At the end it runs in a folder that took the files of all threads.
+- The ids come from the plan, such as `search/index`. So a second start sends nothing twice.
+
 </details>
 
 ## 9. Agents
@@ -423,12 +440,13 @@ part({
 | Claude Code, our own loop | It stops, and can go on days later. |
 | Codex, ACP agents | It stays on and keeps its place. |
 
+- A plain command can be the agent too. It needs no model, and it is done when it ends with 0.
 - We add only a short text to the agent's own prompt: how to ask you, and how to draw.
 - The prompt, the tools and the model of a thread do not change while it lives. This keeps the provider's cache, and so the price, low.
 - When the provider is full, the thread waits and tries again. After five tries it asks you.
 - ACP is strict: only the stable parts, and no special code for one agent. What an agent cannot do, the page shows as missing.
 
-**Our tools for the agent:** `ask` you, do it `later`, `give` you a file, `read` another thread, `take` its files, `send` tasks to other threads.
+**Our tools for the agent:** `ask` you, do it `later`, `give` you a file, `list` and `read` other threads, `take` its files, `send` tasks to other threads.
 
 <details><summary>Exact: the adapter</summary>
 
@@ -778,7 +796,7 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | 2. The page | Use it from your phone. |
 | 3. Real work | Give work to Claude Code on one machine, with folders, saves, `take` and branches. |
 | 4. It reaches you | Close the page and wait for a message on your phone or in Slack. |
-| 5. More of each | Use Codex, children, a second machine and account, Linear. |
+| 5. More of each | Use Codex, children, a project chat, a mission, a second machine and account. |
 | 6. Many servers | Lose a server or a database, and no task. |
 | 7. The first size | Run 1,000 turns at once. |
 
@@ -792,7 +810,7 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | 2 | List, thread, waiting tasks, links and copies, parts, sign-in. | You use it from your phone. |
 | 3 | One repository, one host, a container for each thread, base, layer, save, take, the gate for models and Git, the probe, subagents, branches. | A kill at any time loses nothing. |
 | 4 | Phone messages, then one bridge: Slack or GitHub. | You close the page and wait. |
-| 5 | Codex and ACP, child threads, a second host, files between hosts, moving a thread, the account switch, other MCP servers, the terminal app. | One day of work on two hosts. |
+| 5 | Codex and ACP, child threads, a project chat and a mission as surfaces, a second host, files between hosts, moving a thread, the account switch, other MCP servers, the terminal app. | One day of work on two hosts. |
 | 6 | Postgres, NATS, object store, three zones, a collector, updates with no stop. | A server, a copy and the main database go away, and no task is lost. |
 | 7 | The gate alone, limits for each account, load. | 1,000 turns and 5,000 pages for one hour, with one zone gone. |
 
@@ -828,6 +846,6 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 - It does not keep or share the sign-in of a plan.
 - No folder that two threads write to at the same time.
 - No tree inside one thread, and no agent that hands a running turn to another.
-- No plan language for steps. An agent, or you, starts children.
+- No goal, plan or role in the queue. These live in a way of working.
 - No MCP servers that run as a command on a host, and no pages from them.
 - No roles in a team, no customers, no second region.
