@@ -51,7 +51,7 @@ It is for one person with coding work first. A team can come later.
 7. An agent never holds a key of ours.
 8. Page, terminal and Slack are equal.
 9. Only the start file names a database, an agent or a surface.
-10. The app never changes your account, host or agent by itself.
+10. The app never changes your host or agent by itself. It changes the account only to the backup that you gave.
 
 ## 4. Tasks
 
@@ -575,14 +575,19 @@ $ turnyard join --code 7KQ2-M9 \
 - If the host is off, the task waits and says so.
 - The page shows what works on each host: version, sign-in, models, free places.
 
-**A project lists its accounts, and a thread uses one.** You can change it at any time. The app never does.
+**You sign in to an account once on a machine. All threads there can use it.** A project lists its accounts, and a thread uses one. You can change it at any time.
 
 ```ts
 project({ name: "shop",
-  accounts: ["work", "home"] })
+  accounts: ["work", "home"],
+  backup: { ended: "home",
+            full: "api-key" } })
 use({ thread: "shop-1",
   account: "home" })
 ```
+
+- **When an account ends,** the next run uses the backup, and we tell you once. When the account works again, new threads use it again.
+- **When a plan is full,** the turn waits, or it uses an API key that you pay for. It never goes to a second plan.
 
 - An API key stays on our server and works on each host.
 - A Claude or ChatGPT plan stays on the machine where you signed in. We never get it.
@@ -611,6 +616,8 @@ use({ thread: "shop-1",
 - A container sees only the account of its thread. A switch starts a new container for the next run. Session, folder and tasks stay.
 - Before a switch, the page says the cost: the next call has no cache.
 - A switch stays inside one agent.
+- "Ended" means that the provider refuses the sign-in, and one new try to renew it fails too. The backup keeps the session, the folder and the tasks.
+- With no backup, the thread asks you.
 - A plan works only for its owner, and only in its own agent.
 
 ```ts
@@ -843,7 +850,7 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 
 **Do not build these, and do not prepare for them.**
 
-- The app does not choose an agent, a model or an account for you.
+- The app does not choose an agent or a model for you. It changes the account only to the backup that you gave.
 - It does not keep or share the sign-in of a plan.
 - No folder that two threads write to at the same time.
 - No tree inside one thread, and no agent that hands a running turn to another.
