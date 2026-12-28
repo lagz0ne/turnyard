@@ -4,7 +4,7 @@
   // depth, name, from, to, who makes the span, what it holds, OpenTelemetry name
   const spans = [
     [0, "Run r-31", 0, 60, "host program", "thread shop-1, task t-7, host box. A link to the send of the task.", "invoke_agent"],
-    [1, "Make the folder", 0, 3, "host program", "branch and commit", "our own name"],
+    [1, "Make the folder", 0, 3, "host program", "base and own layer", "our own name"],
     [1, "Model call", 3, 10, "gate", "model, first word after 0.9 s, tokens, 92% from the cache", "chat"],
     [1, "Command", 10, 22, "agent", "kind of tool, exit code. Not the command.", "execute_tool"],
     [1, "Subagent", 22, 39, "agent", "name of the subagent, tokens", "invoke_agent"],
