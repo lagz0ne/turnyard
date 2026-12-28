@@ -575,16 +575,23 @@ $ turnyard join --code 7KQ2-M9 \
 - If the host is off, the task waits and says so.
 - The page shows what works on each host: version, sign-in, models, free places.
 
-**You sign in to an account once on a machine. All threads there can use it.** A project lists its accounts, and a thread uses one. You can change it at any time.
+**You sign in to an account once on a machine. All threads there can use it.**
+
+**Different work uses a different account.** The project decides: a new thread gets the first account in its list. You can change it for one thread at any time.
 
 ```ts
 project({ name: "shop",
-  accounts: ["work", "home"],
-  backup: { ended: "home",
-            full: "api-key" } })
+  accounts: ["work", "work-key"],
+  backup: { ended: "work-key",
+            full: "work-key" } })
+project({ name: "my-blog",
+  accounts: ["home"] })
+
 use({ thread: "shop-1",
-  account: "home" })
+  account: "work-key" })
 ```
+
+- **An account that is not in the list is never used,** also not as a backup. So the work of a customer cannot go to your private account.
 
 - **When an account ends,** the next run uses the backup, and we tell you once. When the account works again, new threads use it again.
 - **When a plan is full,** the turn waits, or it uses an API key that you pay for. It never goes to a second plan.
@@ -618,6 +625,8 @@ use({ thread: "shop-1",
 - A switch stays inside one agent.
 - "Ended" means that the provider refuses the sign-in, and one new try to renew it fails too. The backup keeps the session, the folder and the tasks.
 - With no backup, the thread asks you.
+- An account is a plan or an API key. The backup must be in the list of the project. If not, the project is refused when you save it.
+- With two kinds of agents, the first account in the list that fits the agent is used.
 - A plan works only for its owner, and only in its own agent.
 
 ```ts
