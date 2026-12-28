@@ -577,6 +577,13 @@ $ turnyard join --code 7KQ2-M9 \
 
 **You sign in to an account once on a machine. All threads there can use it.**
 
+```text
+$ turnyard login work --agent claude
+$ turnyard login work --agent codex
+```
+
+You do not set up Docker. For each run, the host starts the container and gives it the address of the gate, a pass, and the account of the thread.
+
 **Different work uses a different account.** The project decides: a new thread gets the first account in its list. You can change it for one thread at any time.
 
 ```ts
@@ -592,7 +599,6 @@ use({ thread: "shop-1",
 ```
 
 - **An account that is not in the list is never used,** also not as a backup. So the work of a customer cannot go to your private account.
-
 - **When an account ends,** the next run uses the backup, and we tell you once. When the account works again, new threads use it again.
 - **When a plan is full,** the turn waits, or it uses an API key that you pay for. It never goes to a second plan.
 
@@ -620,6 +626,19 @@ use({ thread: "shop-1",
 | Claude Code | A token from `claude setup-token`, as a variable of the run. | You, once a year. The page warns you a month before. |
 | Codex | The folder of the account. Never a copy, and never the file alone. | The host, with Codex itself, before a run. One at a time. |
 
+- `turnyard login` starts the agent's own sign-in: `claude setup-token`, or `codex login` with the folder of the account. The result stays on this machine, readable only for the host program.
+
+```sh
+# the host does this, not you
+docker run --rm \
+  -v shop-1:/work \
+  -e ANTHROPIC_BASE_URL=$GATE \
+  -e ANTHROPIC_CUSTOM_HEADERS=$PASS \
+  -e CLAUDE_CODE_OAUTH_TOKEN \
+  turnyard/claude
+```
+
+- With an API key, the container gets no key at all. The gate adds it.
 - A container sees only the account of its thread. A switch starts a new container for the next run. Session, folder and tasks stay.
 - Before a switch, the page says the cost: the next call has no cache.
 - A switch stays inside one agent.
