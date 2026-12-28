@@ -402,6 +402,7 @@ done: branch fix-search
 
 - The command ends with 0 for done, 1 for a fault, 10 for "needs you".
 - There are four ways to stay in touch: ask, wait, watch, be told. All mean "the lines after number N".
+- In a terminal, the app and the command tell the terminal their state, with the open Program Status Protocol (OSC 7501): `working`, `blocked` with `question` or `permission`, `done`, `error`. A terminal that knows it, such as Rex, then shows which tab needs you. Other terminals ignore it.
 - We say "I have it" when the task is in the thread. Slack waits only 3 seconds.
 - The task id comes from the source: the Slack event, the GitHub comment, the CI run.
 - The key of a program says what it may do: send, read, answer. "Answer" is a separate choice.
