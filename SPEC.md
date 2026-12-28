@@ -332,7 +332,8 @@ src/
   surfaces/  page, api, slack ...
   host/      worker, folder, probe
   agents/    our adapters
-  gate/      models, git, mediator
+  gate/      models, git, mediator,
+             CLIProxyAPI
 model/       the model, the proofs
 docs/page/   the page of this spec
 prompts/     for each agent
@@ -582,7 +583,7 @@ $ turnyard login work --agent claude
 $ turnyard login work --agent codex
 ```
 
-You do not set up Docker. For each run, the host starts the container and gives it the address of the gate, a pass, and the account of the thread.
+You do not set up Docker. For each run, the host starts the container and gives it only the address of our gate and a pass. No sign-in goes in.
 
 **Different work uses a different account.** The project decides: a new thread gets the first account in its list. You can change it for one thread at any time.
 
@@ -603,8 +604,19 @@ use({ thread: "shop-1",
 - **When a plan is full,** the turn waits, or it uses an API key that you pay for. It never goes to a second plan.
 
 - An API key stays on our server and works on each host.
-- A Claude or ChatGPT plan stays on the machine where you signed in. We never get it.
-- All model calls go through one door, the **gate**. It counts tokens, knows the limits, and can stop everything.
+- A Claude or ChatGPT plan stays on the machine where you signed in. Our server never gets it.
+- All model calls go through one door, the **gate**. It picks the account, counts tokens, knows the limits, and can stop everything.
+- Behind the gate, a known program does the hard part for plans: **CLIProxyAPI**. It signs in, renews, and sends the call.
+
+```text
+containers (only a pass)
+  |
+gate (picks the account)
+  |
+CLIProxyAPI (signs in)
+  |
+model
+```
 - Other tools, such as Linear, go through one door too. You sign in once and give each tool a rule: yes, ask or no.
 
 <details><summary>Exact: hosts, plans, gate, other tools</summary>
@@ -621,28 +633,44 @@ use({ thread: "shop-1",
 - A new thread goes to a host with the project, the agent, the account and a free place.
 - **Probe:** the sign of life comes with each beat. A look (version, sign-in, models, skills) comes at join, after an update, each 30 minutes, or when you press. It makes no model call and loads no settings of the project. A real try runs only when you press.
 
-| Agent | What the container gets of a plan | Who renews it |
-|---|---|---|
-| Claude Code | A token from `claude setup-token`, as a variable of the run. | You, once a year. The page warns you a month before. |
-| Codex | The folder of the account. Never a copy, and never the file alone. | The host, with Codex itself, before a run. One at a time. |
+**Two parts on each host, and each does one thing**
 
-- `turnyard login` starts the agent's own sign-in: `claude setup-token`, or `codex login` with the folder of the account. The result stays on this machine, readable only for the host program.
+| Part | What it does |
+|---|---|
+| Our `gate` | Checks the pass, picks the account, counts, uses the backup, stops. |
+| CLIProxyAPI | Signs in, renews the sign-in, sends the call to the provider. |
+
+- `turnyard login` starts the sign-in of CLIProxyAPI, and gives the account its name there. Its files stay on this machine, readable only for the host program.
 
 ```sh
 # the host does this, not you
 docker run --rm \
   -v shop-1:/work \
   -e ANTHROPIC_BASE_URL=$GATE \
-  -e ANTHROPIC_CUSTOM_HEADERS=$PASS \
-  -e CLAUDE_CODE_OAUTH_TOKEN \
+  -e ANTHROPIC_AUTH_TOKEN=$PASS \
   turnyard/claude
 ```
 
-- With an API key, the container gets no key at all. The gate adds it.
-- A container sees only the account of its thread. A switch starts a new container for the next run. Session, folder and tasks stay.
+- Codex gets the same address and pass in its settings.
+- We start CLIProxyAPI with these settings:
+
+```yaml
+routing:
+  strategy: "fill-first"
+  force-model-prefix: true
+requests:
+  passthrough-headers: true
+```
+
+- **One name for each account.** The gate writes it before the model, as in `work/claude-opus-5-6`. CLIProxyAPI then uses only that account, and never moves to another one by itself. It refuses a call with no name.
+- The gate refuses a call that already names an account. A container cannot reach CLIProxyAPI directly.
+- We fix its version, and update it only after our tests pass.
+
+- With an API key, the gate on our server adds the key.
+- A container sees no account. A switch changes the account in the gate, from the next run on. Session, folder and tasks stay.
 - Before a switch, the page says the cost: the next call has no cache.
 - A switch stays inside one agent.
-- "Ended" means that the provider refuses the sign-in, and one new try to renew it fails too. The backup keeps the session, the folder and the tasks.
+- "Ended" means that the provider refuses the sign-in, and a renew fails too. The backup keeps the session, the folder and the tasks.
 - With no backup, the thread asks you.
 - An account is a plan or an API key. The backup must be in the list of the project. If not, the project is refused when you save it.
 - With two kinds of agents, the first account in the list that fits the agent is used.
@@ -651,15 +679,16 @@ docker run --rm \
 ```ts
 // server: it adds the API key
 gate({ adds: "key", accounts })
-// host: the agent has its own sign-in
-gate({ adds: "nothing" })
+// host: CLIProxyAPI has the plans
+gate({ with: cliProxy({ url }) })
 ```
 
 - The gate lets a call in only with the pass of a live lease. The pass names the account.
-- It sends each call on byte for byte, so the cache works. It knows Anthropic Messages and OpenAI Responses.
+- It changes only the name of the model. The words and their order stay, so the cache can work. It knows Anthropic Messages and OpenAI Responses.
 - It gives "full" to the agent, and the turn waits until the time that the provider gave.
 - For GitHub it uses a pass for one repository, for one hour.
-- It never writes a plan's sign-in to a file, a line, a log or a trace.
+- A sign-in never goes into a line, a log or a trace.
+- `with` is a slot. If CLIProxyAPI does not fit any more, the agent can bring its own sign-in and the gate only passes it on.
 - An agent that cannot take another address calls its model directly. We then show only what the agent tells us.
 
 ```ts
@@ -741,15 +770,15 @@ With many servers, a collector keeps all faults, all slow runs, and one of ten o
 - You sign in with your own provider. Each call is checked.
 - One switch stops a host, an account, or all new work.
 - We note each yes, each use of a key and each changed rule.
-- With your own plan, code in the container can read that sign-in. For code from strangers, use an API key.
+- The container also has no sign-in of a plan. It has only a pass, and the pass ends with the turn.
+- CLIProxyAPI signs in to your plan in place of the agent. The provider may not accept this, and can close the account. An API key does not have this risk.
 
 <details><summary>Exact</summary>
 
 - Sign-in is OpenID Connect. A pass is for one thread and one lease.
 - Keys are sealed on disk. Only the gate on the server and the mediator open them, in memory.
-- The container reaches our server, the package servers that you list, and, with a plan, the gate on its host and the sign-in address of that plan.
+- The container reaches our server, the package servers that you list, and, with a plan, the gate on its host.
 - The mediator calls only listed servers, no private addresses, and follows no redirect to another host.
-- Threads with the same Codex account share the small files beside its sign-in. Give a secret project its own account.
 - No text of a task goes into the program's log.
 
 </details>
@@ -844,7 +873,7 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 |---|---|---|
 | 1 | `decide`, the slots in memory and SQLite, API, command line, a scripted agent, traces in a file, `why`. | The seeded test passes with each cut. |
 | 2 | List, thread, waiting tasks, links and copies, parts, sign-in. | You use it from your phone. |
-| 3 | One repository, one host, a container for each thread, base, layer, save, take, the gate for models and Git, the probe, subagents, branches. | A kill at any time loses nothing. |
+| 3 | One repository, one host, a container for each thread, base, layer, save, take, the gate for models and Git with CLIProxyAPI, the probe, subagents, branches. | A kill at any time loses nothing. |
 | 4 | Phone messages, then one bridge: Slack or GitHub. | You close the page and wait. |
 | 5 | Codex and ACP, child threads, a project chat and a mission as surfaces, a second host, files between hosts, moving a thread, the account switch, other MCP servers, the terminal app. | One day of work on two hosts. |
 | 6 | Postgres, NATS, object store, three zones, a collector, updates with no stop. | A server, a copy and the main database go away, and no task is lost. |
@@ -879,7 +908,7 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 **Do not build these, and do not prepare for them.**
 
 - The app does not choose an agent or a model for you. It changes the account only to the backup that you gave.
-- It does not keep or share the sign-in of a plan.
+- It does not share your plan with other people, and does not mix plans to get around a limit.
 - No folder that two threads write to at the same time.
 - No tree inside one thread, and no agent that hands a running turn to another.
 - No goal, plan or role in the queue. These live in a way of working.
