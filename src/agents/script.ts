@@ -1,7 +1,7 @@
 import { capsule, operation, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { Heard, Job, Said, Talk } from "@/host";
+import type { Heard, Job, Said, Talk } from "@/host/agent";
 import type { Line } from "@/thread/shapes";
 
 // An agent with no model: the words of the task are its script. Tests use it, and you can try the

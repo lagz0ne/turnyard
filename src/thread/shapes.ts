@@ -208,6 +208,8 @@ export type Input =
   /** Is a time over? */
   | { readonly kind: "look" };
 
+export type InputOf<K extends Input["kind"]> = Extract<Input, { kind: K }>;
+
 /** One step: all of it is written, or none. */
 export type Step = {
   readonly kind: "step";
@@ -221,8 +223,9 @@ export type Step = {
   readonly act?: Effect;
 };
 
-export type Decision =
-  | Step
-  /** The thread had this already. */
-  | { readonly kind: "same" }
-  | { readonly kind: "no"; readonly why: string };
+/** The thread had this already. */
+export type Same = { readonly kind: "same" };
+
+export type No = { readonly kind: "no"; readonly why: string };
+
+export type Decision = Step | Same | No;

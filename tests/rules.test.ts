@@ -1,0 +1,224 @@
+import { exits } from "@tinkered/cli/test";
+import { capsule, createScope } from "@tinkered/core";
+import { afterEach, expect, test } from "vite-plus/test";
+
+import { decide } from "@/thread/decide";
+import { EFFECT, LEASE, RETRY, TRIES, WAITING } from "@/thread/numbers";
+import type { Input, Rule, Task, Thread, Word } from "@/thread/shapes";
+
+// The rules of one thread, one by one. `model/rules.ts` runs the same operation in each order.
+
+const closers: (() => Promise<unknown>)[] = [];
+
+afterEach(async () => {
+  for (const close of closers.splice(0)) await close();
+});
+
+const rules = capsule({ label: "test.rules", exports: { decide } });
+
+/** One thread, with a time that the test moves. */
+const makeThread = async () => {
+  const own = rules();
+  const scope = await createScope({
+    capsules: [exits({ file: process.env.TINKER_EXITS }), own],
+  }).ready;
+  closers.push(() => scope.close());
+  let thread: Thread | undefined;
+  let now = 1000;
+  let wrote = 0;
+
+  const say = (input: Input) => {
+    const said = scope.run(own.decide, { input: { id: "a", thread, input, now } });
+    if (said.kind === "step") thread = said.thread;
+    return said;
+  };
+  const send = (id: string, more: Partial<Task> = {}, had = false) =>
+    say({
+      kind: "send",
+      task: { id, by: "duke", text: `do ${id}`, how: "next", at: now, ...more },
+      had,
+      project: "home",
+      agent: "script",
+    });
+  const write = (word: Word, rule: Rule = "yes") => {
+    wrote += 1;
+    return say({ kind: "write", lease: thread?.lease.n ?? 0, n: wrote, word, rule });
+  };
+  const take = () => {
+    wrote = 0;
+    return say({ kind: "take", host: "box" });
+  };
+  const answer = (value: string, question = thread?.question?.id ?? "") =>
+    say({ kind: "answer", question, value, by: "duke" });
+  return {
+    say,
+    send,
+    write,
+    take,
+    answer,
+    wait: (ms: number) => {
+      now += ms;
+    },
+    state: () => thread,
+    waiting: () => thread?.waiting.map((task) => task.id),
+  };
+};
+
+const push = { kind: "want", call: { name: "push", input: "main" } } as const;
+
+test("a task that comes twice is one task, and a list has an end", async () => {
+  const { say, send, waiting } = await makeThread();
+  expect(say({ kind: "stop" })).toEqual({ kind: "no", why: 'There is no thread "a".' });
+
+  for (let i = 0; i < WAITING; i += 1) send(`t${i}`);
+  expect(send("t0", {}, true)).toEqual({ kind: "same" });
+  expect(send("more")).toMatchObject({ kind: "no", why: expect.stringContaining("the limit") });
+  expect(waiting()).toHaveLength(WAITING);
+});
+
+test("a person changes the list while it waits", async () => {
+  const { say, send, waiting } = await makeThread();
+  for (const id of ["t1", "t2", "t3"]) send(id);
+  expect(say({ kind: "move", task: "t3", before: "t1" }).kind).toBe("step");
+  expect(waiting()).toEqual(["t3", "t1", "t2"]);
+  expect(say({ kind: "move", task: "t2" }).kind).toBe("same");
+  expect(say({ kind: "move", task: "t2", before: "no" }).kind).toBe("no");
+  expect(say({ kind: "edit", task: "t2", text: "new" }).kind).toBe("step");
+  expect(say({ kind: "edit", task: "t2", text: "new" }).kind).toBe("same");
+  expect(say({ kind: "edit", task: "no", text: "new" }).kind).toBe("no");
+
+  expect(say({ kind: "drop", task: "t1" })).toMatchObject({
+    lines: [{ n: 1, body: { kind: "close", task: "t1", end: "dropped" } }],
+  });
+  expect(say({ kind: "drop", task: "t1" }).kind).toBe("no");
+  expect(waiting()).toEqual(["t3", "t2"]);
+});
+
+test('"now" goes to the agent that works, and a dropped one gives it no words', async () => {
+  const { say, send, take, write, waiting } = await makeThread();
+  send("t1");
+  take();
+  send("t2");
+  send("t3", { how: "now" });
+  send("t4", { how: "now" });
+  expect(waiting()).toEqual(["t3", "t4", "t2"]);
+
+  expect(write({ kind: "took", task: "t3" })).toMatchObject({
+    lines: [{ body: { kind: "task", task: { id: "t3" } } }],
+  });
+  say({ kind: "drop", task: "t4" });
+  expect(write({ kind: "took", task: "t4" })).toMatchObject({ kind: "step", lines: [] });
+  expect(waiting()).toEqual(["t2"]);
+});
+
+test("only the host that has the thread can write, and each word counts once", async () => {
+  const { say, send, take, write, wait, state } = await makeThread();
+  send("t1");
+  expect(take().kind).toBe("step");
+  expect(take()).toMatchObject({ kind: "no", why: "It does not want a host now." });
+  expect(write({ kind: "text", text: "one" }).kind).toBe("step");
+
+  const word = { kind: "text", text: "one" } as const;
+  expect(say({ kind: "write", lease: 1, n: 1, word, rule: "yes" }).kind).toBe("same");
+  expect(say({ kind: "write", lease: 1, n: 3, word, rule: "yes" }).kind).toBe("no");
+  expect(say({ kind: "write", lease: 0, n: 2, word, rule: "yes" }).kind).toBe("no");
+  expect(say({ kind: "beat", lease: 1 })).toMatchObject({ kind: "step", tell: false });
+
+  wait(LEASE);
+  expect(say({ kind: "beat", lease: 1 }).kind).toBe("no");
+  expect(say({ kind: "look" })).toMatchObject({ lines: [{ body: { kind: "fault", tries: 1 } }] });
+  expect(say({ kind: "look" }).kind).toBe("same");
+  expect(say({ kind: "stopped", lease: 1 }).kind).toBe("same");
+  expect(state()?.lease.host).toBeUndefined();
+});
+
+test("a turn that fails waits longer each time, and then it asks", async () => {
+  const { send, take, write, wait, answer, state } = await makeThread();
+  send("t1");
+
+  for (let tries = 1; tries < TRIES; tries += 1) {
+    take();
+    write({ kind: "fault", why: "No model." });
+    expect(take().kind).toBe("no");
+    wait(RETRY * 2 ** (tries - 1));
+  }
+
+  take();
+  expect(write({ kind: "fault", why: "No model." })).toMatchObject({
+    lines: [{ body: { kind: "fault", tries: TRIES } }, { body: { kind: "question" } }],
+  });
+  expect(answer("later")).toMatchObject({ kind: "no", why: "Pick one of: try again, skip" });
+  expect(answer("1").kind).toBe("step");
+  expect(state()?.turn?.tries).toBe(0);
+});
+
+test("a question has one answer", async () => {
+  const { say, send, take, write, answer, state } = await makeThread();
+  send("t1");
+  take();
+
+  expect(write({ kind: "ask", ask: "Which?", choices: ["red", "blue"] }).kind).toBe("step");
+  const { id = "" } = state()?.question ?? {};
+  expect(answer("2")).toMatchObject({ lines: [{ body: { kind: "answer", value: "blue" } }] });
+  expect(answer("2", id).kind).toBe("same");
+  expect(answer("1", id)).toMatchObject({ kind: "no", why: "It has an answer already: 2" });
+  expect(answer("1", "q99")).toMatchObject({ kind: "no", why: "The question q99 is not open." });
+  expect(say({ kind: "go" }).kind).toBe("same");
+});
+
+test("a push is written down first, and it is never repeated without a yes", async () => {
+  const { say, send, take, write, wait, answer } = await makeThread();
+  send("t1");
+  take();
+
+  expect(write(push)).toMatchObject({
+    lines: [{ body: { kind: "wanted" } }],
+    act: { id: "e2", name: "push", input: "main" },
+  });
+  expect(write(push)).toMatchObject({ kind: "no", why: "One call at a time." });
+  say({ kind: "stopped", lease: 1 });
+  expect(take().kind).toBe("no");
+
+  wait(EFFECT);
+  expect(say({ kind: "look" })).toMatchObject({
+    lines: [{ body: { question: { about: "happened" } } }],
+  });
+  expect(answer("run it again")).toMatchObject({ act: { id: "e5" } });
+  expect(say({ kind: "outcome", effect: "e2", end: "done", text: "" }).kind).toBe("same");
+  expect(say({ kind: "outcome", effect: "e5", end: "done", text: "" }).kind).toBe("step");
+});
+
+test("your rule can refuse a push, or ask you", async () => {
+  const { say, send, take, write, answer, state } = await makeThread();
+  send("t1");
+  take();
+
+  expect(write(push, "no")).toMatchObject({ lines: [{ body: { end: "refused" } }] });
+  expect(write(push, "ask").kind).toBe("step");
+  // The agent still waits for its tool. So nobody else gets the thread yet.
+  expect(state()?.lease.host).toBe("box");
+  expect(say({ kind: "stopped", lease: 1 }).kind).toBe("step");
+  expect(answer("no")).toMatchObject({
+    lines: [{ body: { value: "no" } }, { body: { kind: "outcome", end: "refused" } }],
+  });
+});
+
+test("stop ends the turn, and the list waits for go", async () => {
+  const { say, send, take, write, state } = await makeThread();
+  send("t1");
+  send("t2");
+  take();
+  write(push);
+
+  expect(say({ kind: "stop" })).toMatchObject({
+    lines: [{ body: { end: "stopped", text: expect.stringContaining("was on its way") } }],
+  });
+  expect(say({ kind: "stop" }).kind).toBe("same");
+  expect(say({ kind: "beat", lease: 1 }).kind).toBe("no");
+  say({ kind: "stopped", lease: 1 });
+  expect(take().kind).toBe("no");
+  expect(say({ kind: "go" }).kind).toBe("step");
+  expect(take()).toMatchObject({ lines: [{ body: { task: { id: "t2" } } }] });
+  write({ kind: "end", text: "Done." });
+  expect(state()).toMatchObject({ turn: undefined, waiting: [] });
+});

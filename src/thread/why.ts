@@ -32,11 +32,13 @@ export type Why = {
   readonly run?: { readonly lease: number; readonly host: string; readonly trace: string };
 };
 
+type Reason<K extends Why["reason"]["kind"]> = Extract<Why["reason"], { kind: K }>;
+
 /** The turn cannot go on yet, or there is none to start. */
 const notYet = operation({
   label: "why.notYet",
   input: z.object({ thread: z.custom<Thread>(), now: z.number() }),
-  run: (_, { input: { thread, now } }): Why["reason"] => {
+  run: (_, { input: { thread, now } }): Reason<"nothing" | "call" | "until"> => {
     const { turn, waiting, notBefore } = thread;
     if (!turn && !waiting.length) return { kind: "nothing" };
 
@@ -55,7 +57,10 @@ const ownReason = operation({
   label: "why.ownReason",
   input: z.object({ thread: z.custom<Thread>(), now: z.number() }),
   depends: { wantsHost, notYet },
-  run: ({ wantsHost, notYet }, { input }): Why["reason"] | undefined => {
+  run: (
+    { wantsHost, notYet },
+    { input },
+  ): Reason<"you" | "runs" | "stopped" | "nothing" | "call" | "until"> | undefined => {
     const { question, lease, paused } = input.thread;
     if (question) return { kind: "you", question: question.id, ask: question.ask };
     if (lease.host !== undefined) return { kind: "runs", host: lease.host };

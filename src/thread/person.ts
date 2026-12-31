@@ -2,22 +2,17 @@ import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { EFFECT, WAITING } from "./numbers";
-import type { Body, Decision, Input, Question, Task, Thread } from "./shapes";
+import type { Body, Decision, InputOf, Question, Task, Thread, No, Same, Step } from "./shapes";
 import { step } from "./view";
 
 // What a person, or a surface for that person, can say to a thread.
 
-const said = <K extends Input["kind"]>() =>
-  z.object({
-    thread: z.custom<Thread>(),
-    now: z.number(),
-    input: z.custom<Extract<Input, { kind: K }>>(),
-  });
+const given = { thread: z.custom<Thread>(), now: z.number() };
 
 /** A thread that has no lines yet. */
 export const newThread = operation({
   label: "thread.new",
-  input: z.object({ id: z.string(), input: z.custom<Extract<Input, { kind: "send" }>>() }),
+  input: z.object({ id: z.string(), input: z.custom<InputOf<"send">>() }),
   run: (_, { input: { id, input } }): Thread => ({
     id,
     rev: 0,
@@ -34,7 +29,7 @@ export const newThread = operation({
 /** Puts a task in the list. "Now" goes before each "next", and behind each other "now". */
 export const send = operation({
   label: "thread.send",
-  input: said<"send">(),
+  input: z.object({ ...given, input: z.custom<InputOf<"send">>() }),
   depends: { step },
   run: ({ step }, { input: { thread, now, input } }): Decision => {
     if (input.had) return { kind: "same" };
@@ -66,7 +61,7 @@ const callNow = operation({
   label: "thread.callNow",
   input: z.object({ ...open, question: z.custom<AboutCall>() }),
   depends: { step },
-  run: ({ step }, { input: { thread, now, question, line } }): Decision => {
+  run: ({ step }, { input: { thread, now, question, line } }): Step => {
     const { turn } = thread;
     const { call } = question;
     const effect = { ...call, id: `e${thread.last + 2}`, until: now + EFFECT };
@@ -91,7 +86,7 @@ const callOver = operation({
   label: "thread.callOver",
   input: z.object({ ...open, question: z.custom<AboutCall>() }),
   depends: { step },
-  run: ({ step }, { input: { thread, now, question, value, line } }): Decision => {
+  run: ({ step }, { input: { thread, now, question, value, line } }): Step => {
     const { turn } = thread;
     const effect = question.about === "happened" ? question.effect : question.id;
     const end = ends[value] ?? "skipped";
@@ -110,7 +105,7 @@ const answerTries = operation({
   label: "thread.answerTries",
   input: z.object(open),
   depends: { step },
-  run: ({ step }, { input: { thread, now, value, line } }): Decision => {
+  run: ({ step }, { input: { thread, now, value, line } }): Step => {
     const { turn } = thread;
     if (turn && value !== "skip") {
       return step.run({
@@ -130,7 +125,7 @@ const answered = operation({
   label: "thread.answered",
   input: z.object({ ...open, question: z.custom<Question>() }),
   depends: { step, callNow, callOver, answerTries },
-  run: ({ step, callNow, callOver, answerTries }, { input }): Decision => {
+  run: ({ step, callNow, callOver, answerTries }, { input }): Step => {
     const { question, value, thread, now, line } = input;
     switch (question.about) {
       case "agent":
@@ -160,7 +155,7 @@ const choice = operation({
 /** The first answer counts. A number picks a choice. */
 export const answer = operation({
   label: "thread.answer",
-  input: said<"answer">(),
+  input: z.object({ ...given, input: z.custom<InputOf<"answer">>() }),
   depends: { answered, choice },
   run: ({ answered, choice }, { input: { thread, now, input } }): Decision => {
     const { question, answered: last } = thread;
@@ -197,9 +192,9 @@ export const answer = operation({
 /** Ends the turn. The tasks behind it wait for "go on", or for a new task. */
 export const stop = operation({
   label: "thread.stop",
-  input: said<"stop">(),
+  input: z.object({ ...given, input: z.custom<InputOf<"stop">>() }),
   depends: { step },
-  run: ({ step }, { input: { thread, now } }): Decision => {
+  run: ({ step }, { input: { thread, now } }): Step | Same => {
     const { turn, waiting } = thread;
     const paused = waiting.length > 0;
     if (!turn) {
@@ -223,9 +218,9 @@ export const stop = operation({
 /** After a stop: go on with the list. After a failed try: try again now. */
 export const goOn = operation({
   label: "thread.goOn",
-  input: said<"go">(),
+  input: z.object({ ...given, input: z.custom<InputOf<"go">>() }),
   depends: { step },
-  run: ({ step }, { input: { thread, now } }): Decision => {
+  run: ({ step }, { input: { thread, now } }): Step | Same => {
     if (!thread.paused && (thread.notBefore ?? 0) <= now) return { kind: "same" };
     return step.run({ input: { thread: { ...thread, paused: false, notBefore: undefined }, now } });
   },
@@ -238,7 +233,7 @@ const gone = {
 
 export const edit = operation({
   label: "thread.edit",
-  input: said<"edit">(),
+  input: z.object({ ...given, input: z.custom<InputOf<"edit">>() }),
   depends: { step },
   run: ({ step }, { input: { thread, now, input } }): Decision => {
     const task = thread.waiting.find((each) => each.id === input.task);
@@ -254,7 +249,7 @@ export const edit = operation({
 
 export const move = operation({
   label: "thread.move",
-  input: said<"move">(),
+  input: z.object({ ...given, input: z.custom<InputOf<"move">>() }),
   depends: { step },
   run: ({ step }, { input: { thread, now, input } }): Decision => {
     const task = thread.waiting.find((each) => each.id === input.task);
@@ -273,9 +268,9 @@ export const move = operation({
 
 export const drop = operation({
   label: "thread.drop",
-  input: said<"drop">(),
+  input: z.object({ ...given, input: z.custom<InputOf<"drop">>() }),
   depends: { step },
-  run: ({ step }, { input: { thread, now, input } }): Decision => {
+  run: ({ step }, { input: { thread, now, input } }): Step | No => {
     const waiting = thread.waiting.filter((each) => each.id !== input.task);
     if (waiting.length === thread.waiting.length) return gone;
 

@@ -4,7 +4,8 @@ import { makeTestClock, makeTestRandom } from "@tinkered/core/testing";
 import { z } from "zod/mini";
 
 import { script } from "@/agents/script";
-import { host, type Job, type Talk } from "@/host";
+import { host } from "@/host";
+import type { Job, Talk } from "@/host/agent";
 import { memory, type Yard } from "@/stores/memory";
 import type { Acted } from "@/thread/change";
 import { harness } from "@/thread/harness";
@@ -27,8 +28,8 @@ const makeTime = () => {
   const sleepers = new Set<{ at: number }>();
   return {
     clock: {
-      currentTimeMillis: clock.currentTimeMillis,
-      currentTimeNanos: clock.currentTimeNanos,
+      currentTimeMillis: () => clock.currentTimeMillis(),
+      currentTimeNanos: () => clock.currentTimeNanos(),
       sleep: async (ms: number, signal?: AbortSignal) => {
         const one = { at: clock.currentTimeMillis() + ms };
         sleepers.add(one);
@@ -57,6 +58,7 @@ export const makeWorld = async (
   } = {},
 ) => {
   const { rule = "yes", places = 1, seed = 7, cut } = options;
+
   const time = makeTime();
   const random = makeTestRandom({ seed });
   const yard: Yard = {
@@ -81,6 +83,7 @@ export const makeWorld = async (
       calls += 1;
       const mine = cut?.(calls);
       if (mine === "before") throw new Error("The store did not answer.");
+
       const got = await call();
       if (mine === "dies") {
         life.dead = true;
@@ -203,10 +206,12 @@ export const makeWorld = async (
       says: core.hostSays,
       grow: core.grow,
     });
+    const parts = [store, core, player, box];
     const scope = await createScope({
       clock: time.clock,
       random,
-      capsules: [exits({ file: process.env.TINKER_EXITS }), store, core, player, box],
+      // The stories with a cut reach nothing new. There are 1,700, so nobody records them.
+      capsules: cut ? parts : [exits({ file: process.env.TINKER_EXITS }), ...parts],
     }).ready;
     return { scope, core };
   };

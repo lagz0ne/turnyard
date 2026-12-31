@@ -1,0 +1,36 @@
+#!/usr/bin/env bun
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { run } from "@tinkered/bun";
+import { createScope } from "@tinkered/core";
+
+import { cli } from "@/surfaces/cli";
+
+import { envShape } from "./env";
+
+// The command. `serve` is the server, and each other one only calls it.
+
+if (process.argv[2] === "serve") await import("./serve");
+else {
+  await run(async ({ env, args, stdout, stderr, exit, signal }) => {
+    const given = envShape.parse(env);
+    const kept = await readFile(join(given.TURNYARD_HOME, "key"), "utf8").catch(() => "");
+    const line = cli({
+      wire: fetch,
+      url: given.TURNYARD_URL ?? `http://127.0.0.1:${given.TURNYARD_PORT}`,
+      key: given.TURNYARD_KEY ?? kept.trim(),
+      stdout,
+      stderr,
+      terminal: process.stderr.isTTY,
+      by: given.USER,
+    });
+
+    const scope = createScope({ signal, capsules: [line] });
+    void scope.run(line.command, { input: { argv: [...args] }, signal }).then(
+      (code) => exit(code),
+      () => exit(1),
+    );
+    return scope;
+  });
+}

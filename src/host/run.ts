@@ -125,7 +125,7 @@ const workWith = operation({
 const faultOf = operation({
   label: "run.faultOf",
   input: z.object({ error: z.unknown() }),
-  run: (_, { input: { error } }): Last => ({
+  run: (_, { input: { error } }): Extract<Last, { kind: "fault" }> => ({
     kind: "fault",
     why: error instanceof Error ? error.message : "The agent failed.",
   }),

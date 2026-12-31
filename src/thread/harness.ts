@@ -66,6 +66,8 @@ export const saidShape = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("drop"), task: z.string() }),
 ]);
 
+export type Said = z.infer<typeof saidShape>;
+
 /** What a person says to a thread that is there. */
 export const tell = operation({
   label: "harness.tell",
@@ -264,7 +266,8 @@ const callOutside = operation({
   label: "harness.callOutside",
   input: z.object({ thread: z.string(), effect: z.custom<Effect>() }),
   depends: { act: actSlot.required, change },
-  run: async ({ act, change }, { input: { thread, effect }, clock, signal, log }) => {
+  run: async ({ act, change }, { input: { thread, effect }, clock, signal, log, obs }) => {
+    obs.event("call", { thread, effect: effect.id });
     const left = effect.until - clock.currentTimeMillis();
     if (left <= 0) return;
 

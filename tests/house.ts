@@ -1,0 +1,133 @@
+import { mkdtemp, readdir, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { serve } from "@tinkered/bun";
+import { exits } from "@tinkered/cli/test";
+import { type Clock, createScope } from "@tinkered/core";
+
+import { push } from "@/agents/push";
+import { script } from "@/agents/script";
+import { host } from "@/host";
+import { memory } from "@/stores/memory";
+import { api } from "@/surfaces/api";
+import { cli } from "@/surfaces/cli";
+import { harness } from "@/thread/harness";
+import type { Rule } from "@/thread/shapes";
+import { traces } from "@/traces";
+
+// The server of `cmds/serve.ts` on a real port, in this process, and the command line beside it.
+
+const KEY = "the key";
+
+/** Keeps what the command line writes. */
+const makePaper = () => {
+  let text = "";
+  return {
+    write: (more: string) => {
+      text += more;
+    },
+    text: () => text,
+  };
+};
+
+export const makeHouse = async (
+  options: { rule?: Rule; pace?: number; clock?: Clock.Handle } = {},
+) => {
+  const home = await mkdtemp(join(tmpdir(), "turnyard-house-"));
+  const store = memory();
+  const outside = push({ file: join(home, "pushes.jsonl") });
+  const player = script({ pace: options.pace ?? 0 });
+  const core = harness({
+    threads: store.threads,
+    queue: store.queue,
+    timers: store.timers,
+    limits: store.limits,
+    list: store.list,
+    live: store.live,
+    act: outside.act,
+    hosts: { box: 1 },
+    agent: "script",
+    rules: { push: options.rule ?? "yes" },
+  });
+  const box = host({
+    name: "box",
+    agents: [player.work],
+    starts: core.hostStarts,
+    next: core.next,
+    wait: core.wait,
+    read: core.read,
+    says: core.hostSays,
+    grow: core.grow,
+  });
+  const calls = api({
+    key: KEY,
+    send: core.send,
+    tell: core.tell,
+    state: core.state,
+    find: core.find,
+    read: core.read,
+    follow: core.follow,
+    why: core.why,
+  });
+  const door = serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    handlers: [calls],
+    paths: ["/threads", "/threads/*"],
+    stdout: { write: () => true },
+  });
+  const seen = exits({ file: process.env.TINKER_EXITS });
+  const kept = traces({ dir: join(home, "traces") });
+  const capsules = [seen, kept, door, store, outside, core, player, box, calls];
+  const { clock } = options;
+  const scope = await createScope(clock ? { capsules, clock } : { capsules }).ready;
+  const url = scope.resolve(serve.url).get()?.href ?? "";
+
+  /** One command of the command line, and what it wrote. */
+  const line = async (
+    argv: string[],
+    more: { key?: string; url?: string; looks?: boolean } = {},
+  ) => {
+    const out = makePaper();
+    const note = makePaper();
+    const own = cli({
+      wire: fetch,
+      url: more.url ?? url,
+      key: more.key ?? KEY,
+      stdout: out,
+      stderr: note,
+      terminal: more.looks ?? false,
+      by: "duke",
+    });
+
+    const place = await createScope({
+      capsules: [exits({ file: process.env.TINKER_EXITS }), own],
+    }).ready;
+    const code = await place.run(own.command, { input: { argv } });
+    await place.close();
+    return { code, out: out.text(), note: note.text() };
+  };
+
+  const ask = (method: string, path: string, body?: string, headers: Record<string, string> = {}) =>
+    fetch(new URL(path, url), {
+      method,
+      headers: { authorization: `Bearer ${KEY}`, ...headers },
+      body,
+    });
+
+  return {
+    line,
+    ask,
+    url,
+    /** All rows of the trace files. */
+    traces: async () => {
+      const dir = join(home, "traces");
+      const files = await Promise.all(
+        (await readdir(dir)).map((name) => readFile(join(dir, name), "utf8")),
+      );
+      return files.join("");
+    },
+    close: () => scope.close(),
+  };
+};

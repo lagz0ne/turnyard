@@ -6,8 +6,6 @@ import { agentSlot } from "./agent";
 import { readSlot, saysSlot, waitSlot } from "./lease";
 import { growSlot, runOnce } from "./run";
 
-export type { Heard, Job, Said, Talk } from "./agent";
-
 const name = tag<string>({ label: "host.name" });
 
 const nextSlot = tag<

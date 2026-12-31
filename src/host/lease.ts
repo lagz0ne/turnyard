@@ -70,16 +70,15 @@ export const openLease = operation({
     let thread = input.thread;
     let stopAt = clock.currentTimeMillis() + LEASE - EARLY;
     let wrote = 0;
-    let changed = () => {};
-    let change = new Promise<void>((resolve) => (changed = resolve));
+    let change = Promise.withResolvers<void>();
 
     const note = (next: Thread) => {
       if (next.rev <= thread.rev) return;
 
       thread = next;
       if (!isMine.run({ input: { thread, lease: lease.n } })) over.abort();
-      changed();
-      change = new Promise<void>((resolve) => (changed = resolve));
+      change.resolve();
+      change = Promise.withResolvers<void>();
     };
 
     const once = async (word: HostSays): Promise<Changed | undefined> => {
@@ -146,7 +145,7 @@ export const openLease = operation({
           until.addEventListener("abort", () => resolve(), { once: true });
           if (until.aborted) resolve();
         });
-        while (!until.aborted && !test(thread)) await Promise.race([change, ended]);
+        while (!until.aborted && !test(thread)) await Promise.race([change.promise, ended]);
       },
       giveBack: () =>
         inTurn(async () => {

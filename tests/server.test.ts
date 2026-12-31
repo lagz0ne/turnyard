@@ -1,7 +1,7 @@
 import { makeTestRandom } from "@tinkered/core/testing";
 import { describe, expect, test } from "vite-plus/test";
 
-import type { Body, Task } from "@/thread/shapes";
+import type { Body, Question, Task } from "@/thread/shapes";
 
 import { type Cut, makeWorld, type World } from "./world";
 
@@ -32,20 +32,30 @@ const send = (world: World, thread: string, id: string, text: string, how: Task[
 const say = (world: World, thread: string, kind: "stop" | "go") =>
   insist(world, ({ scope, core }) => scope.run(core.tell, { input: { thread, said: { kind } } }));
 
-/** A person who looks before they say that a push happened. True: the thread has no more work. */
+/** A person who looks before they say that a push happened. */
+const valueFor = (world: World, question: Question) => {
+  switch (question.about) {
+    case "agent":
+    case "tries":
+      return question.choices.at(-1) ?? "yes";
+    case "may":
+      return "yes";
+    case "happened":
+      return world.pushed.includes(question.call.input) ? "it happened" : "run it again";
+  }
+};
+
+/** The person looks at a thread, and answers. True: it has no more work. */
 const visits = async (world: World, thread: string) => {
   const { scope, core } = world.at();
   const state = await scope.run(core.state, { input: { thread } });
-  if (!state) return false;
+  if (!state?.question) {
+    return state && !state.turn && !state.waiting.length && state.lease.host === undefined;
+  }
 
   const { question } = state;
-  if (!question) return !state.turn && !state.waiting.length && state.lease.host === undefined;
-
-  const happened = world.pushed.includes("call" in question ? question.call.input : "");
-  const looked = happened ? "it happened" : "run it again";
-  const value = question.about === "happened" ? looked : (question.choices.at(-1) ?? "yes");
-  const picked = question.about === "may" ? "yes" : value;
-  const said = { kind: "answer", question: question.id, value: picked, by: "duke" } as const;
+  const value = valueFor(world, question);
+  const said = { kind: "answer", question: question.id, value, by: "duke" } as const;
   await scope.run(core.tell, { input: { thread, said } });
   return false;
 };
@@ -62,6 +72,7 @@ const untilRest = (world: World, threads: string[]) =>
 
 const story = async (options: Parameters<typeof makeWorld>[0]) => {
   const world = await makeWorld(options);
+
   await send(world, "a", "a1", "say one; push x; say two");
   await send(world, "a", "a2", "ask Which? | red | blue; say three");
   await send(world, "b", "b1", "wait 20s; push y; say four");

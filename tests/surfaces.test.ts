@@ -1,0 +1,192 @@
+import { makeTestClock } from "@tinkered/core/testing";
+import { afterEach, expect, test } from "vite-plus/test";
+
+import { makeHouse } from "./house";
+
+// The command line and the API, over a real port.
+
+const closers: (() => Promise<unknown>)[] = [];
+
+afterEach(async () => {
+  for (const close of closers.splice(0)) await close();
+});
+
+const house = async (options: Parameters<typeof makeHouse>[0] = {}) => {
+  const made = await makeHouse(options);
+  closers.push(made.close);
+  return made;
+};
+
+test("a task that asks: send, answer, list, why, read", async () => {
+  const { line } = await house();
+  const sent = await line([
+    "send",
+    "shop",
+    "ask Which? | red | blue; push main; say Bye",
+    "--wait",
+  ]);
+  expect(sent).toMatchObject({ code: 10, note: "" });
+  expect(sent.out).toContain("? Which?\n  1  red\n  2  blue\n  turnyard answer shop 1");
+
+  expect((await line(["list"])).out).toMatch(/^needs you +shop +ask Which\?/);
+  expect((await line(["why", "shop"])).out).toMatch(
+    /^It waits for you: Which\?\n.*\n {2}last run: 1 on box, trace \w+/,
+  );
+  const last = await line(["answer", "shop", "2", "--wait"]);
+  expect(last.code).toBe(0);
+  expect(last.out).toContain("= blue (duke)");
+  expect(last.out).toContain("  push main ...\n  done. Pushed main.\nBye\n");
+  expect(last.out).toContain('- done. Done, with "blue".');
+  expect((await line(["answer", "shop", "2"])).note).toBe("shop has no open question.\n");
+
+  const { out } = await line(["read", "shop", "--after", "1"]);
+  expect(out).toMatch(/^ {2}\(script 1, none, on box\)\n\? Which\?/);
+  expect((await line(["why", "shop"])).out).toContain("Nothing waits. Send it a task.");
+  expect((await line(["list", "--project", "other"])).out).toBe("No threads yet.\n");
+});
+
+test("a list that waits: edit, move, drop, stop, go", async () => {
+  const { line } = await house();
+  const id = (name: string) => ["--id", name];
+  await line(["send", "a", "wait 60s", ...id("a1")]);
+  expect((await line(["send", "a", "say two", ...id("a2")])).out).toBe(
+    "Sent to a. The task is a2.\n",
+  );
+  await line(["send", "a", "say three", ...id("a3")]);
+  await line(["send", "a", "say four", ...id("a4")]);
+  expect((await line(["edit", "a", "a2", "say", "zwei"])).out).toBe("Changed.\n");
+  expect((await line(["move", "a", "a3", "--before", "a2"])).out).toBe("Moved.\n");
+  expect((await line(["drop", "a", "a4"])).out).toBe("Dropped.\n");
+  expect((await line(["drop", "a", "a4"])).code).toBe(1);
+  expect((await line(["why", "a"])).out).toContain("It works now, on box.");
+
+  // The one place is taken.
+  await line(["send", "b", "say b", ...id("b1")]);
+  expect((await line(["why", "b"])).out).toBe(
+    "It waits for a free place.\n  box: 1 of 1 places taken\n    a  wait 60s\n",
+  );
+
+  expect((await line(["stop", "a"])).out).toBe("Stopped a.\n");
+  await expect.poll(async () => (await line(["why", "a"])).out).toContain("Someone stopped it.");
+  expect((await line(["go", "a"])).out).toBe("a goes on.\n");
+  expect((await line(["send", "a", "say two", ...id("a2"), "--wait"])).code).toBe(0);
+  const { out } = await line(["read", "a", "--json"]);
+  const words = out
+    .split("\n")
+    .flatMap((row) => /"kind":"text","text":"(\w+)"/.exec(row)?.[1] ?? []);
+  expect(words).toEqual(["three", "zwei"]);
+});
+
+test("a task can wait for its time, or fail and wait longer", async () => {
+  const { line } = await house();
+  await line(["send", "late", "say hi", "--at", "2099-01-01T02:00:00"]);
+  expect((await line(["why", "late"])).out).toMatch(/^It waits until .*2:00:00/);
+  expect((await line(["send", "soon", "say hi", "--at", "02:00"])).code).toBe(0);
+  expect((await line(["why", "soon"])).out).toMatch(/^It waits until .*2:00:00/);
+  expect((await line(["send", "bad", "say hi", "--at", "noon"])).note).toBe(
+    '"noon" is not a time, such as 02:00.\n',
+  );
+
+  await line(["send", "x", "fail No disk."]);
+  await expect.poll(async () => (await line(["why", "x"])).out).toMatch(/^Try 1 failed\. The next/);
+  expect((await line(["read", "x"])).out).toContain("! No disk. (try 1)");
+});
+
+test("the words grow for someone who looks, and a terminal hears the state", async () => {
+  const { line, traces } = await house({ pace: 30, rule: "ask" });
+  const looks = await line(["send", "a", "say one two three; push main", "--wait"], {
+    looks: true,
+  });
+  expect(looks.code).toBe(10);
+  expect(looks.out).toContain("one two three\n");
+  expect(looks.note).toContain("two ");
+  expect(looks.note).toContain("7501;state=working:app=turnyard");
+  expect(looks.note).toContain("7501;state=blocked:kind=question:app=turnyard");
+
+  expect(await line(["answer", "a", "maybe"])).toMatchObject({
+    code: 1,
+    note: "Pick one of: yes, no\n",
+  });
+  expect((await line(["answer", "a", "yes", "--wait"], { looks: true })).note).toContain(
+    "7501;state=done",
+  );
+  // The words of a task are never in a trace.
+  await expect.poll(traces).toContain('"name":"harness.callOutside"');
+  expect(await traces()).toContain('"name":"host.run"');
+  expect(await traces()).not.toContain("three");
+});
+
+test("wrong words, a wrong key, and no server", async () => {
+  const { line } = await house();
+  expect(await line(["help"])).toMatchObject({
+    code: 0,
+    note: expect.stringContaining("--follow"),
+  });
+
+  for (const argv of [["dance"], ["send", "a"], ["list", "--dance"]]) {
+    expect((await line(argv)).code).toBe(2);
+  }
+  expect((await line(["read", "a", "--after", "x"])).note).toBe("--after needs a number.\n");
+  expect((await line(["read", "nobody", "--follow"])).note).toBe('There is no "nobody".\n');
+  expect((await line(["list"], { key: "no" })).note).toBe("The key is missing or wrong.\n");
+  expect((await line(["list"], { url: "http://127.0.0.1:1" })).note).toBe(
+    "The server did not answer. Is it on?\n",
+  );
+});
+
+test("the API says what is wrong", async () => {
+  const { ask } = await house();
+  const says = async (...of: Parameters<typeof ask>) => {
+    const got = await ask(...of);
+    const { why }: { why: string } = await got.json();
+    return `${got.status} ${why}`;
+  };
+  expect(await says("GET", "/threads/a/dance")).toBe("404 There is no such call.");
+  expect(await says("GET", "/threads/%", undefined)).toBe("400 This is not JSON, or not a path.");
+  expect(await says("POST", "/threads/a/tasks", "{")).toMatch(/^400 This is not JSON/);
+  expect(await says("POST", "/threads/a/tasks", "{}")).toMatch(/^400 .*text/s);
+  expect(await says("POST", "/threads/a/answers", "{}")).toMatch(/^400 .*question/s);
+  expect(await says("POST", "/threads/a/stop")).toBe('404 There is no thread "a".');
+  expect(await says("GET", "/threads/a")).toBe('404 There is no "a".');
+  expect(await says("GET", "/threads/a/why")).toBe('404 There is no "a".');
+  expect(await says("GET", "/threads/a/lines?after=-1")).toMatch(/^400 "-1" is not the number/);
+
+  const twice = { "idempotency-key": "one" };
+  const task = JSON.stringify({ text: "say hi" });
+  expect(await (await ask("POST", "/threads/a/tasks", task, twice)).json()).toMatchObject({
+    kind: "step",
+    task: "one",
+  });
+  expect(await (await ask("POST", "/threads/a/tasks", task, twice)).json()).toMatchObject({
+    kind: "same",
+  });
+});
+
+test("a page that comes back goes on after its last line, and a quiet line stays open", async () => {
+  const clock = makeTestClock({ now: 1_000_000 });
+  const { ask } = await house({ clock });
+  await ask("POST", "/threads/a/tasks", JSON.stringify({ text: "say hi" }));
+  const lines = async (): Promise<{ lines: unknown[] }> =>
+    (await ask("GET", "/threads/a/lines")).json();
+  await expect.poll(async () => (await lines()).lines.length).toBe(4);
+
+  const got = await ask("GET", "/threads/a/lines", undefined, {
+    accept: "text/event-stream",
+    "last-event-id": "3",
+  });
+  const from = got.body?.getReader();
+  const next = async () => new TextDecoder().decode((await from?.read())?.value);
+  expect(await next()).toMatch(/^id: 4\ndata: \{/);
+  const quiet = next();
+  for (let i = 0; i < 20; i += 1) {
+    clock.setTime(clock.currentTimeMillis() + 1000);
+    await Bun.sleep(5);
+  }
+  expect(await quiet).toBe(": still here\n\n");
+  await from?.cancel();
+  // Time stands still in this house. So it moves while the house closes.
+  closers.unshift(async () => {
+    const timer = setInterval(() => clock.setTime(clock.currentTimeMillis() + 1000), 5);
+    setTimeout(() => clearInterval(timer), 500);
+  });
+});

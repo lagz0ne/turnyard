@@ -1,0 +1,671 @@
+import { parseArgs } from "node:util";
+
+import { capsule, operation, tag } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import { rowShape } from "@/stores/slots";
+import { type Body, type Line, lineShape, type Thread, threadShape } from "@/thread/shapes";
+import type { Why } from "@/thread/why";
+
+// The command line. It only calls the API, so it can do what each other surface can do.
+
+const help = `turnyard: a queue of tasks in each thread, done by coding agents
+
+  turnyard serve                       start the server, with a host in it
+  turnyard send <thread> <words>       put a task in a thread
+      --wait       stay until it is done, or until it needs you
+      --now        for the agent that works now, not for the end of the list
+      --at <time>  start it at this time, such as 02:00
+      --id <id>    the same id twice is one task
+      --project <name>  --agent <name>  for a new thread
+  turnyard answer <thread> <answer>    answer the open question; a number picks a choice
+      --wait
+  turnyard list [--project <name>]     all threads: which one needs you?
+  turnyard why <thread>                why does it wait?
+  turnyard read <thread> [--after <n>] all lines after line n
+      --follow     and then each new line
+  turnyard stop <thread>               end the turn; the list waits
+  turnyard go <thread>                 go on with the list
+  turnyard edit <thread> <task> <words>
+  turnyard move <thread> <task> [--before <task>]
+  turnyard drop <thread> <task>
+
+  --json prints the answer of the server as it is.
+  Exit codes: 0 done, 1 a fault, 2 wrong words, 10 it needs you.
+`;
+
+type Out = { write(text: string): unknown };
+
+/** How it calls the server. Only a start file has the network. */
+const wire = tag<typeof fetch>({ label: "cli.wire" });
+const url = tag<string>({ label: "cli.url" });
+const key = tag<string>({ label: "cli.key" });
+const stdout = tag<Out>({ label: "cli.stdout" });
+/** For what is not the answer, such as text that still grows. */
+const stderr = tag<Out>({ label: "cli.stderr" });
+/** Someone looks at it: then it can show text that grows, and tell the terminal its state. */
+const terminal = tag<boolean>({ label: "cli.terminal", default: false });
+const by = tag<string>({ label: "cli.by", default: "you" });
+
+const NEEDS_YOU = 10;
+
+/** The server said no, or it is not there. */
+class Refused extends Error {}
+
+const print = operation({
+  label: "cli.print",
+  input: z.object({ text: z.string() }),
+  depends: { stdout: stdout.required },
+  run: ({ stdout }, { input: { text } }) => {
+    stdout.write(`${text}\n`);
+  },
+});
+
+const call = operation({
+  label: "cli.call",
+  input: z.object({
+    method: z.optional(z.string()),
+    path: z.string(),
+    body: z.optional(z.record(z.string(), z.unknown())),
+    headers: z.optional(z.record(z.string(), z.string())),
+  }),
+  depends: { wire: wire.required, url: url.required, key: key.required },
+  run: async ({ wire, url, key }, { input: { method = "GET", path, body, headers }, signal }) => {
+    const got = await wire(new URL(path, url), {
+      method,
+      headers: { ...headers, authorization: `Bearer ${key}` },
+      body: body ? JSON.stringify(body) : undefined,
+      signal,
+    });
+    if (got.ok) return got;
+
+    const said = z.object({ why: z.string() }).safeParse(await got.json().catch(() => null));
+    throw new Refused(said.success ? said.data.why : `The server answered ${got.status}.`);
+  },
+});
+
+/** The state for terminals that know "OSC 7501", such as Rex. Others ignore it. */
+const status = operation({
+  label: "cli.status",
+  input: z.object({ state: z.enum(["working", "blocked", "done", "error"]), text: z.string() }),
+  depends: { note: stderr.required, terminal },
+  run: ({ note, terminal }, { input: { state, text } }) => {
+    if (!terminal) return;
+    const kind = state === "blocked" ? ":kind=question" : "";
+    const words = Buffer.from(text.slice(0, 200)).toString("base64");
+    note.write(`\u001b]7501;state=${state}${kind}:app=turnyard:msg=${words}\u001b\\`);
+  },
+});
+
+/** One line of a thread, for a person. */
+const show = operation({
+  label: "cli.show",
+  input: z.object({ thread: z.string(), body: z.custom<Body>() }),
+  run: (_, { input: { thread, body } }): string => {
+    switch (body.kind) {
+      case "task":
+        return `> ${body.task.text}`;
+      case "run":
+        return `  (${body.agent} ${body.version}, ${body.model}, on ${body.host})`;
+      case "text":
+        return body.text;
+      case "did":
+        return `  ${body.name} ${body.input}: ${body.end}`;
+      case "wanted":
+        return `  ${body.name} ${body.input} ...`;
+      case "outcome":
+        return `  ${body.end}. ${body.text}`.trimEnd();
+      case "question": {
+        const { ask, choices } = body.question;
+        const picks = choices.map((choice, i) => `  ${i + 1}  ${choice}`);
+        const how = `  turnyard answer ${thread} ${choices.length ? "1" : "<words>"}`;
+        return [`? ${ask}`, ...picks, how].join("\n");
+      }
+      case "answer":
+        return `= ${body.value} (${body.by})`;
+      case "fault":
+        return `! ${body.why} (try ${body.tries})`;
+      case "close":
+        return `- ${body.end}. ${body.text}`.trimEnd();
+    }
+  },
+});
+
+/** The events of a stream, one after the other. */
+const eventsOf = operation({
+  label: "cli.eventsOf",
+  input: z.object({ got: z.instanceof(Response) }),
+  run: async function* (_, { input: { got } }) {
+    const text = new TextDecoder();
+    let rest = "";
+    for await (const bytes of got.body ?? []) {
+      rest += text.decode(bytes, { stream: true });
+      const frames = rest.split("\n\n");
+      rest = frames.pop() ?? "";
+      for (const frame of frames) {
+        const data = frame.split("\n").find((line) => line.startsWith("data: "));
+        if (data) yield { grow: frame.startsWith("event: grow"), data: JSON.parse(data.slice(6)) };
+      }
+    }
+  },
+});
+
+type Seen = { readonly line: Line } | { readonly grow: string };
+
+/** Each line of a thread as it comes. When the link breaks, it goes on after the last line. */
+const watch = operation({
+  label: "cli.watch",
+  input: z.object({ thread: z.string(), after: z.number() }),
+  depends: { call, eventsOf },
+  run: async function* ({ call, eventsOf }, { input, clock, signal }): AsyncGenerator<Seen> {
+    let { after } = input;
+    const path = `/threads/${encodeURIComponent(input.thread)}/lines`;
+    const headers = { accept: "text/event-stream" };
+    let broken = 0;
+    while (!signal.aborted) {
+      try {
+        const got = await call.run({ input: { path: `${path}?after=${after}`, headers } });
+        broken = 0;
+        for await (const { grow, data } of eventsOf.run({ input: { got } })) {
+          if (grow) {
+            yield { grow: z.string().parse(data) };
+            continue;
+          }
+          const line = lineShape.parse(data);
+          after = line.n;
+          yield { line };
+        }
+      } catch (error) {
+        broken += 1;
+        if (error instanceof Refused || broken > 60) throw error;
+      }
+      await clock.sleep(1000, signal);
+    }
+  },
+});
+
+/** What a line means for someone who waits for one task. */
+const meaning = operation({
+  label: "cli.meaning",
+  input: z.object({
+    body: z.custom<Body>(),
+    /** None: they only look. */
+    task: z.optional(z.string()),
+    started: z.boolean(),
+  }),
+  run: (_, { input: { body, task, started } }): number | undefined => {
+    if (task === undefined) return undefined;
+    if (body.kind === "question") return NEEDS_YOU;
+    if (body.kind !== "close" || !(body.task === task || started)) return undefined;
+    return body.end === "done" ? 0 : 1;
+  },
+});
+
+/** Prints lines, and text that grows until its line comes. */
+const printer = operation({
+  label: "cli.printer",
+  input: z.object({ thread: z.string() }),
+  depends: { show, print, note: stderr.required, terminal },
+  run: ({ show, print, note, terminal }, { input: { thread } }) => {
+    let grew = false;
+    return (seen: Seen) => {
+      if ("line" in seen) {
+        // The whole text comes in place of the text that grew.
+        if (grew) note.write("\r\u001b[K");
+        grew = false;
+        print.run({ input: { text: show.run({ input: { thread, body: seen.line.body } }) } });
+      } else if (terminal) {
+        note.write(seen.grow);
+        grew = true;
+      }
+    };
+  },
+});
+
+/** Prints each line until the task is done, or until it needs a person. */
+const waitFor = operation({
+  label: "cli.waitFor",
+  input: z.object({ thread: z.string(), after: z.number(), task: z.optional(z.string()) }),
+  depends: { watch, printer, meaning, status },
+  run: async (deps, { input: { thread, after, task } }): Promise<number> => {
+    const { watch, printer, meaning, status } = deps;
+    const prints = printer.run({ input: { thread } });
+    let started = false;
+    status.run({ input: { state: "working", text: thread } });
+
+    for await (const seen of watch.run({ input: { thread, after } })) {
+      prints(seen);
+      if ("grow" in seen) continue;
+
+      const { body } = seen.line;
+      started ||= body.kind === "task" && body.task.id === task;
+      const code = meaning.run({ input: { body, task, started } });
+      if (code === undefined) continue;
+
+      const over = code === 0 ? "done" : "error";
+      status.run({ input: { state: code === NEEDS_YOU ? "blocked" : over, text: thread } });
+      return code;
+    }
+    return 0;
+  },
+});
+
+/** The next time that a clock shows this, or a whole date. */
+const timeOf = operation({
+  label: "cli.timeOf",
+  input: z.object({ text: z.string() }),
+  run: (_, { input: { text }, clock }): number => {
+    const now = clock.currentTimeMillis();
+
+    const [, hour, minute] = /^(\d{1,2}):(\d{2})$/.exec(text) ?? [];
+    if (hour === undefined) {
+      const time = Date.parse(text);
+      if (Number.isNaN(time)) throw new Refused(`"${text}" is not a time, such as 02:00.`);
+      return time;
+    }
+
+    const next = new Date(now);
+    next.setHours(Number(hour), Number(minute), 0, 0);
+    if (next.getTime() <= now) next.setDate(next.getDate() + 1);
+    return next.getTime();
+  },
+});
+
+type Words = {
+  readonly args: readonly string[];
+  readonly flags: Readonly<Record<string, string | boolean | undefined>>;
+};
+
+const words = z.custom<Words>();
+
+const threadIn = z.object({ thread: threadShape });
+
+const pathOf = operation({
+  label: "cli.pathOf",
+  input: z.object({ parts: z.array(z.string()) }),
+  run: (_, { input: { parts } }) => `/${parts.map((part) => encodeURIComponent(part)).join("/")}`,
+});
+
+/** Changes a thread, and answers its new state. */
+const changes = operation({
+  label: "cli.changes",
+  input: z.object({
+    method: z.string(),
+    parts: z.array(z.string()),
+    body: z.optional(z.record(z.string(), z.unknown())),
+    headers: z.optional(z.record(z.string(), z.string())),
+    json: z.boolean(),
+  }),
+  depends: { call, pathOf, print },
+  run: async ({ call, pathOf, print }, { input: { parts, json, ...rest } }): Promise<Thread> => {
+    const got = await call.run({ input: { ...rest, path: pathOf.run({ input: { parts } }) } });
+    const all: unknown = await got.json();
+    if (json) print.run({ input: { text: JSON.stringify(all) } });
+    return threadIn.parse(all).thread;
+  },
+});
+
+const flag = z.optional(z.string());
+
+const sendFlags = z.object({ id: flag, at: flag, project: flag, agent: flag });
+
+/** Waits for a task that is in the thread now. */
+const waitSent = operation({
+  label: "cli.waitSent",
+  input: z.object({ thread: threadShape, task: z.string() }),
+  depends: { waitFor },
+  run: ({ waitFor }, { input: { thread, task } }) => {
+    const { id, question, waiting, last } = thread;
+    const isNew = waiting.some((each) => each.id === task);
+    // Its lines can be there already: a question that is open, or a task that is not new.
+    const before = question ? Number(question.id.slice(1)) - 1 : last;
+    return waitFor.run({ input: { thread: id, after: isNew ? before : 0, task } });
+  },
+});
+
+const send = operation({
+  label: "cli.send",
+  input: words,
+  depends: { changes, waitSent, timeOf, by, print },
+  run: async (deps, { input: { args, flags }, random }) => {
+    const { changes, waitSent, timeOf, by, print } = deps;
+    const [thread = "", ...text] = args;
+
+    const { id = random.uuid(), at, project, agent } = sendFlags.parse(flags);
+    const how = flags.now ? "now" : "next";
+    const notBefore = at === undefined ? undefined : timeOf.run({ input: { text: at } });
+    const state = await changes.run({
+      input: {
+        method: "POST",
+        parts: ["threads", thread, "tasks"],
+        body: { text: text.join(" "), by, how, notBefore, project, agent },
+        headers: { "idempotency-key": id },
+        json: Boolean(flags.json),
+      },
+    });
+    if (flags.wait) return waitSent.run({ input: { thread: state, task: id } });
+    if (!flags.json) print.run({ input: { text: `Sent to ${thread}. The task is ${id}.` } });
+    return 0;
+  },
+});
+
+const answer = operation({
+  label: "cli.answer",
+  input: words,
+  depends: { call, pathOf, changes, waitFor, by, print },
+  run: async (deps, { input: { args, flags } }) => {
+    const { call, pathOf, changes, waitFor, by, print } = deps;
+    const [thread = "", ...text] = args;
+    const got = await call.run({
+      input: { path: pathOf.run({ input: { parts: ["threads", thread] } }) },
+    });
+    const { question, turn, last } = threadIn.parse(await got.json()).thread;
+    if (!question) throw new Refused(`${thread} has no open question.`);
+
+    await changes.run({
+      input: {
+        method: "POST",
+        parts: ["threads", thread, "answers"],
+        body: { question: question.id, value: text.join(" "), by },
+        json: Boolean(flags.json),
+      },
+    });
+    if (flags.wait) return waitFor.run({ input: { thread, after: last, task: turn?.task.id } });
+    if (!flags.json) print.run({ input: { text: `Answered: ${question.ask}` } });
+    return 0;
+  },
+});
+
+const list = operation({
+  label: "cli.list",
+  input: words,
+  depends: { call, print },
+  run: async ({ call, print }, { input: { flags } }) => {
+    const project = z.optional(z.string()).parse(flags.project);
+    const query = project === undefined ? "" : `?project=${encodeURIComponent(project)}`;
+    const got = await call.run({ input: { path: `/threads${query}` } });
+    const { threads } = z.object({ threads: z.array(rowShape) }).parse(await got.json());
+    if (flags.json) {
+      print.run({ input: { text: JSON.stringify({ threads }) } });
+      return 0;
+    }
+
+    const width = Math.max(0, ...threads.map((row) => row.id.length));
+    for (const { id, state, title } of threads) {
+      print.run({ input: { text: `${state.padEnd(9)}  ${id.padEnd(width)}  ${title}` } });
+    }
+    if (!threads.length) print.run({ input: { text: "No threads yet." } });
+    return 0;
+  },
+});
+
+/** The reason in words. */
+const explain = operation({
+  label: "cli.explain",
+  input: z.object({ thread: z.string(), why: z.custom<Why>() }),
+  run: (_, { input: { thread, why } }): string[] => {
+    const { reason, now } = why;
+    const inSeconds = (at: number) => `${Math.max(0, Math.ceil((at - now) / 1000))} seconds`;
+    switch (reason.kind) {
+      case "nothing":
+        return ["Nothing waits. Send it a task."];
+      case "you":
+        return [`It waits for you: ${reason.ask}`, `  turnyard answer ${thread} <answer>`];
+      case "runs":
+        return [`It works now, on ${reason.host}.`];
+      case "stopped":
+        return ["Someone stopped it.", `  turnyard go ${thread}`];
+      case "call":
+        return [`It waits for "${reason.call}", ${inSeconds(reason.until)} at most.`];
+      case "until":
+        return reason.tries
+          ? [`Try ${reason.tries} failed. The next one is in ${inSeconds(reason.until)}.`]
+          : [`It waits until ${new Date(reason.until).toLocaleTimeString()}.`];
+      case "place":
+        return [
+          "It waits for a free place.",
+          ...reason.hosts.flatMap(({ name, most, has }) => [
+            `  ${name}: ${has.length} of ${most} places taken`,
+            ...has.map(({ id, title }) => `    ${id}  ${title}`),
+          ]),
+        ];
+    }
+  },
+});
+
+const why = operation({
+  label: "cli.why",
+  input: words,
+  depends: { call, pathOf, explain, print },
+  run: async ({ call, pathOf, explain, print }, { input: { args, flags } }) => {
+    const [thread = ""] = args;
+    const path = pathOf.run({ input: { parts: ["threads", thread, "why"] } });
+    const got: Why = await (await call.run({ input: { path } })).json();
+    if (flags.json) {
+      print.run({ input: { text: JSON.stringify(got) } });
+      return 0;
+    }
+
+    const { lease, host, trace } = got.run ?? {};
+    const last = got.run ? [`  last run: ${lease} on ${host}, trace ${trace}`] : [];
+    const text = [...explain.run({ input: { thread, why: got } }), ...last].join("\n");
+    print.run({ input: { text } });
+    return 0;
+  },
+});
+
+const afterOf = operation({
+  label: "cli.afterOf",
+  input: words,
+  run: (_, { input: { flags } }) => {
+    const after = Number(flags.after ?? 0);
+    if (!Number.isSafeInteger(after) || after < 0) throw new Refused("--after needs a number.");
+    return after;
+  },
+});
+
+const read = operation({
+  label: "cli.read",
+  input: words,
+  depends: { call, pathOf, afterOf, waitFor, show, print },
+  run: async (deps, { input }) => {
+    const { call, pathOf, afterOf, waitFor, show, print } = deps;
+    const [thread = ""] = input.args;
+    const path = pathOf.run({ input: { parts: ["threads", thread, "lines"] } });
+    let after = afterOf.run({ input });
+    if (input.flags.follow) return waitFor.run({ input: { thread, after } });
+
+    for (;;) {
+      const got = await call.run({ input: { path: `${path}?after=${after}` } });
+      const { lines } = z.object({ lines: z.array(lineShape) }).parse(await got.json());
+      if (!lines.length) return 0;
+
+      for (const line of lines) {
+        const text = show.run({ input: { thread, body: line.body } });
+        print.run({ input: { text: input.flags.json ? JSON.stringify(line) : text } });
+        after = line.n;
+      }
+    }
+  },
+});
+
+/** The short commands: one call, and one line about it. */
+const simple = operation({
+  label: "cli.simple",
+  input: z.object({
+    words,
+    method: z.string(),
+    parts: z.array(z.string()),
+    body: z.optional(z.record(z.string(), z.unknown())),
+    done: z.string(),
+  }),
+  depends: { changes, print },
+  run: async ({ changes, print }, { input: { words, done, ...call } }) => {
+    const json = Boolean(words.flags.json);
+    await changes.run({ input: { ...call, json } });
+    if (!json) print.run({ input: { text: done } });
+    return 0;
+  },
+});
+
+const stop = operation({
+  label: "cli.stop",
+  input: words,
+  depends: { simple },
+  run: ({ simple }, { input: words }) => {
+    const [thread = ""] = words.args;
+    const parts = ["threads", thread, "stop"];
+    return simple.run({ input: { words, method: "POST", parts, done: `Stopped ${thread}.` } });
+  },
+});
+
+const go = operation({
+  label: "cli.go",
+  input: words,
+  depends: { simple },
+  run: ({ simple }, { input: words }) => {
+    const [thread = ""] = words.args;
+    const parts = ["threads", thread, "go"];
+    return simple.run({ input: { words, method: "POST", parts, done: `${thread} goes on.` } });
+  },
+});
+
+const edit = operation({
+  label: "cli.edit",
+  input: words,
+  depends: { simple },
+  run: ({ simple }, { input: words }) => {
+    const [thread = "", task = "", ...text] = words.args;
+    const parts = ["threads", thread, "tasks", task];
+    const body = { text: text.join(" ") };
+    return simple.run({ input: { words, method: "PATCH", parts, body, done: "Changed." } });
+  },
+});
+
+const move = operation({
+  label: "cli.move",
+  input: words,
+  depends: { simple },
+  run: ({ simple }, { input: words }) => {
+    const [thread = "", task = ""] = words.args;
+    const parts = ["threads", thread, "tasks", task];
+    const body = { before: words.flags.before };
+    return simple.run({ input: { words, method: "PATCH", parts, body, done: "Moved." } });
+  },
+});
+
+const drop = operation({
+  label: "cli.drop",
+  input: words,
+  depends: { simple },
+  run: ({ simple }, { input: words }) => {
+    const [thread = "", task = ""] = words.args;
+    const parts = ["threads", thread, "tasks", task];
+    return simple.run({ input: { words, method: "DELETE", parts, done: "Dropped." } });
+  },
+});
+
+const text = { type: "string" } as const;
+const yes = { type: "boolean" } as const;
+const json = yes;
+
+/** How many words each command needs, and its flags. */
+const commands = {
+  send: {
+    least: 2,
+    options: { wait: yes, now: yes, at: text, id: text, project: text, agent: text, json },
+  },
+  answer: { least: 2, options: { wait: yes, json } },
+  list: { least: 0, options: { project: text, json } },
+  why: { least: 1, options: { json } },
+  read: { least: 1, options: { after: text, follow: yes, json } },
+  stop: { least: 1, options: { json } },
+  go: { least: 1, options: { json } },
+  edit: { least: 3, options: { json } },
+  move: { least: 2, options: { before: text, json } },
+  drop: { least: 2, options: { json } },
+} as const;
+
+const names = z.enum([
+  "send",
+  "answer",
+  "list",
+  "why",
+  "read",
+  "stop",
+  "go",
+  "edit",
+  "move",
+  "drop",
+]);
+
+/** The words and flags of a command. None: they are wrong. */
+const parsed = operation({
+  label: "cli.parsed",
+  input: z.object({ argv: z.array(z.string()) }),
+  run: (_, { input: { argv } }) => {
+    const [first, ...args] = argv;
+    const name = names.safeParse(first);
+    if (!name.success) return undefined;
+
+    const { least, options } = commands[name.data];
+    try {
+      const got = parseArgs({ args, options, allowPositionals: true });
+      if (got.positionals.length < least) return undefined;
+      const flags = z.record(z.string(), z.union([z.string(), z.boolean()])).parse(got.values);
+      return { name: name.data, words: { args: got.positionals, flags } };
+    } catch {
+      // A flag that it does not know.
+      return undefined;
+    }
+  },
+});
+
+/** Runs one command, and answers its exit code. */
+const command = operation({
+  label: "cli.command",
+  input: z.object({ argv: z.array(z.string()) }),
+  depends: {
+    parsed,
+    note: stderr.required,
+    send,
+    answer,
+    list,
+    why,
+    read,
+    stop,
+    go,
+    edit,
+    move,
+    drop,
+  },
+  run: async ({ parsed, note, ...of }, { input }): Promise<number> => {
+    const got = parsed.run({ input });
+    if (!got) {
+      note.write(help);
+      return ["help", "--help"].includes(input.argv[0] ?? "") ? 0 : 2;
+    }
+
+    const done = await of[got.name].settle({ input: got.words });
+    if (done.status === "success") return done.value;
+
+    const error = done.status === "failed" ? done.error : undefined;
+    const why = error instanceof Refused ? error.message : "The server did not answer. Is it on?";
+    note.write(`${why}\n`);
+    return 1;
+  },
+});
+
+export const cli = capsule({
+  label: "cli",
+  config: {
+    wire: wire.required,
+    url: url.required,
+    key: key.required,
+    stdout: stdout.required,
+    stderr: stderr.required,
+    terminal,
+    by,
+  },
+  exports: { command },
+});

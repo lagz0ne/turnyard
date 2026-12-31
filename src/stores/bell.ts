@@ -18,28 +18,20 @@ export const openBell = operation({
   input: z.object({ topic: z.string() }),
   depends: { live: liveSlot.required },
   run: ({ live }, { input: { topic }, clock }): Bell => {
-    let rang = false;
-    let wake = () => {};
-    const end = live.hear(topic, () => {
-      rang = true;
-      wake();
-    });
+    let ring = Promise.withResolvers<void>();
+    const end = live.hear(topic, () => ring.resolve());
 
     return {
       end,
       wait: async (ms, until) => {
         const over = new AbortController();
-        const ring = new Promise<void>((resolve) => {
-          wake = resolve;
-        });
-        if (!rang && !until.aborted) {
-          const signal = AbortSignal.any([over.signal, until]);
-          // It ends early when someone rings: that is no failure.
-          const time = clock.sleep(ms, signal).catch(() => undefined);
-          await Promise.race([ring, time]);
-          over.abort();
-        }
-        rang = false;
+        const signal = AbortSignal.any([over.signal, until]);
+        // It ends early when someone rings: that is no failure.
+        const time = clock.sleep(ms, signal).catch(() => undefined);
+
+        await Promise.race([ring.promise, time]);
+        over.abort();
+        ring = Promise.withResolvers<void>();
       },
     };
   },

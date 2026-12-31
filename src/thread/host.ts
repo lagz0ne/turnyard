@@ -2,17 +2,23 @@ import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { EFFECT, LEASE, RETRY, TRIES } from "./numbers";
-import type { Body, Decision, Input, Question, Rule, Step, Thread, Word } from "./shapes";
+import type {
+  Body,
+  Decision,
+  InputOf,
+  Question,
+  Rule,
+  Step,
+  Thread,
+  Word,
+  No,
+  Same,
+} from "./shapes";
 import { nextTask, step, wantsHost } from "./view";
 
 // What a host and the server can say to a thread.
 
-const said = <K extends Input["kind"]>() =>
-  z.object({
-    thread: z.custom<Thread>(),
-    now: z.number(),
-    input: z.custom<Extract<Input, { kind: K }>>(),
-  });
+const given = { thread: z.custom<Thread>(), now: z.number() };
 
 /** The thread is free: the agent does not work any more. */
 const free = operation({
@@ -90,9 +96,9 @@ const failed = operation({
 /** Lends the thread to a host, and starts the next turn when none is open. */
 export const take = operation({
   label: "thread.take",
-  input: said<"take">(),
+  input: z.object({ ...given, input: z.custom<InputOf<"take">>() }),
   depends: { step, wantsHost, nextTask },
-  run: ({ step, wantsHost, nextTask }, { input: { thread, now, input } }): Decision => {
+  run: ({ step, wantsHost, nextTask }, { input: { thread, now, input } }): Step | No => {
     if (!wantsHost.run({ input: { thread, now } })) {
       return { kind: "no", why: "It does not want a host now." };
     }
@@ -132,9 +138,9 @@ const stopNow = { kind: "no", why: "Stop the agent. The thread is not yours any 
 
 export const beat = operation({
   label: "thread.beat",
-  input: said<"beat">(),
+  input: z.object({ ...given, input: z.custom<InputOf<"beat">>() }),
   depends: { step, mayWork },
-  run: ({ step, mayWork }, { input: { thread, now, input } }): Decision => {
+  run: ({ step, mayWork }, { input: { thread, now, input } }): Step | No => {
     if (!mayWork.run({ input: { thread, now, lease: input.lease } })) return stopNow;
     const lease = { ...thread.lease, until: now + LEASE };
     return step.run({ input: { thread: { ...thread, lease }, now, tell: false } });
@@ -144,9 +150,9 @@ export const beat = operation({
 /** The host stopped its agent, and gives the thread back. */
 export const stopped = operation({
   label: "thread.stopped",
-  input: said<"stopped">(),
+  input: z.object({ ...given, input: z.custom<InputOf<"stopped">>() }),
   depends: { step, free },
-  run: ({ step, free }, { input: { thread, now, input } }): Decision => {
+  run: ({ step, free }, { input: { thread, now, input } }): Step | Same => {
     if (thread.lease.n !== input.lease || thread.lease.host === undefined) return { kind: "same" };
     return step.run({ input: { thread: free.run({ input: { thread } }), now } });
   },
@@ -162,7 +168,7 @@ const want = operation({
     rule: z.custom<Rule>(),
   }),
   depends: { step, ask },
-  run: ({ step, ask }, { input: { thread, now, call, rule } }): Decision => {
+  run: ({ step, ask }, { input: { thread, now, call, rule } }): Step | No => {
     const { turn } = thread;
     if (!turn || turn.effect) return { kind: "no", why: "One call at a time." };
 
@@ -212,7 +218,7 @@ const took = operation({
   label: "thread.took",
   input: z.object({ thread: z.custom<Thread>(), now: z.number(), task: z.string() }),
   depends: { step },
-  run: ({ step }, { input: { thread, now, task: id } }): Decision => {
+  run: ({ step }, { input: { thread, now, task: id } }): Step => {
     const task = thread.waiting.find((each) => each.id === id && each.how === "now");
     return step.run({
       input: {
@@ -227,9 +233,9 @@ const took = operation({
 /** One word of the host that has the lease, with its effect. */
 const word = operation({
   label: "thread.word",
-  input: said<"write">(),
+  input: z.object({ ...given, input: z.custom<InputOf<"write">>() }),
   depends: { step, free, ask, failed, want, took },
-  run: (deps, { input: { thread, now, input } }): Decision => {
+  run: (deps, { input: { thread, now, input } }): Step | No => {
     const { step, free, ask, failed, want, took } = deps;
     const { word, rule, lease } = input;
     switch (word.kind) {
@@ -271,7 +277,7 @@ const word = operation({
 /** A word counts once, in order, and only from the host that has the thread. */
 export const write = operation({
   label: "thread.write",
-  input: said<"write">(),
+  input: z.object({ ...given, input: z.custom<InputOf<"write">>() }),
   depends: { mayWork, word },
   run: ({ mayWork, word }, { input: { thread, now, input } }): Decision => {
     const { lease } = thread;
@@ -288,9 +294,9 @@ export const write = operation({
 /** What a call to the outside gave. It can come late: then someone answered already. */
 export const outcome = operation({
   label: "thread.outcome",
-  input: said<"outcome">(),
+  input: z.object({ ...given, input: z.custom<InputOf<"outcome">>() }),
   depends: { step },
-  run: ({ step }, { input: { thread, now, input } }): Decision => {
+  run: ({ step }, { input: { thread, now, input } }): Step | Same => {
     const { turn, question } = thread;
     if (!turn || turn.effect?.id !== input.effect) return { kind: "same" };
 
@@ -311,9 +317,9 @@ export const outcome = operation({
 /** Is a time over? A lease: the host is gone. A call: nobody knows if it happened. */
 export const look = operation({
   label: "thread.look",
-  input: said<"look">(),
+  input: z.object({ ...given, input: z.custom<InputOf<"look">>() }),
   depends: { failed, ask, step, free },
-  run: ({ failed, ask, step, free }, { input: { thread, now } }): Decision => {
+  run: ({ failed, ask, step, free }, { input: { thread, now } }): Step | Same => {
     const { lease, turn, question } = thread;
     if (lease.host !== undefined && lease.until <= now) {
       if (question) return step.run({ input: { thread: free.run({ input: { thread } }), now } });
