@@ -1,0 +1,99 @@
+import { type Resource, tag } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import type { Line, Thread } from "@/thread/shapes";
+
+// The places that the server keeps things in. The start file fills each one, and they need not be
+// the same program. The rules are in `src/thread`: a store only keeps rows.
+//
+// The threads are the truth. The queue, the timers and the list are made from them, so they can
+// lose a thing, or have it twice: the relay tells them again.
+
+export type Commit = {
+  readonly thread: Thread;
+  readonly lines: readonly Line[];
+  /** The other stores must hear about this step. */
+  readonly tell: boolean;
+  /** It has work, or a question. `again` tells these once more. */
+  readonly busy: boolean;
+  /** A task that is new. */
+  readonly task?: string;
+};
+
+export type Post = { readonly id: string; readonly rev: number };
+
+export type Threads = {
+  readonly load: (id: string) => Promise<Thread | undefined>;
+  /** The thread had this task at some time. */
+  readonly has: (at: { id: string; task: string }) => Promise<boolean>;
+  /** All of it, or nothing. False: someone was first, so load it again. */
+  readonly commit: (change: Commit) => Promise<boolean>;
+  readonly read: (at: { id: string; after: number; most: number }) => Promise<readonly Line[]>;
+  /** Threads with a step that the other stores did not hear about. */
+  readonly outbox: (most: number) => Promise<readonly Post[]>;
+  /** They heard about this step, and about each one before it. */
+  readonly sent: (post: Post) => Promise<void>;
+  /** Puts each busy thread in the outbox again. */
+  readonly again: () => Promise<void>;
+};
+
+/** Threads that want a host. A thread is in it once. It can lose one. */
+export type Queue = {
+  readonly push: (item: { thread: string; since: number }) => Promise<void>;
+  /** Takes out the thread that waits longest. Only one taker gets it. */
+  readonly take: () => Promise<string | undefined>;
+};
+
+/** One time for each thread, to look at it again. It can lose one, and it can be late. */
+export type Timers = {
+  /** With no time, the thread needs none. */
+  readonly set: (alarm: { thread: string; at?: number }) => Promise<void>;
+  /** Takes out the threads whose time has come. */
+  readonly due: (now: number) => Promise<readonly string[]>;
+  /** The next time of all. */
+  readonly next: () => Promise<number | undefined>;
+};
+
+/** A word for whoever listens now. It is a hint, or text that still grows. Nobody keeps it. */
+export type Live = {
+  readonly say: (topic: string, word: string) => Promise<void>;
+  /** The answer ends it. */
+  readonly hear: (topic: string, hear: (word: string) => void) => () => void;
+};
+
+export type Place = { readonly who: string; readonly until: number };
+
+/** Places with a name, such as the ones on a host. One that nobody keeps is free after a time. */
+export type Limits = {
+  /** Takes a place, or keeps the one that `who` has. False: all are taken. */
+  readonly take: (at: Place & { name: string; most: number }) => Promise<boolean>;
+  readonly give: (at: { name: string; who: string }) => Promise<void>;
+  readonly who: (name: string) => Promise<readonly Place[]>;
+};
+
+export const rowShape = z.object({
+  id: z.string(),
+  rev: z.number(),
+  title: z.string(),
+  project: z.string(),
+  agent: z.string(),
+  state: z.enum(["needs you", "runs", "waits", "stopped", "rests"]),
+  /** When it changed. */
+  at: z.number(),
+});
+
+export type Row = z.infer<typeof rowShape>;
+
+/** A copy of what a list shows of each thread. */
+export type List = {
+  /** An older step never replaces a newer one. */
+  readonly put: (row: Row) => Promise<void>;
+  readonly find: (what: { project?: string }) => Promise<readonly Row[]>;
+};
+
+export const threadsSlot = tag<Resource.Handle<Threads>>({ label: "stores.threads" });
+export const queueSlot = tag<Resource.Handle<Queue>>({ label: "stores.queue" });
+export const timersSlot = tag<Resource.Handle<Timers>>({ label: "stores.timers" });
+export const liveSlot = tag<Resource.Handle<Live>>({ label: "stores.live" });
+export const limitsSlot = tag<Resource.Handle<Limits>>({ label: "stores.limits" });
+export const listSlot = tag<Resource.Handle<List>>({ label: "stores.list" });

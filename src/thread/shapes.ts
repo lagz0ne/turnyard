@@ -1,0 +1,228 @@
+import { z } from "zod/mini";
+
+// A thread, its lines, and what can be said to it. The stores keep these as JSON, so each one is
+// a shape that is checked when it comes back.
+
+export const taskShape = z.object({
+  /** From the surface. The same id twice is one task. */
+  id: z.string().check(z.minLength(1)),
+  by: z.string(),
+  text: z.string().check(z.minLength(1)),
+  /** `now`: for the agent that works. `next`: at the end of the list. */
+  how: z.enum(["next", "now"]),
+  /** When it was sent. */
+  at: z.number(),
+  /** It waits until this time. */
+  notBefore: z.optional(z.number()),
+});
+
+export type Task = z.infer<typeof taskShape>;
+
+/** A call to the outside that happens at most once, such as a push. */
+const callShape = z.object({ name: z.string(), input: z.string() });
+
+export type Call = z.infer<typeof callShape>;
+
+const effectShape = z.object({
+  id: z.string(),
+  ...callShape.shape,
+  /** The call can no longer happen after this time. */
+  until: z.number(),
+});
+
+export type Effect = z.infer<typeof effectShape>;
+
+const asked = { id: z.string(), ask: z.string(), choices: z.array(z.string()) };
+
+export const questionShape = z.discriminatedUnion("about", [
+  /** The agent asks. With no choices, any words are an answer. */
+  z.object({ about: z.literal("agent"), ...asked }),
+  /** The turn failed too often. */
+  z.object({ about: z.literal("tries"), ...asked }),
+  /** May this call happen? */
+  z.object({ about: z.literal("may"), ...asked, call: callShape }),
+  /** Nobody knows if this call happened. */
+  z.object({ about: z.literal("happened"), ...asked, call: callShape, effect: z.string() }),
+]);
+
+export type Question = z.infer<typeof questionShape>;
+
+/** One thing that happened. It never changes. */
+export const bodyShape = z.discriminatedUnion("kind", [
+  /** A task came to the agent: its turn starts, or its words came in the turn that runs. */
+  z.object({ kind: z.literal("task"), task: taskShape }),
+  /** What really runs, as the agent says it. */
+  z.object({
+    kind: z.literal("run"),
+    lease: z.number(),
+    host: z.string(),
+    agent: z.string(),
+    version: z.string(),
+    model: z.string(),
+    trace: z.string(),
+  }),
+  z.object({ kind: z.literal("text"), text: z.string() }),
+  /** A tool call that the agent made itself. */
+  z.object({ kind: z.literal("did"), name: z.string(), input: z.string(), end: z.string() }),
+  /** Before a call to the outside. */
+  z.object({ kind: z.literal("wanted"), effect: z.string(), ...callShape.shape }),
+  /** After it. */
+  z.object({
+    kind: z.literal("outcome"),
+    effect: z.string(),
+    end: z.enum(["done", "failed", "refused", "skipped"]),
+    text: z.string(),
+  }),
+  z.object({ kind: z.literal("question"), question: questionShape }),
+  z.object({
+    kind: z.literal("answer"),
+    question: z.string(),
+    value: z.string(),
+    by: z.string(),
+  }),
+  /** A try that failed. The turn is still open. */
+  z.object({ kind: z.literal("fault"), why: z.string(), tries: z.number() }),
+  z.object({
+    kind: z.literal("close"),
+    task: z.string(),
+    end: z.enum(["done", "stopped", "skipped", "dropped"]),
+    text: z.string(),
+  }),
+]);
+
+export type Body = z.infer<typeof bodyShape>;
+
+export const lineShape = z.object({ n: z.number(), at: z.number(), body: bodyShape });
+
+export type Line = z.infer<typeof lineShape>;
+
+export const threadShape = z.object({
+  id: z.string(),
+  /** Goes up by one with each step. */
+  rev: z.number(),
+  title: z.string(),
+  project: z.string(),
+  agent: z.string(),
+  lease: z.object({
+    /** The number of the last lease. */
+    n: z.number(),
+    /** The host that has it. None: the thread is free. */
+    host: z.optional(z.string()),
+    until: z.number(),
+    /** How many things this lease wrote. */
+    wrote: z.number(),
+  }),
+  waiting: z.array(taskShape),
+  /** After "stop": the tasks wait for "go on", or for a new one. */
+  paused: z.boolean(),
+  turn: z.optional(
+    z.object({
+      task: taskShape,
+      /** Its first line. */
+      from: z.number(),
+      tries: z.number(),
+      effect: z.optional(effectShape),
+    }),
+  ),
+  question: z.optional(questionShape),
+  /** The last answer, so that the same one twice counts once. */
+  answered: z.optional(z.object({ question: z.string(), value: z.string() })),
+  /** The next try. */
+  notBefore: z.optional(z.number()),
+  /** The number of the last line. */
+  last: z.number(),
+});
+
+export type Thread = z.infer<typeof threadShape>;
+
+/** What a host says about the run that it has. */
+export const wordShape = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("run"),
+    agent: z.string(),
+    version: z.string(),
+    model: z.string(),
+    trace: z.string(),
+  }),
+  z.object({ kind: z.literal("text"), text: z.string() }),
+  z.object({ kind: z.literal("did"), name: z.string(), input: z.string(), end: z.string() }),
+  /** The agent gets the words of a "now" task. */
+  z.object({ kind: z.literal("took"), task: z.string() }),
+  /** The agent wants a call to the outside. */
+  z.object({ kind: z.literal("want"), call: callShape }),
+  // The host stops the agent first, and then says one of these.
+  z.object({ kind: z.literal("ask"), ask: z.string(), choices: z.array(z.string()) }),
+  z.object({ kind: z.literal("fault"), why: z.string(), again: z.optional(z.number()) }),
+  z.object({ kind: z.literal("end"), text: z.string() }),
+]);
+
+export type Word = z.infer<typeof wordShape>;
+
+/** Your rule for a call to the outside. */
+export type Rule = "yes" | "ask" | "no";
+
+/** All that can be said to a thread. */
+export type Input =
+  // A person, or a surface.
+  | {
+      readonly kind: "send";
+      readonly task: Task;
+      /** The thread had a task with this id at some time. */
+      readonly had: boolean;
+      /** For a thread that is new. */
+      readonly project: string;
+      readonly agent: string;
+    }
+  | {
+      readonly kind: "answer";
+      readonly question: string;
+      readonly value: string;
+      readonly by: string;
+    }
+  | { readonly kind: "stop" }
+  | { readonly kind: "go" }
+  | { readonly kind: "edit"; readonly task: string; readonly text: string }
+  /** Before that task. None: at the end. */
+  | { readonly kind: "move"; readonly task: string; readonly before?: string }
+  | { readonly kind: "drop"; readonly task: string }
+  // A host.
+  | { readonly kind: "take"; readonly host: string }
+  | { readonly kind: "beat"; readonly lease: number }
+  | {
+      readonly kind: "write";
+      readonly lease: number;
+      /** The first one of a lease is 1. */
+      readonly n: number;
+      readonly word: Word;
+      /** For a `want`. */
+      readonly rule: Rule;
+    }
+  | { readonly kind: "stopped"; readonly lease: number }
+  // The server.
+  | {
+      readonly kind: "outcome";
+      readonly effect: string;
+      readonly end: "done" | "failed";
+      readonly text: string;
+    }
+  /** Is a time over? */
+  | { readonly kind: "look" };
+
+/** One step: all of it is written, or none. */
+export type Step = {
+  readonly kind: "step";
+  readonly thread: Thread;
+  readonly lines: readonly Line[];
+  /** The queue, the timers or the list may have to know. */
+  readonly tell: boolean;
+  /** A task that is new. */
+  readonly task?: string;
+  /** The server that wrote this step makes this call, once. */
+  readonly act?: Effect;
+};
+
+export type Decision =
+  | Step
+  /** The thread had this already. */
+  | { readonly kind: "same" }
+  | { readonly kind: "no"; readonly why: string };

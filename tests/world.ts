@@ -1,0 +1,261 @@
+import { exits } from "@tinkered/cli/test";
+import { createScope, operation, resource } from "@tinkered/core";
+import { makeTestClock, makeTestRandom } from "@tinkered/core/testing";
+import { z } from "zod/mini";
+
+import { script } from "@/agents/script";
+import { host, type Job, type Talk } from "@/host";
+import { memory, type Yard } from "@/stores/memory";
+import type { Acted } from "@/thread/change";
+import { harness } from "@/thread/harness";
+import type { Effect, Rule } from "@/thread/shapes";
+
+// The whole server in memory, with its own time. Time jumps to the next moment that someone waits
+// for, so hours take no time. At one point the test can cut it: a store does not answer, its
+// answer gets lost, or the server dies and starts again.
+
+export type Cut = "before" | "after" | "dies";
+
+export type World = Awaited<ReturnType<typeof makeWorld>>;
+
+const actInput = z.custom<Effect>();
+const jobInput = z.custom<Job>();
+
+/** Time that waits until nobody has work, and then jumps. */
+const makeTime = () => {
+  const clock = makeTestClock({ now: 1_000_000 });
+  const sleepers = new Set<{ at: number }>();
+  return {
+    clock: {
+      currentTimeMillis: clock.currentTimeMillis,
+      currentTimeNanos: clock.currentTimeNanos,
+      sleep: async (ms: number, signal?: AbortSignal) => {
+        const one = { at: clock.currentTimeMillis() + ms };
+        sleepers.add(one);
+        try {
+          await clock.sleep(ms, signal);
+        } finally {
+          sleepers.delete(one);
+        }
+      },
+    },
+    jump: () => {
+      const next = Math.min(...[...sleepers].map((one) => one.at));
+      if (Number.isFinite(next)) clock.setTime(Math.max(next, clock.currentTimeMillis()));
+    },
+  };
+};
+
+export const makeWorld = async (
+  options: {
+    rule?: Rule;
+    places?: number;
+    seed?: number;
+    /** The cut that a call gets, by its number. */
+    cut?: (call: number) => Cut | undefined;
+    act?: (effect: Effect, pushed: string[]) => Promise<Acted>;
+  } = {},
+) => {
+  const { rule = "yes", places = 1, seed = 7, cut } = options;
+  const time = makeTime();
+  const random = makeTestRandom({ seed });
+  const yard: Yard = {
+    threads: new Map(),
+    queue: new Map(),
+    timers: new Map(),
+    limits: new Map(),
+    list: new Map(),
+  };
+  const pushed: string[] = [];
+  const agents = new Map<string, number>();
+  let mostAgents = 0;
+  let calls = 0;
+  let dies = false;
+
+  const start = async () => {
+    const life = { dead: false };
+
+    /** One call that can get the cut. */
+    const through = async <T>(call: () => Promise<T>): Promise<T> => {
+      if (life.dead) throw new Error("The server is dead.");
+      calls += 1;
+      const mine = cut?.(calls);
+      if (mine === "before") throw new Error("The store did not answer.");
+      const got = await call();
+      if (mine === "dies") {
+        life.dead = true;
+        dies = true;
+      }
+      if (mine) throw new Error("The answer got lost.");
+      return got;
+    };
+
+    const store = memory({ yard });
+    const threads = resource({
+      label: "cut.threads",
+      depends: { to: store.threads },
+      factory: ({ to }) => ({
+        load: (id: string) => through(() => to.load(id)),
+        has: (at: Parameters<typeof to.has>[0]) => through(() => to.has(at)),
+        commit: (at: Parameters<typeof to.commit>[0]) => through(() => to.commit(at)),
+        read: (at: Parameters<typeof to.read>[0]) => through(() => to.read(at)),
+        outbox: (most: number) => through(() => to.outbox(most)),
+        sent: (at: Parameters<typeof to.sent>[0]) => through(() => to.sent(at)),
+        again: () => through(() => to.again()),
+      }),
+    });
+    const queue = resource({
+      label: "cut.queue",
+      depends: { to: store.queue },
+      factory: ({ to }) => ({
+        push: (at: Parameters<typeof to.push>[0]) => through(() => to.push(at)),
+        take: () => through(() => to.take()),
+      }),
+    });
+    const timers = resource({
+      label: "cut.timers",
+      depends: { to: store.timers },
+      factory: ({ to }) => ({
+        set: (at: Parameters<typeof to.set>[0]) => through(() => to.set(at)),
+        due: (now: number) => through(() => to.due(now)),
+        next: () => through(() => to.next()),
+      }),
+    });
+    const limits = resource({
+      label: "cut.limits",
+      depends: { to: store.limits },
+      factory: ({ to }) => ({
+        take: (at: Parameters<typeof to.take>[0]) => through(() => to.take(at)),
+        give: (at: Parameters<typeof to.give>[0]) => through(() => to.give(at)),
+        who: (name: string) => through(() => to.who(name)),
+      }),
+    });
+    const list = resource({
+      label: "cut.list",
+      depends: { to: store.list },
+      factory: ({ to }) => ({
+        put: (row: Parameters<typeof to.put>[0]) => through(() => to.put(row)),
+        find: (what: { project?: string }) => through(() => to.find(what)),
+      }),
+    });
+    const live = resource({
+      label: "cut.live",
+      depends: { to: store.live },
+      factory: ({ to }) => ({
+        say: (topic: string, word: string) => through(() => to.say(topic, word)),
+        hear: to.hear,
+      }),
+    });
+    const push = async (effect: Effect): Promise<Acted> => {
+      pushed.push(effect.input);
+      return { end: "done", text: `Pushed ${effect.input}.` };
+    };
+    const act = operation({
+      label: "cut.act",
+      input: actInput,
+      run: (_, { input }) =>
+        through(() => (options.act ? options.act(input, pushed) : push(input))),
+    });
+
+    /** The scripted agent, counted: two for one thread at one time is the worst fault of all. */
+    const player = script({});
+    const counted = operation({
+      label: "cut.agent",
+      input: jobInput,
+      depends: { work: player.work },
+      run: ({ work }, { input }): Talk | undefined => {
+        const talk = work.run({ input });
+        const { id } = input.thread;
+        return (
+          talk &&
+          (async function* () {
+            agents.set(id, (agents.get(id) ?? 0) + 1);
+            mostAgents = Math.max(mostAgents, agents.get(id) ?? 0);
+            try {
+              return yield* talk;
+            } finally {
+              if (!life.dead) agents.set(id, (agents.get(id) ?? 1) - 1);
+            }
+          })()
+        );
+      },
+    });
+
+    const core = harness({
+      threads,
+      queue,
+      timers,
+      live,
+      limits,
+      list,
+      act,
+      hosts: { box: places },
+      agent: "script",
+      rules: { push: rule },
+    });
+    const box = host({
+      name: "box",
+      agents: [counted],
+      starts: core.hostStarts,
+      next: core.next,
+      wait: core.wait,
+      read: core.read,
+      says: core.hostSays,
+      grow: core.grow,
+    });
+    const scope = await createScope({
+      clock: time.clock,
+      random,
+      capsules: [exits({ file: process.env.TINKER_EXITS }), store, core, player, box],
+    }).ready;
+    return { scope, core };
+  };
+
+  let now = await start();
+
+  /** Lets everyone work until nobody has work. A dead server starts again. */
+  const settle = async () => {
+    for (let quiet = 0, seen = calls; quiet < 3; quiet += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+      if (dies) {
+        dies = false;
+        agents.clear();
+        // A process that died does not clean up: nobody waits for it.
+        void now.scope.close({ graceful: false });
+        now = await start();
+      }
+      if (calls !== seen) quiet = 0;
+      seen = calls;
+    }
+  };
+
+  return {
+    yard,
+    pushed,
+    calls: () => calls,
+    mostAgents: () => mostAgents,
+    now: () => time.clock.currentTimeMillis(),
+    at: () => now,
+    settle,
+    jump: time.jump,
+    /** Goes on until it is so. It ends after a day of its own time. */
+    until: async (is: () => Promise<boolean>) => {
+      const end = time.clock.currentTimeMillis() + 24 * 3600 * 1000;
+      while (time.clock.currentTimeMillis() < end) {
+        await settle();
+        if (await is()) return true;
+        time.jump();
+      }
+      return false;
+    },
+    close: async () => {
+      const closed = now.scope.close();
+      let open = true;
+      void closed.then(() => (open = false));
+      while (open) {
+        await new Promise((resolve) => setImmediate(resolve));
+        if (open) time.jump();
+      }
+    },
+  };
+};

@@ -1,0 +1,81 @@
+import { operation, resource, tag, type Operation } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import { limitsSlot, liveSlot, threadsSlot } from "@/stores/slots";
+
+import { decide } from "./decide";
+import type { Effect, Input, Step, Thread } from "./shapes";
+import { atRest } from "./view";
+
+// The one way to a thread: only `change` writes one.
+
+/** What a call to the outside gave. A throw: nobody knows, so the thread asks. */
+export type Acted = { readonly end: "done" | "failed"; readonly text: string };
+
+/** Makes a call to the outside. It must stop when its signal ends. */
+export const actSlot = tag<Operation.Handle<Promise<Acted>, Effect>>({ label: "harness.act" });
+
+/** Each host with its number of places. */
+export const hosts = tag<Readonly<Record<string, number>>>({ label: "harness.hosts" });
+
+/** Calls to the outside that this server must make. They are gone when it dies: then a person
+ * says if one happened. */
+export const calls = resource({
+  label: "harness.calls",
+  factory: (): { thread: string; effect: Effect }[] => [],
+});
+
+export type Changed =
+  | (Omit<Step, "act" | "task" | "tell"> & { readonly thread: Thread })
+  | { readonly kind: "same"; readonly thread: Thread }
+  | { readonly kind: "no"; readonly why: string; readonly thread?: Thread };
+
+/** After a step is written: what must happen soon. All of it can get lost. */
+const after = operation({
+  label: "harness.after",
+  input: z.object({ before: z.optional(z.custom<Thread>()), step: z.custom<Step>() }),
+  depends: { live: liveSlot.required, limits: limitsSlot.required, calls },
+  run: async ({ live, limits, calls }, { input: { before, step } }) => {
+    const { thread, act, tell } = step;
+    const host = before?.lease.host;
+    if (act) {
+      calls.push({ thread: thread.id, effect: act });
+      await live.say("calls", "");
+    }
+    if (host !== undefined && thread.lease.host === undefined) {
+      await limits.give({ name: host, who: thread.id });
+      await live.say("work", "");
+    }
+
+    await live.say(`thread ${thread.id}`, "");
+    if (tell) await live.say("outbox", "");
+  },
+});
+
+/** Decides one step and writes it. When someone else was first, it decides again. */
+export const change = operation({
+  label: "harness.change",
+  input: z.object({ id: z.string(), input: z.custom<Input>() }),
+  depends: { threads: threadsSlot.required, decide, after, atRest },
+  run: async (deps, { input: { id, input }, clock, log }): Promise<Changed> => {
+    const { threads, decide, after, atRest } = deps;
+    for (;;) {
+      const thread = await threads.load(id);
+      const now = clock.currentTimeMillis();
+      const said = decide.run({ input: { id, thread, input, now } });
+      if (said.kind === "no") return { ...said, thread };
+      if (said.kind === "same") {
+        return thread ? { kind: "same", thread } : { kind: "no", why: `There is no "${id}".` };
+      }
+
+      const { tell, task } = said;
+      const busy = !atRest.run({ input: { thread: said.thread } });
+      const wrote = { thread: said.thread, lines: said.lines, tell, busy, task };
+      if (!(await threads.commit(wrote))) continue;
+
+      const soon = await after.settle({ input: { before: thread, step: said } });
+      if (soon.status !== "success") log.warn("harness: a hint got lost", { thread: id });
+      return { kind: "step", thread: said.thread, lines: said.lines };
+    }
+  },
+});

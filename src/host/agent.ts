@@ -1,0 +1,52 @@
+import { tag, type Operation } from "@tinkered/core";
+
+import type { Call, Line, Task, Thread } from "@/thread/shapes";
+
+// What an agent is for the host. An adapter turns a real agent into this.
+
+/** What an agent says, one after the other. The first one is `run`. */
+export type Said =
+  /** What really runs. */
+  | {
+      readonly kind: "run";
+      readonly agent: string;
+      readonly version: string;
+      readonly model: string;
+    }
+  /** Text that still grows. The whole of it comes as `text` later. */
+  | { readonly kind: "grow"; readonly text: string }
+  | { readonly kind: "text"; readonly text: string }
+  /** A tool call that it made itself. */
+  | {
+      readonly kind: "did";
+      readonly name: string;
+      readonly input: string;
+      readonly end: string;
+    }
+  /** It wants a call to the outside, and waits for the outcome. */
+  | { readonly kind: "want"; readonly call: Call }
+  // After one of these it does not work any more.
+  | { readonly kind: "ask"; readonly ask: string; readonly choices: string[] }
+  | { readonly kind: "fault"; readonly why: string; readonly again?: number }
+  | { readonly kind: "end"; readonly text: string };
+
+/** What it hears back before it goes on. */
+export type Heard = {
+  /** Tasks for the turn that runs. */
+  readonly words: readonly Task[];
+  /** What its last call to the outside gave. */
+  readonly outcome?: { readonly end: string; readonly text: string };
+};
+
+export type Job = {
+  readonly thread: Thread;
+  /** All lines of this turn. An agent that starts again reads here what it did. */
+  readonly lines: readonly Line[];
+  /** When it ends, the agent stops at once. */
+  readonly until: AbortSignal;
+};
+
+export type Talk = AsyncGenerator<Said, void, Heard>;
+
+/** An agent. It answers nothing for a thread that wants another one. */
+export const agentSlot = tag<Operation.Handle<Talk | undefined, Job>>({ label: "host.agents" });

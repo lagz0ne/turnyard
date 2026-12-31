@@ -1,0 +1,609 @@
+import { createScope } from "@tinkered/core";
+
+import { decide } from "../src/thread/decide";
+import { EARLY, LEASE } from "../src/thread/numbers";
+import type { Decision, Input, Line, Rule, Thread } from "../src/thread/shapes";
+import { nextLook, wantsHost } from "../src/thread/view";
+
+// The rules of the app, in each order of events. This runs the app's own `decide`. Around it is a
+// small world: a page, hosts with agents, and calls to the outside. A cut (a lost answer, a late
+// copy, a host or a server that dies, a store that is away) is one more thing that can happen.
+//
+//   bun model/rules.ts             all parts, and each rule taken away once
+//   bun model/rules.ts --part 0    one part
+
+const TICK = 60_000;
+
+type Item = "text" | "ask" | "push" | "fault" | "end";
+/** One start of an agent. `age`: ticks since the last good beat was sent. */
+type Run = {
+  lease: number;
+  age: number;
+  n: number;
+  at: number;
+  /** The agent may work. */ on: boolean;
+  /** The host stopped it for good, and says so. */ ends: boolean;
+  /** The last word is on its way: the host says it until it has an answer. */ last: boolean;
+};
+
+type World = {
+  readonly work: readonly (readonly Item[])[];
+  readonly rule: Rule;
+  now: number;
+  thread: Thread | undefined;
+  ids: string[];
+  /** What the open turn has: one entry for each item of its work. */
+  got: Item[];
+  /** Each task that is over, in order. */
+  over: number[];
+  // What each other part knows. All of it can get lost.
+  sent: boolean[];
+  runs: Run[];
+  calls: { effect: string; task: number; until: number; did: boolean }[];
+  late: Input | undefined;
+  away: boolean;
+  // The world outside, and how much can still go wrong.
+  pushes: number[];
+  cuts: number;
+  stops: number;
+  /** A line that the thread should not have. */
+  bad: string;
+};
+
+type Rules = {
+  readonly decide: (input: Parameters<typeof ask>[0]) => Decision;
+  /** The host freezes its agent before the lease is over. */ readonly clock: boolean;
+  /** The host stops its agent, and only then says the last word. */ readonly stopFirst: boolean;
+  /** A call that did not go out in its time never goes out. */ readonly callEnds: boolean;
+};
+
+const scope = createScope();
+
+type Ask = { id: string; thread: Thread | undefined; input: Input; now: number };
+const ask = (input: Ask) => scope.run(decide, { input });
+const wants = (thread: Thread, now: number) => scope.run(wantsHost, { input: { thread, now } });
+const lookAt = (thread: Thread, now: number) => scope.run(nextLook, { input: { thread, now } });
+
+const base: Rules = { decide: ask, clock: true, stopFirst: true, callEnds: true };
+
+const taskNo = (id: string) => Number(id.slice(1));
+
+const copy = (w: World): World => ({
+  ...w,
+  ids: [...w.ids],
+  got: [...w.got],
+  over: [...w.over],
+  sent: [...w.sent],
+  runs: w.runs.map((run) => ({ ...run })),
+  calls: w.calls.map((call) => ({ ...call })),
+  pushes: [...w.pushes],
+});
+
+/** What a line means for the work of its task. */
+const note = (w: World, { body }: Line) => {
+  switch (body.kind) {
+    case "task":
+      if (w.over.includes(taskNo(body.task.id))) w.bad = "a task started twice";
+      w.got = [];
+      return;
+    case "text":
+      w.got.push("text");
+      return;
+    case "answer":
+      if (body.value === "1" || body.value === "main") w.got.push("ask");
+      return;
+    case "outcome":
+      if (body.end === "done") w.got.push("push");
+      return;
+    case "close":
+      w.over.push(taskNo(body.task));
+      if (body.end === "done") w.got.push("end");
+      if (body.end === "done" && w.got.join() !== w.work[taskNo(body.task)]?.join()) {
+        w.bad = `a turn ended with ${w.got.join()}`;
+      }
+      w.got = [];
+      return;
+    case "run":
+    case "did":
+    case "wanted":
+    case "question":
+    case "fault":
+      return;
+  }
+};
+
+/** Says one thing to the thread, and changes the world by what it answers. */
+const say = (w: World, r: Rules, input: Input): Decision => {
+  const said = r.decide({ id: "t", thread: w.thread, input, now: w.now });
+  if (said.kind !== "step") return said;
+
+  w.thread = said.thread;
+  if (said.task) w.ids.push(said.task);
+  for (const line of said.lines) note(w, line);
+  if (said.act) {
+    const task = taskNo(said.thread.turn?.task.id ?? "");
+    w.calls.push({ effect: said.act.id, task, until: said.act.until, did: false });
+  }
+  return said;
+};
+
+type Next = { readonly say: string; readonly cut: string; readonly world: World };
+
+const input = (w: World, run: Run, item: Item): Input => {
+  const about = { kind: "write", lease: run.lease, n: run.n + 1, rule: w.rule } as const;
+  switch (item) {
+    case "text":
+      return { ...about, word: { kind: "text", text: "." } };
+    case "ask":
+      return { ...about, word: { kind: "ask", ask: "Where?", choices: ["main", "other"] } };
+    case "push":
+      return { ...about, word: { kind: "want", call: { name: "push", input: "main" } } };
+    case "fault":
+      return { ...about, word: { kind: "fault", why: "full" } };
+    case "end":
+      return { ...about, word: { kind: "end", text: "done" } };
+  }
+};
+
+/** The true answer of a person who can look at the world outside. */
+const trueAnswer = (w: World, thread: Thread) => {
+  const { question, turn } = thread;
+  switch (question?.about) {
+    case "agent":
+      return "1";
+    case "may":
+      return "yes";
+    case "happened":
+      return (w.pushes[taskNo(turn?.task.id ?? "")] ?? 0) > 0 ? "it happened" : "run it again";
+    case "tries":
+      return w.work[taskNo(turn?.task.id ?? "")]?.includes("fault") ? "skip" : "try again";
+    case undefined:
+      return "";
+  }
+};
+
+const next = (w: World, r: Rules): Next[] => {
+  const all: Next[] = [];
+  const add = (what: string, change: (c: World) => void, cut = "") => {
+    if (cut && !w.cuts) return;
+    const c = copy(w);
+    if (cut) c.cuts--;
+    change(c);
+    all.push({ say: what, cut, world: c });
+  };
+  /** Says it, and what the one who said it does with the answer. The answer can get lost. */
+  const tell = (
+    who: string,
+    what: Input,
+    then: (c: World, said: Decision) => void,
+    before: (c: World) => void = () => {},
+  ) => {
+    const name = `${who}: ${JSON.stringify("word" in what ? what.word : what)}`;
+    add(name, (c) => {
+      before(c);
+      then(c, say(c, r, what));
+    });
+    add(
+      name,
+      (c) => {
+        before(c);
+        say(c, r, what);
+      },
+      "its answer gets lost",
+    );
+    if (!w.late) {
+      add(
+        name,
+        (c) => {
+          before(c);
+          then(c, say(c, r, what));
+          c.late = what;
+        },
+        "a copy of it is still on the way",
+      );
+    }
+  };
+
+  const { thread } = w;
+  if (w.away) add("the store is back", (c) => void (c.away = false));
+  else {
+    add("", (c) => void (c.away = true), "the store is away");
+
+    const n = w.sent.indexOf(false);
+    if (n >= 0) {
+      const id = `t${n}`;
+      const task = { id, by: "me", text: "go", how: "next", at: 0 } as const;
+      const send = {
+        kind: "send",
+        task,
+        had: w.ids.includes(id),
+        project: "p",
+        agent: "a",
+      } as const;
+      const know = (c: World) => void (c.sent[n] = true);
+      add(`page: task ${n}`, (c) => {
+        say(c, r, send);
+        know(c);
+      });
+      add(`page: task ${n}`, (c) => void say(c, r, send), "its answer gets lost");
+    }
+
+    if (w.late) {
+      const { late } = w;
+      add(`a late copy: ${JSON.stringify(late)}`, (c) => {
+        c.late = undefined;
+        say(c, r, late);
+      });
+    }
+  }
+
+  if (thread && !w.away) {
+    if (thread.question) {
+      const value = trueAnswer(w, thread);
+      tell("page", { kind: "answer", question: thread.question.id, value, by: "me" }, () => {});
+    }
+    if (w.stops && thread.turn) {
+      add("page: stop", (c) => {
+        c.stops--;
+        say(c, r, { kind: "stop" });
+      });
+    }
+    if (thread.paused) add("page: go on", (c) => void say(c, r, { kind: "go" }));
+    if ((lookAt(thread, w.now) ?? Infinity) <= w.now) {
+      add("server: look", (c) => void say(c, r, { kind: "look" }));
+    }
+    if (wants(thread, w.now) && w.runs.length < 2) {
+      tell("host", { kind: "take", host: "h" }, (c, said) => {
+        if (said.kind !== "step") return;
+        const { n: lease } = said.thread.lease;
+        c.runs.push({ lease, age: 0, n: 0, at: c.got.length, on: true, ends: false, last: false });
+      });
+    }
+    for (const [i, { did, effect }] of w.calls.entries()) {
+      if (!did) continue;
+      tell("server", { kind: "outcome", effect, end: "done", text: "" }, (c) => {
+        c.calls.splice(i, 1);
+      });
+    }
+  }
+
+  for (const [i, run] of w.runs.entries()) {
+    const mine = (c: World, change: (run: Run) => void) => {
+      const own = c.runs[i];
+      if (own) change(own);
+    };
+    const drop = (c: World) => void c.runs.splice(i, 1);
+
+    add("", drop, "the host dies");
+    if (w.away) continue;
+
+    if (run.ends) {
+      tell("host", { kind: "stopped", lease: run.lease }, drop);
+      continue;
+    }
+
+    const item = w.work[taskNo(thread?.turn?.task.id ?? "t0")]?.[run.at];
+    const waits = item === "push" && thread?.lease.n === run.lease && thread.lease.wrote > run.n;
+    if (item && (run.on || run.last) && !waits) {
+      const last = item === "ask" || item === "fault" || item === "end";
+      tell(
+        "host",
+        input(w, run, item),
+        (c, said) => {
+          if (said.kind === "no") {
+            mine(c, (own) => Object.assign(own, { on: false, ends: true, last: false }));
+          } else if (last) drop(c);
+          else if (item === "text")
+            mine(c, (own) => Object.assign(own, { n: own.n + 1, at: own.at + 1 }));
+        },
+        (c) => {
+          if (last && r.stopFirst) mine(c, (own) => Object.assign(own, { on: false, last: true }));
+        },
+      );
+    }
+
+    // A frozen agent, or one that waits for its call, learns by a beat how it goes on.
+    if (!run.last) {
+      tell("host", { kind: "beat", lease: run.lease }, (c, said) => {
+        mine(c, (own) => {
+          if (said.kind !== "step") return Object.assign(own, { on: false, ends: true });
+          Object.assign(own, { age: 0, on: true });
+          if (waits && !said.thread.turn?.effect) {
+            Object.assign(own, { n: said.thread.lease.wrote, at: c.got.length });
+          }
+          return own;
+        });
+      });
+    }
+  }
+
+  for (const [i, { did, task }] of w.calls.entries()) {
+    add("", (c) => void c.calls.splice(i, 1), "the server dies in the call");
+    if (did) continue;
+    add("outside: the push happens", (c) => {
+      const call = c.calls[i];
+      if (call) call.did = true;
+      c.pushes[task] = (c.pushes[task] ?? 0) + 1;
+    });
+  }
+
+  const later = thread && lookAt(thread, w.now) !== undefined;
+  if (later || w.calls.length || w.runs.some((run) => run.age * TICK < LEASE)) {
+    add("a minute goes by", (c) => {
+      c.now += TICK;
+      for (const run of c.runs) {
+        run.age++;
+        if (r.clock && run.age * TICK >= LEASE - EARLY) run.on = false;
+      }
+      if (r.callEnds) c.calls = c.calls.filter((call) => call.did || call.until > c.now);
+    });
+  }
+  return all;
+};
+
+/** What must be true in each state. Written apart from the rules. */
+const holds: Record<string, (w: World) => boolean> = {
+  "never two agents on one thread": (w) => w.runs.filter((run) => run.on).length <= 1,
+  "a sent task is kept": (w) => w.sent.every((yes, n) => !yes || w.ids.includes(`t${n}`)),
+  "a task is there once": (w) => new Set(w.ids).size === w.ids.length,
+  "each task ends once, in order": (w) => w.over.every((n, i) => n === i),
+  "no line is lost or double": (w) => {
+    const work = w.work[taskNo(w.thread?.turn?.task.id ?? "t0")] ?? [];
+    return !w.bad && w.got.every((item, i) => item === work[i]);
+  },
+  "a push happens at most once": (w) => w.pushes.every((n) => n <= 1),
+};
+
+const ended = (w: World) =>
+  w.over.length === w.work.length && !w.runs.length && !w.calls.length && w.sent.every(Boolean);
+
+/** The same world with other numbers for its leases, its ids and its clock is the same world. */
+const small = (w: World): World => {
+  const c = copy(w);
+  const { late, thread } = c;
+  const leases = [
+    thread?.lease.n,
+    ...c.runs.map((run) => run.lease),
+    late && "lease" in late ? late.lease : undefined,
+  ];
+  const order = [...new Set(leases.filter((n) => n !== undefined))].toSorted((a, b) => a - b);
+  const lease = (n: number) => order.indexOf(n);
+
+  const lateId =
+    late?.kind === "answer" ? late.question : late?.kind === "outcome" ? late.effect : undefined;
+  const { question, answered, turn } = thread ?? {};
+  const known = answered?.question === lateId ? answered : undefined;
+  const asked = question && "effect" in question ? question.effect : undefined;
+  const found = [
+    question?.id,
+    known?.question,
+    turn?.effect?.id,
+    asked,
+    ...c.calls.map((call) => call.effect),
+    lateId,
+  ]
+    .filter((id) => id !== undefined)
+    .toSorted((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
+  const ids = [...new Set(found)];
+  const id = (old: string) => `${old.slice(0, 1)}${ids.indexOf(old) + 1}`;
+  const time = (at: number) => Math.max(0, at - c.now);
+
+  if (late && "lease" in late) c.late = { ...late, lease: lease(late.lease) };
+  if (late?.kind === "answer") c.late = { ...late, question: id(late.question) };
+  if (late?.kind === "outcome") c.late = { ...late, effect: id(late.effect) };
+  c.calls = c.calls.map((call) => ({
+    ...call,
+    effect: id(call.effect),
+    until: time(call.until),
+  }));
+  c.runs = c.runs
+    .map((run) => ({ ...run, lease: lease(run.lease), age: Math.min(run.age, 3) }))
+    .toSorted((a, b) => a.lease - b.lease);
+  if (thread) {
+    const { effect } = turn ?? {};
+    const wait = time(thread.notBefore ?? 0);
+    const renamed =
+      question?.about === "happened"
+        ? { ...question, id: id(question.id), effect: id(question.effect) }
+        : question && { ...question, id: id(question.id), ask: "" };
+    c.thread = {
+      ...thread,
+      rev: 0,
+      last: ids.length,
+      lease: { ...thread.lease, n: lease(thread.lease.n), until: time(thread.lease.until) },
+      turn: turn && {
+        ...turn,
+        from: 0,
+        effect: effect && { ...effect, id: id(effect.id), until: time(effect.until) },
+      },
+      question: renamed,
+      answered: known && { ...known, question: id(known.question) },
+      notBefore: wait || undefined,
+    };
+  }
+  c.now = 0;
+  return c;
+};
+
+type Found = { readonly states: number; readonly breaks?: string; readonly way: readonly string[] };
+
+const check = (first: World, r: Rules): Found => {
+  const key = (w: World) => JSON.stringify(w);
+  const seen = new Map([[key(first), 0]]);
+  const from: ([at: number, next: Next] | undefined)[] = [undefined];
+  const back: number[][] = [[]];
+  const worlds: (World | undefined)[] = [first];
+  const ends: boolean[] = [];
+
+  const way = (to: number) => {
+    const steps: string[] = [];
+    for (let at = from[to]; at; at = from[at[0]]) {
+      steps.unshift(at[1].cut ? `${at[1].say} ** ${at[1].cut} **` : at[1].say);
+    }
+    return steps;
+  };
+
+  for (let n = 0; n < worlds.length; n++) {
+    const world = worlds[n];
+    if (!world) continue;
+    worlds[n] = undefined;
+    ends[n] = ended(world);
+    for (const each of next(world, r)) {
+      const to = small(each.world);
+      const name = key(to);
+      let at = seen.get(name);
+      if (at === undefined) {
+        at = worlds.length;
+        seen.set(name, at);
+        worlds.push(to);
+        from.push([n, { ...each, world: first }]);
+        back.push([]);
+        const broken = Object.entries(holds).find(([, hold]) => !hold(to));
+        if (broken) return { states: n, breaks: broken[0], way: way(at) };
+      }
+      if (!each.cut && each.say !== "page: stop") back[at]?.push(n);
+    }
+  }
+
+  // From each state there must be a way to the end, with no more cuts.
+  const good = [...ends];
+  const todo = ends.flatMap((end, n) => (end ? [n] : []));
+  for (let n = todo.pop(); n !== undefined; n = todo.pop()) {
+    for (const at of back[n] ?? []) {
+      if (!good[at]) todo.push(at);
+      good[at] = true;
+    }
+  }
+  const stuck = good.indexOf(false);
+  if (stuck < 0) return { states: worlds.length, way: [] };
+  return { states: worlds.length, breaks: "each task has a way to its end", way: way(stuck) };
+};
+
+const world = (work: Item[][], rule: Rule, cuts: number, stops: number): World => ({
+  work,
+  rule,
+  now: 0,
+  thread: undefined,
+  ids: [],
+  got: [],
+  over: [],
+  sent: work.map(() => false),
+  runs: [],
+  calls: [],
+  late: undefined,
+  away: false,
+  pushes: work.map(() => 0),
+  cuts,
+  stops,
+  bad: "",
+});
+
+/** The same rules with one of them taken away. */
+const without: Record<string, Rules> = {
+  "a task has an id": {
+    ...base,
+    decide: (a) => ask(a.input.kind === "send" ? { ...a, input: { ...a.input, had: false } } : a),
+  },
+  "a word has a number": {
+    ...base,
+    decide: (a) => {
+      const n = (a.thread?.lease.wrote ?? 0) + 1;
+      return ask(a.input.kind === "write" ? { ...a, input: { ...a.input, n } } : a);
+    },
+  },
+  "a word names its lease": {
+    ...base,
+    decide: (a) => {
+      const lease = a.thread?.lease.n ?? 0;
+      return ask("lease" in a.input ? { ...a, input: { ...a.input, lease } } : a);
+    },
+  },
+  "a new host waits for the old one": {
+    ...base,
+    decide: (a) => {
+      const { thread } = a;
+      if (!thread || a.input.kind !== "look") return ask(a);
+      return ask({ ...a, thread: { ...thread, lease: { ...thread.lease, until: a.now } } });
+    },
+  },
+  "a push is written down first": {
+    ...base,
+    decide: (a) => {
+      const said = ask(a);
+      if (said.kind !== "step" || !said.act || !said.thread.turn) return said;
+      return {
+        ...said,
+        thread: { ...said.thread, turn: { ...said.thread.turn, effect: undefined } },
+      };
+    },
+  },
+  "a host stops its agent in time": { ...base, clock: false },
+  "a host stops its agent, then says the last word": { ...base, stopFirst: false },
+  "a call goes out in its time, or never": { ...base, callEnds: false },
+};
+
+const flag = (name: string) => {
+  const at = process.argv.indexOf(name);
+  return at < 0 ? undefined : (process.argv[at + 1] ?? "");
+};
+
+const short: Item[][] = [["text", "push", "end"], ["end"]];
+/** The parts of the check. Each one can run alone, and all of them at the same time. */
+const parts: Record<string, World> = {
+  "a push that you allow always": world(
+    [
+      ["text", "ask", "push", "end"],
+      ["text", "end"],
+    ],
+    "yes",
+    1,
+    1,
+  ),
+  "a push that asks you first": world(
+    [
+      ["text", "ask", "push", "end"],
+      ["text", "end"],
+    ],
+    "ask",
+    1,
+    1,
+  ),
+  "an agent that always fails": world([["text", "fault"], ["end"]], "yes", 1, 1),
+  "a push, with more cuts": world(short, "yes", Number(flag("--cuts") ?? 2), 0),
+};
+
+const show = (name: string, { states, breaks, way }: Found, start: number) => {
+  const time = ((performance.now() - start) / 1000).toFixed(1);
+  console.log(`${breaks ? `BREAKS: ${breaks}` : "holds"} | ${name} | ${states} states, ${time} s`);
+  if (breaks) for (const [i, each] of way.entries()) console.log(`  ${i + 1}. ${each}`);
+};
+
+const part = flag("--part");
+if (part !== undefined) {
+  const start = performance.now();
+  const [name, first] = Object.entries(parts)[Number(part)] ?? [];
+  if (!name || !first) throw new Error(`There is no part ${part}.`);
+  const found = check(small(first), base);
+  show(`${name}: ${first.cuts} cut(s), ${first.stops} stop(s)`, found, start);
+  process.exitCode = found.breaks ? 1 : 0;
+} else {
+  // Each rule on its own must be needed: without it, something breaks.
+  for (const [name, r] of Object.entries(without)) {
+    const start = performance.now();
+    const found = check(small(world(short, "yes", 1, 0)), r);
+    if (found.breaks) console.log(`needed: ${name} (or: ${found.breaks})`);
+    else {
+      show(`without "${name}"`, found, start);
+      process.exitCode = 1;
+    }
+  }
+
+  const codes = Object.keys(parts).map((_, n) => {
+    const run = Bun.spawn([process.execPath, import.meta.path, "--part", String(n)], {
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    return run.exited;
+  });
+  if ((await Promise.all(codes)).some(Boolean)) process.exitCode = 1;
+}

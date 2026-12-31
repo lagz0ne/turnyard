@@ -1,0 +1,24 @@
+// All limits, with the names of part 15 of the spec. Times are in milliseconds.
+
+const SECOND = 1000;
+
+/** How often a host says that it is still there. */
+export const BEAT = 15 * SECOND;
+/** How long a thread lends itself to one host. */
+export const LEASE = 180 * SECOND;
+/** A host stops its agent this much earlier than the lease ends. */
+export const EARLY = 10 * SECOND;
+/** A call to the outside happens in this time, or never. */
+export const EFFECT = 60 * SECOND;
+/** Waiting tasks in one thread. */
+export const WAITING = 50;
+/** After this many failed tries, the thread asks. */
+export const TRIES = 5;
+/** The wait after the first failed try. It doubles each time. */
+export const RETRY = 10 * SECOND;
+/** Places on a host, if the start file does not say another number. */
+export const PLACES = 3;
+/** How often the server looks for work that got lost between the stores. */
+export const REPAIR = 5 * SECOND;
+/** How long traces are kept, in days. */
+export const TRACE_DAYS = 14;

@@ -1,0 +1,199 @@
+import { capsule, resource, tag } from "@tinkered/core";
+
+import { lineShape, threadShape } from "@/thread/shapes";
+
+import type { Limits, List, Live, Place, Queue, Row, Threads, Timers } from "./slots";
+
+// Each slot in memory. It keeps nothing past the process, so it is for tests, and for `live`.
+
+type Kept = {
+  /** As text, so that nobody can change what is kept. */
+  readonly state: string;
+  readonly rev: number;
+  readonly lines: readonly string[];
+  readonly tasks: ReadonlySet<string>;
+  readonly busy: boolean;
+  /** The last step that the others must hear about, and the last one that they heard. */
+  readonly tell: number;
+  readonly told: number;
+};
+
+const nothing: Kept = {
+  state: "",
+  rev: 0,
+  lines: [],
+  tasks: new Set(),
+  busy: false,
+  tell: 0,
+  told: 0,
+};
+
+/** What is kept. A test gives one, so that it is there after the server died. */
+export type Yard = {
+  readonly threads: Map<string, Kept>;
+  readonly queue: Map<string, number>;
+  readonly timers: Map<string, number>;
+  readonly limits: Map<string, Map<string, number>>;
+  readonly list: Map<string, Row>;
+};
+
+const given = tag<Yard>({ label: "memory.yard" });
+
+const yard = resource({
+  label: "memory.yardOf",
+  depends: { given: given.optional },
+  factory: ({ given }): Yard =>
+    given.present
+      ? given.value
+      : {
+          threads: new Map(),
+          queue: new Map(),
+          timers: new Map(),
+          limits: new Map(),
+          list: new Map(),
+        },
+});
+
+const threads = resource({
+  label: "memory.threads",
+  depends: { yard },
+  factory: ({ yard: { threads: all } }): Threads => ({
+    load: async (id) => {
+      const kept = all.get(id);
+      return kept && threadShape.parse(JSON.parse(kept.state));
+    },
+    has: async ({ id, task }) => all.get(id)?.tasks.has(task) ?? false,
+    commit: async ({ thread, lines, tell, busy, task }) => {
+      const { id, rev } = thread;
+      const kept = all.get(id) ?? nothing;
+      if (kept.rev !== rev - 1) return false;
+
+      all.set(id, {
+        ...kept,
+        state: JSON.stringify(thread),
+        rev,
+        lines: [...kept.lines, ...lines.map((line) => JSON.stringify(line))],
+        tasks: task === undefined ? kept.tasks : new Set([...kept.tasks, task]),
+        busy,
+        tell: tell ? rev : kept.tell,
+      });
+      return true;
+    },
+    read: async ({ id, after, most }) =>
+      (all.get(id)?.lines ?? [])
+        .slice(after, after + most)
+        .map((line) => lineShape.parse(JSON.parse(line))),
+    outbox: async (most) =>
+      [...all]
+        .filter(([, { tell, told }]) => tell > told)
+        .slice(0, most)
+        .map(([id, { tell }]) => ({ id, rev: tell })),
+    sent: async ({ id, rev }) => {
+      const kept = all.get(id);
+      if (kept && kept.told < rev) all.set(id, { ...kept, told: rev });
+    },
+    again: async () => {
+      const busy = [...all].filter(([, kept]) => kept.busy);
+      for (const [id, kept] of busy) all.set(id, { ...kept, tell: kept.rev, told: 0 });
+    },
+  }),
+});
+
+const queue = resource({
+  label: "memory.queue",
+  depends: { yard },
+  factory: ({ yard: { queue: all } }): Queue => ({
+    push: async ({ thread, since }) => {
+      all.set(thread, since);
+    },
+    take: async () => {
+      const [first] = [...all].toSorted(([, a], [, b]) => a - b);
+      if (!first) return undefined;
+
+      all.delete(first[0]);
+      return first[0];
+    },
+  }),
+});
+
+const timers = resource({
+  label: "memory.timers",
+  depends: { yard },
+  factory: ({ yard: { timers: all } }): Timers => ({
+    set: async ({ thread, at }) => {
+      if (at === undefined) all.delete(thread);
+      else all.set(thread, at);
+    },
+    due: async (now) => {
+      const due = [...all].filter(([, at]) => at <= now).map(([thread]) => thread);
+      for (const thread of due) all.delete(thread);
+      return due;
+    },
+    next: async () => (all.size ? Math.min(...all.values()) : undefined),
+  }),
+});
+
+const live = resource({
+  label: "memory.live",
+  factory: (): Live => {
+    const topics = new Map<string, Set<(word: string) => void>>();
+    return {
+      say: async (topic, word) => {
+        for (const hear of topics.get(topic) ?? []) hear(word);
+      },
+      hear: (topic, hear) => {
+        const all = topics.get(topic) ?? new Set();
+        topics.set(topic, all.add(hear));
+        return () => {
+          all.delete(hear);
+          if (!all.size && topics.get(topic) === all) topics.delete(topic);
+        };
+      },
+    };
+  },
+});
+
+const limits = resource({
+  label: "memory.limits",
+  depends: { yard },
+  factory: ({ yard: { limits: all } }, { clock }): Limits => {
+    const taken = (name: string): Place[] =>
+      [...(all.get(name) ?? [])]
+        .map(([who, until]) => ({ who, until }))
+        .filter(({ until }) => until > clock.currentTimeMillis());
+
+    return {
+      take: async ({ name, who, until, most }) => {
+        const others = taken(name).filter((place) => place.who !== who);
+        if (others.length >= most) return false;
+
+        all.set(name, new Map([...others, { who, until }].map((each) => [each.who, each.until])));
+        return true;
+      },
+      give: async ({ name, who }) => {
+        all.get(name)?.delete(who);
+      },
+      who: async (name) => taken(name),
+    };
+  },
+});
+
+const list = resource({
+  label: "memory.list",
+  depends: { yard },
+  factory: ({ yard: { list: all } }): List => ({
+    put: async (row) => {
+      if ((all.get(row.id)?.rev ?? 0) <= row.rev) all.set(row.id, row);
+    },
+    find: async ({ project }) =>
+      [...all.values()]
+        .filter((row) => project === undefined || row.project === project)
+        .toSorted((a, b) => b.at - a.at),
+  }),
+});
+
+export const memory = capsule({
+  label: "memory",
+  config: { yard: given.optional },
+  exports: { threads, queue, timers, live, limits, list },
+});

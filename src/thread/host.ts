@@ -1,0 +1,343 @@
+import { operation } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import { EFFECT, LEASE, RETRY, TRIES } from "./numbers";
+import type { Body, Decision, Input, Question, Rule, Step, Thread, Word } from "./shapes";
+import { nextTask, step, wantsHost } from "./view";
+
+// What a host and the server can say to a thread.
+
+const said = <K extends Input["kind"]>() =>
+  z.object({
+    thread: z.custom<Thread>(),
+    now: z.number(),
+    input: z.custom<Extract<Input, { kind: K }>>(),
+  });
+
+/** The thread is free: the agent does not work any more. */
+const free = operation({
+  label: "thread.free",
+  input: z.object({ thread: z.custom<Thread>() }),
+  run: (_, { input: { thread } }): Thread => ({
+    ...thread,
+    lease: { ...thread.lease, host: undefined, until: 0 },
+  }),
+});
+
+type New<Q> = Q extends unknown ? Omit<Q, "id"> : never;
+
+/** Opens a question. Its id comes from the number of its line. */
+const ask = operation({
+  label: "thread.ask",
+  input: z.object({
+    thread: z.custom<Thread>(),
+    now: z.number(),
+    question: z.custom<New<Question>>(),
+    before: z.optional(z.custom<Body>()),
+  }),
+  depends: { step },
+  run: ({ step }, { input: { thread, now, question, before } }): Step => {
+    const bodies = before ? [before] : [];
+    const open: Question = { ...question, id: `q${thread.last + bodies.length + 1}` };
+    return step.run({
+      input: {
+        thread: { ...thread, question: open },
+        now,
+        bodies: [...bodies, { kind: "question", question: open }],
+      },
+    });
+  },
+});
+
+/** A try failed. The next one waits, and after too many the thread asks. */
+const failed = operation({
+  label: "thread.failed",
+  input: z.object({
+    thread: z.custom<Thread>(),
+    now: z.number(),
+    why: z.string(),
+    again: z.optional(z.number()),
+  }),
+  depends: { free, ask, step },
+  run: ({ free, ask, step }, { input: { thread, now, why, again = 0 } }): Step => {
+    const { turn } = thread;
+    const rest = free.run({ input: { thread } });
+    if (!turn) return step.run({ input: { thread: rest, now } });
+
+    const tries = turn.tries + 1;
+    const next = { ...rest, turn: { ...turn, tries } };
+    const fault: Body = { kind: "fault", why, tries };
+    if (tries >= TRIES) {
+      return ask.run({
+        input: {
+          thread: next,
+          now,
+          question: {
+            about: "tries",
+            ask: `It failed ${tries} times. ${why}`,
+            choices: ["try again", "skip"],
+          },
+          before: fault,
+        },
+      });
+    }
+
+    const notBefore = now + Math.max(again, RETRY * 2 ** (tries - 1));
+    return step.run({ input: { thread: { ...next, notBefore }, now, bodies: [fault] } });
+  },
+});
+
+/** Lends the thread to a host, and starts the next turn when none is open. */
+export const take = operation({
+  label: "thread.take",
+  input: said<"take">(),
+  depends: { step, wantsHost, nextTask },
+  run: ({ step, wantsHost, nextTask }, { input: { thread, now, input } }): Decision => {
+    if (!wantsHost.run({ input: { thread, now } })) {
+      return { kind: "no", why: "It does not want a host now." };
+    }
+
+    const lease = { n: thread.lease.n + 1, host: input.host, until: now + LEASE, wrote: 0 };
+    const taken = { ...thread, lease, notBefore: undefined };
+    const task = thread.turn ? undefined : nextTask.run({ input: { thread, now } });
+    if (!task) return step.run({ input: { thread: taken, now } });
+
+    return step.run({
+      input: {
+        thread: {
+          ...taken,
+          waiting: thread.waiting.filter((each) => each !== task),
+          turn: { task, from: thread.last + 1, tries: 0 },
+        },
+        now,
+        bodies: [{ kind: "task", task }],
+      },
+    });
+  },
+});
+
+/** Whether this lease may still work. */
+export const mayWork = operation({
+  label: "thread.mayWork",
+  input: z.object({ thread: z.custom<Thread>(), now: z.number(), lease: z.number() }),
+  run: (_, { input: { thread, now, lease } }) =>
+    thread.lease.n === lease &&
+    thread.lease.host !== undefined &&
+    thread.lease.until > now &&
+    thread.turn !== undefined &&
+    thread.question === undefined,
+});
+
+const stopNow = { kind: "no", why: "Stop the agent. The thread is not yours any more." } as const;
+
+export const beat = operation({
+  label: "thread.beat",
+  input: said<"beat">(),
+  depends: { step, mayWork },
+  run: ({ step, mayWork }, { input: { thread, now, input } }): Decision => {
+    if (!mayWork.run({ input: { thread, now, lease: input.lease } })) return stopNow;
+    const lease = { ...thread.lease, until: now + LEASE };
+    return step.run({ input: { thread: { ...thread, lease }, now, tell: false } });
+  },
+});
+
+/** The host stopped its agent, and gives the thread back. */
+export const stopped = operation({
+  label: "thread.stopped",
+  input: said<"stopped">(),
+  depends: { step, free },
+  run: ({ step, free }, { input: { thread, now, input } }): Decision => {
+    if (thread.lease.n !== input.lease || thread.lease.host === undefined) return { kind: "same" };
+    return step.run({ input: { thread: free.run({ input: { thread } }), now } });
+  },
+});
+
+/** The agent wants a call to the outside: do it, ask first, or refuse. */
+const want = operation({
+  label: "thread.want",
+  input: z.object({
+    thread: z.custom<Thread>(),
+    now: z.number(),
+    call: z.custom<Extract<Word, { kind: "want" }>["call"]>(),
+    rule: z.custom<Rule>(),
+  }),
+  depends: { step, ask },
+  run: ({ step, ask }, { input: { thread, now, call, rule } }): Decision => {
+    const { turn } = thread;
+    if (!turn || turn.effect) return { kind: "no", why: "One call at a time." };
+
+    const id = `e${thread.last + 1}`;
+    switch (rule) {
+      case "ask":
+        return ask.run({
+          // The agent still waits for its tool. So the host keeps the thread until it says "stopped".
+          input: {
+            thread,
+            now,
+            question: {
+              about: "may",
+              ask: `May it "${call.name} ${call.input}"?`,
+              choices: ["yes", "no"],
+              call,
+            },
+          },
+        });
+      case "no":
+        return step.run({
+          input: {
+            thread,
+            now,
+            bodies: [
+              { kind: "outcome", effect: id, end: "refused", text: `Your rule for ${call.name}.` },
+            ],
+          },
+        });
+      case "yes": {
+        const effect = { ...call, id, until: now + EFFECT };
+        return step.run({
+          input: {
+            thread: { ...thread, turn: { ...turn, effect } },
+            now,
+            bodies: [{ kind: "wanted", effect: id, ...call }],
+            act: effect,
+          },
+        });
+      }
+    }
+  },
+});
+
+/** The agent takes the words of a "now" task. Someone can have dropped it: then there are none. */
+const took = operation({
+  label: "thread.took",
+  input: z.object({ thread: z.custom<Thread>(), now: z.number(), task: z.string() }),
+  depends: { step },
+  run: ({ step }, { input: { thread, now, task: id } }): Decision => {
+    const task = thread.waiting.find((each) => each.id === id && each.how === "now");
+    return step.run({
+      input: {
+        thread: { ...thread, waiting: thread.waiting.filter((each) => each !== task) },
+        now,
+        bodies: task ? [{ kind: "task", task }] : [],
+      },
+    });
+  },
+});
+
+/** One word of the host that has the lease, with its effect. */
+const word = operation({
+  label: "thread.word",
+  input: said<"write">(),
+  depends: { step, free, ask, failed, want, took },
+  run: (deps, { input: { thread, now, input } }): Decision => {
+    const { step, free, ask, failed, want, took } = deps;
+    const { word, rule, lease } = input;
+    switch (word.kind) {
+      case "run": {
+        const { host = "" } = thread.lease;
+        return step.run({ input: { thread, now, bodies: [{ ...word, lease, host }] } });
+      }
+      case "text":
+      case "did":
+        return step.run({ input: { thread, now, bodies: [word], tell: false } });
+      case "took":
+        return took.run({ input: { thread, now, task: word.task } });
+      case "want":
+        return want.run({ input: { thread, now, call: word.call, rule } });
+      case "ask":
+        return ask.run({
+          input: {
+            thread: free.run({ input: { thread } }),
+            now,
+            question: { about: "agent", ask: word.ask, choices: word.choices },
+          },
+        });
+      case "fault":
+        return failed.run({ input: { thread, now, why: word.why, again: word.again } });
+      case "end": {
+        const task = thread.turn?.task.id ?? "";
+        return step.run({
+          input: {
+            thread: { ...free.run({ input: { thread } }), turn: undefined },
+            now,
+            bodies: [{ kind: "close", task, end: "done", text: word.text }],
+          },
+        });
+      }
+    }
+  },
+});
+
+/** A word counts once, in order, and only from the host that has the thread. */
+export const write = operation({
+  label: "thread.write",
+  input: said<"write">(),
+  depends: { mayWork, word },
+  run: ({ mayWork, word }, { input: { thread, now, input } }): Decision => {
+    const { lease } = thread;
+    if (lease.n === input.lease && input.n <= lease.wrote) return { kind: "same" };
+    if (!mayWork.run({ input: { thread, now, lease: input.lease } })) return stopNow;
+    if (input.n > lease.wrote + 1) return { kind: "no", why: "One before it is missing." };
+
+    return word.run({
+      input: { thread: { ...thread, lease: { ...lease, wrote: input.n } }, now, input },
+    });
+  },
+});
+
+/** What a call to the outside gave. It can come late: then someone answered already. */
+export const outcome = operation({
+  label: "thread.outcome",
+  input: said<"outcome">(),
+  depends: { step },
+  run: ({ step }, { input: { thread, now, input } }): Decision => {
+    const { turn, question } = thread;
+    if (!turn || turn.effect?.id !== input.effect) return { kind: "same" };
+
+    return step.run({
+      input: {
+        thread: {
+          ...thread,
+          turn: { ...turn, effect: undefined },
+          question: question?.about === "happened" ? undefined : question,
+        },
+        now,
+        bodies: [{ ...input, kind: "outcome" }],
+      },
+    });
+  },
+});
+
+/** Is a time over? A lease: the host is gone. A call: nobody knows if it happened. */
+export const look = operation({
+  label: "thread.look",
+  input: said<"look">(),
+  depends: { failed, ask, step, free },
+  run: ({ failed, ask, step, free }, { input: { thread, now } }): Decision => {
+    const { lease, turn, question } = thread;
+    if (lease.host !== undefined && lease.until <= now) {
+      if (question) return step.run({ input: { thread: free.run({ input: { thread } }), now } });
+      return failed.run({
+        input: { thread, now, why: `The host "${lease.host}" did not answer any more.` },
+      });
+    }
+
+    const effect = turn?.effect;
+    if (!effect || question || effect.until > now) return { kind: "same" };
+
+    const { name, input } = effect;
+    return ask.run({
+      input: {
+        thread,
+        now,
+        question: {
+          about: "happened",
+          ask: `Nobody knows if "${name} ${input}" happened. Did it?`,
+          choices: ["it happened", "run it again", "skip it"],
+          call: { name, input },
+          effect: effect.id,
+        },
+      },
+    });
+  },
+});

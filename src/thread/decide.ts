@@ -1,0 +1,72 @@
+import { operation } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import { beat, look, outcome, stopped, take, write } from "./host";
+import { answer, drop, edit, goOn, move, newThread, send, stop } from "./person";
+import type { Decision, Input, Thread } from "./shapes";
+
+/**
+ * One step of a thread: the state, what is said to it, and the time. It reads nothing else and
+ * changes nothing. The server and the model in `model/` run this same operation.
+ */
+export const decide = operation({
+  label: "thread.decide",
+  input: z.object({
+    id: z.string(),
+    thread: z.optional(z.custom<Thread>()),
+    input: z.custom<Input>(),
+    now: z.number(),
+  }),
+  depends: {
+    newThread,
+    send,
+    answer,
+    stop,
+    goOn,
+    edit,
+    move,
+    drop,
+    take,
+    beat,
+    write,
+    stopped,
+    outcome,
+    look,
+  },
+  run: (deps, { input: { id, thread: had, input, now } }): Decision => {
+    if (input.kind === "send") {
+      const thread = had ?? deps.newThread.run({ input: { id, input } });
+      return deps.send.run({ input: { thread, now, input } });
+    }
+
+    const thread = had;
+    if (!thread) return { kind: "no", why: `There is no thread "${id}".` };
+
+    switch (input.kind) {
+      case "answer":
+        return deps.answer.run({ input: { thread, now, input } });
+      case "stop":
+        return deps.stop.run({ input: { thread, now, input } });
+      case "go":
+        return deps.goOn.run({ input: { thread, now, input } });
+      case "edit":
+        return deps.edit.run({ input: { thread, now, input } });
+      case "move":
+        return deps.move.run({ input: { thread, now, input } });
+      case "drop":
+        return deps.drop.run({ input: { thread, now, input } });
+      case "take":
+        return deps.take.run({ input: { thread, now, input } });
+      case "beat":
+        return deps.beat.run({ input: { thread, now, input } });
+      case "write":
+        return deps.write.run({ input: { thread, now, input } });
+      case "stopped":
+        return deps.stopped.run({ input: { thread, now, input } });
+      case "outcome":
+        return deps.outcome.run({ input: { thread, now, input } });
+      case "look":
+        return deps.look.run({ input: { thread, now, input } });
+    }
+  },
+});
