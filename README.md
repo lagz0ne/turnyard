@@ -2,7 +2,7 @@
 
 You write tasks. Coding agents do them, one at a time in each thread. What needs you comes back to you.
 
-**Built:** the core, the API and the command line (step 1), and the first part of step 2: the real Claude Code, in a container for each thread, with a gate that keeps your sign-in. Saves, `take` and branches come next. See [SPEC.md](SPEC.md) for all steps.
+**Built:** the core, the API and the command line (step 1), and the first part of step 2: the real Claude Code, in a container for each thread, with a gate that keeps your sign-in, and a save of its files after each run. A shared base, subagents and the Git push come next. See [SPEC.md](SPEC.md) for all steps.
 
 ## Try it
 
@@ -83,8 +83,32 @@ turnyard send shop --wait \
 - **The container has no network and no sign-in.** It has one door, our gate, and a pass that ends with the run. The gate sends its model calls on with your token, and opens the addresses in `hosts`.
 - **It sees only its own thread:** its clone in `~/.turnyard/threads` and its home folder in `~/.turnyard/agents`. What it installs outside these two is gone after the run.
 - An address in `hosts` can also take data out. Add only the ones that you trust.
-- The work stays in the clone. Nothing goes to your repository yet.
+- The work stays on this machine. Nothing goes to your repository yet.
 - It has no subagents, skills or MCP servers yet.
+
+### Work moves between threads
+
+After each run, the host saves the files of the thread as a Git commit of its own. Your branch and your commits do not change.
+
+```sh
+# bring the work of one thread
+# into another
+turnyard take shop-1 shop-2
+
+# and give it work with it
+turnyard take shop-1 shop-2 \
+  "Join these and run the tests"
+
+# try another way: a new thread that
+# knows shop-1 up to its first task
+turnyard branch shop-1 shop-3 \
+  "Use an index" --after 1
+```
+
+- **`take` is a task.** It brings the files of the last save, not the commits. If both threads changed the same place, nothing is written, and the agent of the second thread joins them.
+- **A branch starts at the end of a task that is done:** with the words, the files and the Git branch of that moment. The old thread does not change.
+- Files that Git ignores are not in a save. The line of the save names them.
+- Threads of one project can read the saves of each other. Other projects cannot.
 
 ## Settings
 

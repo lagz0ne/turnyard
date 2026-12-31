@@ -5,55 +5,14 @@ import { join } from "node:path";
 
 import { afterEach, expect, test } from "vite-plus/test";
 
-import { makeHouse, TOKEN } from "./house";
+import { begin, closeAll, closers, containers, git, makeRepo, type Options, slow } from "./coder";
+import { TOKEN } from "./house";
 import { makeModel } from "./model";
 
 // The real Claude Code, with a model that plays a script. So each test shows what the program does,
 // and costs nothing.
 
-const closers: (() => unknown)[] = [];
-
-afterEach(async () => {
-  for (const close of closers.splice(0).toReversed()) await close();
-});
-
-const git = (cwd: string, ...args: string[]) =>
-  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd }).toString();
-
-const makeRepo = async () => {
-  const repo = await mkdtemp(join(tmpdir(), "turnyard-repo-"));
-
-  git(repo, "init", "--quiet");
-  await writeFile(join(repo, "a.txt"), "one\n");
-  git(repo, "add", "-A");
-  git(repo, "commit", "--quiet", "-m", "one");
-
-  return repo;
-};
-
-type Options = Parameters<typeof makeHouse>[0];
-
-const begin = async (options: Options = {}) => {
-  const model = makeModel();
-  closers.push(model.close);
-  const house = await makeHouse({ claude: model.url, ...options });
-  closers.push(house.close);
-
-  const folder = (thread: string) => join(house.home, "threads", thread);
-  /** Sends a script, and waits until it is done or needs an answer. */
-  const send = (thread: string, script: string) =>
-    house.line(["send", thread, `script: ${script}`, "--wait"]);
-  const answer = (thread: string, value: string) => house.line(["answer", thread, value, "--wait"]);
-  return { model, house, folder, send, answer };
-};
-
-/** The containers of this house that are there. */
-const containers = (home: string) =>
-  execFileSync("docker", ["ps", "--all", "--quiet", "--filter", `label=turnyard=${home}`])
-    .toString()
-    .trim();
-
-const slow = { timeout: 60_000 };
+afterEach(closeAll);
 
 test("it runs commands with no question, on the files of its thread", slow, async () => {
   const { model, house, folder, send } = await begin({ repo: await makeRepo() });
@@ -89,7 +48,8 @@ test("it cannot see the sign-in, another thread or this machine", slow, async ()
   expect(out).not.toContain(TOKEN);
   expect(out).not.toContain("secret.txt");
   expect(out).toContain("gate.sock");
-  expect(out).toContain(`Bash ls ${house.home}: failed. `);
+  // Only the way to the saves of its own project.
+  expect(out).toContain(`Bash ls ${house.home}: saves\n`);
   // What it writes there stays in its container.
   expect(await readdir(house.home)).not.toContain("key");
 });

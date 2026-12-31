@@ -1,7 +1,7 @@
 import { operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { Line, Thread } from "@/thread/shapes";
+import type { Body, Joined, Line, Saved, Thread } from "@/thread/shapes";
 
 import { agentSlot, type Heard, type Said, type Talk } from "./agent";
 import { type Lease, openLease, readSlot } from "./lease";
@@ -10,6 +10,16 @@ import { type Lease, openLease, readSlot } from "./lease";
 
 export const growSlot = tag<Operation.Handle<Promise<void>, { thread: string; text: string }>>({
   label: "host.grow",
+});
+
+/** Saves the files of a thread. `also` is a save whose work is in them now. None: nothing new. */
+export const saveSlot = tag<
+  Operation.Handle<Promise<Saved | undefined>, { thread: Thread; also?: string | undefined }>
+>({ label: "host.save" });
+
+/** Brings the files of a save into the folder of a thread: all of them, or none. */
+export const bringSlot = tag<Operation.Handle<Promise<Joined>, { thread: Thread; from: string }>>({
+  label: "host.bring",
 });
 
 /** All lines after this one. */
@@ -107,12 +117,45 @@ const talkWith = operation({
   },
 });
 
+type Join = Extract<Body, { kind: "joined" }>;
+
+/** Before the agent: the work of another thread, once. */
+const bringIn = operation({
+  label: "run.bringIn",
+  input: z.object({ lease: z.custom<Lease>(), from: z.string() }),
+  depends: { bring: bringSlot.required, linesAfter },
+  run: async (
+    { bring, linesAfter },
+    { input: { lease, from } },
+  ): Promise<Pick<Join, "files" | "both">> => {
+    const thread = lease.thread();
+    const after = (thread.turn?.from ?? 1) - 1;
+    const lines = await linesAfter.run({ input: { thread: thread.id, after } });
+    const had = lines.map((line) => line.body).find((body): body is Join => body.kind === "joined");
+    if (had) return had;
+
+    const { files, both, saved } = await bring.run({ input: { thread, from } });
+    if (saved) await lease.say({ kind: "saved", ...saved });
+    await lease.say({ kind: "joined", files, both });
+    return { files, both };
+  },
+});
+
 /** Starts the agent, talks with it, and stops it. After this it does not work any more. */
 const workWith = operation({
   label: "run.workWith",
   input: z.object({ lease: z.custom<Lease>(), trace: z.string() }),
-  depends: { startAgent, talkWith },
-  run: async ({ startAgent, talkWith }, { input: { lease, trace } }) => {
+  depends: { bringIn, startAgent, talkWith },
+  run: async ({ bringIn, startAgent, talkWith }, { input: { lease, trace } }) => {
+    const { from } = lease.thread().turn?.task ?? {};
+    if (from) {
+      const { files, both } = await bringIn.run({ input: { lease, from: from.save } });
+      if (from.alone && !both.length) {
+        const text = `Took ${files.length} files from ${from.thread}.`;
+        return { kind: "end", text } satisfies Last;
+      }
+    }
+
     const talk = await startAgent.run({ input: { thread: lease.thread(), until: lease.over } });
     try {
       return await talkWith.run({ input: { lease, talk, trace } });
@@ -122,14 +165,54 @@ const workWith = operation({
   },
 });
 
-/** What a person reads when an agent broke. */
-const faultOf = operation({
-  label: "run.faultOf",
-  input: z.object({ error: z.unknown() }),
-  run: (_, { input: { error } }): Extract<Last, { kind: "fault" }> => ({
-    kind: "fault",
-    why: error instanceof Error ? error.message : "The agent failed.",
-  }),
+type Broken = { readonly status: string; readonly error?: unknown; readonly reason?: unknown };
+
+/** What a person reads when something broke. */
+const whyOf = operation({
+  label: "run.whyOf",
+  input: z.object({ got: z.custom<Broken>() }),
+  run: (_, { input: { got } }) => {
+    const error = got.error ?? got.reason;
+    return error instanceof Error ? error.message : "It failed.";
+  },
+});
+
+/** A save, with three tries. */
+const trySave = operation({
+  label: "run.trySave",
+  input: z.object({ thread: z.custom<Thread>(), done: z.boolean() }),
+  depends: { save: saveSlot.required },
+  run: async ({ save }, { input: { thread, done }, clock }) => {
+    // A task that brought work in is done: from now on both threads have it.
+    const also = done ? thread.turn?.task.from?.save : undefined;
+    for (let left = 2; ; left -= 1) {
+      const got = await save.settle({ input: { thread, also } });
+      if (got.status === "success") return got.value;
+      if (left === 0) throw got.status === "failed" ? got.error : got.reason;
+
+      await clock.sleep(1000);
+    }
+  },
+});
+
+/** After the agent: a save of its files. When it fails, the thread says so and goes on. */
+const saveAfter = operation({
+  label: "run.saveAfter",
+  input: z.object({ lease: z.custom<Lease>(), last: z.optional(z.custom<Last>()) }),
+  depends: { trySave, whyOf },
+  run: async ({ trySave, whyOf }, { input: { lease, last }, log }) => {
+    const thread = lease.thread();
+    const got = await trySave.settle({ input: { thread, done: last?.kind === "end" } });
+    if (got.status === "success") {
+      if (last && got.value) await lease.say({ kind: "saved", ...got.value });
+      return got.value;
+    }
+
+    log.warn("host: a save failed", { thread: thread.id });
+    const why = whyOf.run({ input: { got } });
+    if (last) await lease.say({ kind: "unsaved", why });
+    return undefined;
+  },
 });
 
 /** Runs the agent for a thread that this host has. */
@@ -140,22 +223,21 @@ export const runOnce = operation({
     host: z.string(),
     closing: z.instanceof(AbortSignal),
   }),
-  depends: { openLease, workWith, faultOf },
-  run: async ({ openLease, workWith, faultOf }, { input, obs, log }) => {
+  depends: { openLease, workWith, whyOf, saveAfter },
+  run: async ({ openLease, workWith, whyOf, saveAfter }, { input, obs, log }) => {
     const { id, lease: lent } = input.thread;
     obs.event("lent", { thread: id, lease: lent.n });
     const lease = openLease.run({ input });
 
     const got = await workWith.settle({ input: { lease, trace: obs.span?.traceId ?? "" } });
     if (got.status !== "success") log.warn("host: a run failed", { thread: id });
-    const last =
-      got.status === "success"
-        ? got.value
-        : faultOf.run({ input: { error: got.status === "failed" ? got.error : got.reason } });
+    const last: Last | undefined =
+      got.status === "success" ? got.value : { kind: "fault", why: whyOf.run({ input: { got } }) };
 
     // The agent has stopped. Only now the server hears its last word.
+    const saved = await saveAfter.run({ input: { lease, last } });
     const heard = last !== undefined && (await lease.say(last));
-    if (!heard) await lease.giveBack();
+    if (!heard) await lease.giveBack(saved);
     await lease.end();
   },
 });

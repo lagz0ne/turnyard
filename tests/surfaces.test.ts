@@ -144,7 +144,7 @@ test("the API says what is wrong", async () => {
   expect(await says("GET", "/threads/a/dance")).toBe("404 There is no such call.");
   expect(await says("GET", "/threads/%", undefined)).toBe("400 This is not JSON, or not a path.");
   expect(await says("POST", "/threads/a/tasks", "{")).toMatch(/^400 This is not JSON/);
-  expect(await says("POST", "/threads/a/tasks", "{}")).toMatch(/^400 .*text/s);
+  expect(await says("POST", "/threads/a/tasks", "{}")).toBe("400 A task needs words.");
   expect(await says("POST", "/threads/a/answers", "{}")).toMatch(/^400 .*question/s);
   expect(await says("POST", "/threads/a/stop")).toBe('404 There is no thread "a".');
   expect(await says("GET", "/threads/a")).toBe('404 There is no "a".');

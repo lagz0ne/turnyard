@@ -19,6 +19,12 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
       --at <time>  start it at this time, such as 02:00
       --id <id>    the same id twice is one task
       --project <name>  --agent <name>  for a new thread
+  turnyard take <from> <to> [<words>]  bring the work of one thread into another
+      --wait
+  turnyard branch <thread> <new> <words>
+                                       a new thread that knows this one, and has its files
+      --after <task>  up to the end of this task: its id, or 1 for the first one
+      --wait
   turnyard answer <thread> <answer>    answer the open question; a number picks a choice
       --wait
   turnyard list [--project <name>]     all threads: which one needs you?
@@ -114,6 +120,14 @@ const show = operation({
         return body.text;
       case "did":
         return `  ${body.name} ${body.input}: ${body.end}`;
+      case "saved":
+        return `  (saved ${body.commit.slice(0, 8)}${body.left.length ? `, without ${body.left.join(", ")}` : ""})`;
+      case "unsaved":
+        return `  (not saved, so another thread cannot take it: ${body.why})`;
+      case "joined":
+        return body.both.length
+          ? `  Both threads changed: ${body.both.join(", ")}`
+          : `  From ${body.from}: ${body.files.join(", ") || "nothing new"}`;
       case "wanted":
         return `  ${body.name} ${body.input} ...`;
       case "outcome":
@@ -326,22 +340,24 @@ const waitSent = operation({
   },
 });
 
-const send = operation({
-  label: "cli.send",
-  input: words,
-  depends: { changes, waitSent, timeOf, by, print },
-  run: async (deps, { input: { args, flags }, random }) => {
-    const { changes, waitSent, timeOf, by, print } = deps;
-    const [thread = "", ...text] = args;
+/** Puts a task in a thread. Then it says so, or waits for it. */
+const sendTask = operation({
+  label: "cli.sendTask",
+  input: z.object({
+    thread: z.string(),
+    body: z.record(z.string(), z.unknown()),
+    flags: z.custom<Words["flags"]>(),
+  }),
+  depends: { changes, waitSent, by, print },
+  run: async (deps, { input: { thread, body, flags }, random }) => {
+    const { changes, waitSent, by, print } = deps;
+    const { id = random.uuid() } = sendFlags.parse(flags);
 
-    const { id = random.uuid(), at, project, agent } = sendFlags.parse(flags);
-    const how = flags.now ? "now" : "next";
-    const notBefore = at === undefined ? undefined : timeOf.run({ input: { text: at } });
     const state = await changes.run({
       input: {
         method: "POST",
         parts: ["threads", thread, "tasks"],
-        body: { text: text.join(" "), by, how, notBefore, project, agent },
+        body: { ...body, by },
         headers: { "idempotency-key": id },
         json: Boolean(flags.json),
       },
@@ -349,6 +365,72 @@ const send = operation({
     if (flags.wait) return waitSent.run({ input: { thread: state, task: id } });
     if (!flags.json) print.run({ input: { text: `Sent to ${thread}. The task is ${id}.` } });
     return 0;
+  },
+});
+
+const send = operation({
+  label: "cli.send",
+  input: words,
+  depends: { sendTask, timeOf },
+  run: ({ sendTask, timeOf }, { input: { args, flags } }) => {
+    const [thread = "", ...text] = args;
+    const { at, project, agent } = sendFlags.parse(flags);
+
+    const how = flags.now ? "now" : "next";
+    const notBefore = at === undefined ? undefined : timeOf.run({ input: { text: at } });
+    const body = { text: text.join(" "), how, notBefore, project, agent };
+    return sendTask.run({ input: { thread, body, flags } });
+  },
+});
+
+const take = operation({
+  label: "cli.take",
+  input: words,
+  depends: { sendTask },
+  run: ({ sendTask }, { input: { args, flags } }) => {
+    const [from = "", thread = "", ...text] = args;
+    const body = { take: from, text: text.join(" ") || undefined };
+    return sendTask.run({ input: { thread, body, flags } });
+  },
+});
+
+const linesShape = z.object({ lines: z.array(lineShape) });
+
+/** The id of a task that is done. A number counts them from the first one. */
+const doneTask = operation({
+  label: "cli.doneTask",
+  input: z.object({ thread: z.string(), task: z.string() }),
+  depends: { call, pathOf },
+  run: async ({ call, pathOf }, { input: { thread, task } }) => {
+    if (!/^\d{1,6}$/.test(task)) return task;
+
+    const path = pathOf.run({ input: { parts: ["threads", thread, "lines"] } });
+    let left = Number(task);
+    let after = 0;
+    for (;;) {
+      const got = await call.run({ input: { path: `${path}?after=${after}` } });
+      const { lines } = linesShape.parse(await got.json());
+      if (!lines.length) throw new Refused(`${thread} has no done task ${task}.`);
+
+      for (const { n, body } of lines) {
+        after = n;
+        if (body.kind === "close" && body.end === "done" && (left -= 1) === 0) return body.task;
+      }
+    }
+  },
+});
+
+const branch = operation({
+  label: "cli.branch",
+  input: words,
+  depends: { sendTask, doneTask },
+  run: async ({ sendTask, doneTask }, { input: { args, flags } }) => {
+    const [from = "", thread = "", ...text] = args;
+    const task = z.optional(z.string()).parse(flags.after);
+    const after =
+      task === undefined ? undefined : await doneTask.run({ input: { thread: from, task } });
+    const body = { branch: { thread: from, after }, text: text.join(" ") };
+    return sendTask.run({ input: { thread, body, flags } });
   },
 });
 
@@ -480,7 +562,7 @@ const read = operation({
 
     for (;;) {
       const got = await call.run({ input: { path: `${path}?after=${after}` } });
-      const { lines } = z.object({ lines: z.array(lineShape) }).parse(await got.json());
+      const { lines } = linesShape.parse(await got.json());
       if (!lines.length) return 0;
 
       for (const line of lines) {
@@ -578,6 +660,8 @@ const commands = {
     least: 2,
     options: { wait: yes, now: yes, at: text, id: text, project: text, agent: text, json },
   },
+  take: { least: 2, options: { wait: yes, id: text, json } },
+  branch: { least: 3, options: { after: text, wait: yes, id: text, json } },
   answer: { least: 2, options: { wait: yes, json } },
   list: { least: 0, options: { project: text, json } },
   why: { least: 1, options: { json } },
@@ -591,6 +675,8 @@ const commands = {
 
 const names = z.enum([
   "send",
+  "take",
+  "branch",
   "answer",
   "list",
   "why",
@@ -632,6 +718,8 @@ const command = operation({
     parsed,
     note: stderr.required,
     send,
+    take,
+    branch,
     answer,
     list,
     why,

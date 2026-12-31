@@ -11,9 +11,11 @@ import { script } from "@/agents/script";
 import { host } from "@/host";
 import { accounts } from "@/host/accounts";
 import { boxes } from "@/host/boxes";
+import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
 import { projects, settingsShape } from "@/host/projects";
+import { saves } from "@/host/saves";
 import { lock } from "@/stores/lock";
 import { memory } from "@/stores/memory";
 import { sqlite } from "@/stores/sqlite";
@@ -52,14 +54,24 @@ await run(async ({ env, stdout, signal }) => {
   if (!settings.success) throw new Error(`turnyard.json: ${z.prettifyError(settings.error)}`);
 
   const work = projects({ all: settings.data.projects });
-  const place = folders({ home });
+  const machine = { PATH, HOME, DOCKER_HOST };
+  const tool = docker({ home, env: machine });
+  const place = folders({ home, once: tool.once });
+  const safe = saves({
+    project: work.find,
+    open: place.open,
+    has: place.has,
+    once: tool.once,
+  });
   const signIns = accounts({ dir: join(home, "accounts") });
   const way = join(home, "gate");
   const watched = gate({ dir: way, provider, wire: fetch, token: signIns.read });
   const inside = boxes({
-    home,
+    command: tool.command,
+    ready: tool.ready,
+    flags: tool.flags,
     door: way,
-    env: { PATH, HOME, DOCKER_HOST },
+    env: machine,
     project: work.find,
     place: place.open,
     gate: watched.open,
@@ -79,6 +91,8 @@ await run(async ({ env, stdout, signal }) => {
   const box = host({
     name: "here",
     agents: [player.work, coder.work],
+    save: safe.save,
+    bring: safe.bring,
     starts: core.hostStarts,
     next: core.next,
     wait: core.wait,
@@ -116,7 +130,9 @@ await run(async ({ env, stdout, signal }) => {
       core,
       player,
       work,
+      tool,
       place,
+      safe,
       signIns,
       watched,
       inside,

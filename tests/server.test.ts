@@ -138,6 +138,48 @@ describe("a cut at each call changes nothing for the person", () => {
   });
 });
 
+/** Work goes from one thread to another, and a branch starts from its end. */
+const moving = async (cut?: (call: number) => Cut | undefined) => {
+  const world = await makeWorld({ files: true, cut });
+  const input = { by: "duke" };
+
+  await send(world, "a", "a1", "say one");
+  await untilRest(world, ["a"]);
+  await insist(world, ({ scope, core }) =>
+    scope.run(core.send, { input: { ...input, thread: "b", id: "b1", take: "a" } }),
+  );
+  await insist(world, ({ scope, core }) =>
+    scope.run(core.send, {
+      input: { ...input, thread: "c", id: "c1", text: "say two", branch: { thread: "a" } },
+    }),
+  );
+  const rested = await untilRest(world, ["b", "c"]);
+  const saved = await Promise.all(
+    ["a", "b", "c"].map(async (thread) => {
+      const state = await insist(world, ({ scope, core }) =>
+        scope.run(core.state, { input: { thread } }),
+      );
+      return state?.saved;
+    }),
+  );
+  const b = await bodies(world, "b");
+  const calls = world.calls();
+  await world.close();
+  return { rested, saved, calls, joined: b.filter((body) => body.kind === "joined").length };
+};
+
+test("a cut at each call loses no file and takes them once", { timeout: 120_000 }, async () => {
+  const { calls } = await moving();
+  for (const cut of ["before", "after", "dies"] as const) {
+    await each(calls, async (at) => {
+      const { rested, saved, joined } = await moving((call) => (call === at ? cut : undefined));
+      expect(rested).toBe(true);
+      expect(joined).toBe(1);
+      expect(saved).toEqual(["a1", "a1", "a1+c1"]);
+    });
+  }
+});
+
 /** A story that a seed makes: all kinds of tasks, a person who stops and goes on, and six cuts. */
 const seeded = async (seed: number) => {
   const random = makeTestRandom({ seed });

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join, relative } from "node:path";
 
 import {
   type HookCallback,
@@ -14,7 +14,7 @@ import { z } from "zod/mini";
 
 import type { Heard, Job, Said, Talk } from "@/host/agent";
 import type { Box } from "@/host/boxes";
-import type { Line, Task } from "@/thread/shapes";
+import type { Line, Task, Thread } from "@/thread/shapes";
 
 import { hear, type Hearing } from "./hear";
 import { answersFor } from "./person";
@@ -26,7 +26,7 @@ import { answersFor } from "./person";
 /** None: the one that Claude Code takes by itself. */
 const model = tag<string | undefined>({ label: "claude.model", default: undefined });
 
-const boxSlot = tag<Operation.Handle<Promise<Box>, { thread: string; project: string }>>({
+const boxSlot = tag<Operation.Handle<Promise<Box>, { thread: Thread }>>({
   label: "claude.box",
 });
 
@@ -61,17 +61,59 @@ const wordId = operation({
   },
 });
 
-/** The session file of the program. None: it has no such session. */
-const readSession = operation({
-  label: "claude.readSession",
+/** The file of a session. None: this home folder has no such session. */
+const findSession = operation({
+  label: "claude.findSession",
   input: z.object({ state: z.string(), session: z.string() }),
   run: async (_, { input: { state, session } }) => {
     const all = join(state, ".claude", "projects");
     for (const project of await readdir(all).catch(() => [])) {
-      const text = await readFile(join(all, project, `${session}.jsonl`), "utf8").catch(() => "");
-      if (text) return text;
+      const file = join(project, `${session}.jsonl`);
+      const text = await readFile(join(all, file), "utf8").catch(() => "");
+      if (text) return { file: join(all, file), text };
     }
     return undefined;
+  },
+});
+
+/** Copies the session of the thread that this one branched from. The program reads only its own
+ * home folder. None: there is no such session. */
+const copyOrigin = operation({
+  label: "claude.copyOrigin",
+  input: z.object({ box: z.custom<Box>(), session: z.string() }),
+  depends: { findSession },
+  run: async ({ findSession }, { input: { box, session } }) => {
+    const { origin, state } = box;
+    if (origin === undefined) return false;
+
+    const found = await findSession.run({ input: { state: origin, session } });
+    if (!found) return false;
+
+    const copy = join(state, relative(origin, found.file));
+    await mkdir(dirname(copy), { recursive: true });
+    await writeFile(copy, found.text);
+    return true;
+  },
+});
+
+/** A new session, the old one, or one that branches from the session of another thread. */
+const startOf = operation({
+  label: "claude.startOf",
+  input: z.object({
+    box: z.custom<Box>(),
+    thread: z.custom<Thread>(),
+    session: z.string(),
+    old: z.boolean(),
+  }),
+  depends: { copyOrigin },
+  run: async ({ copyOrigin }, { input: { box, thread, session, old } }) => {
+    if (old) return { resume: session };
+    const { session: from, point } = thread.origin ?? {};
+    if (!from || !point) return { sessionId: session };
+
+    const copied = await copyOrigin.run({ input: { box, session: from } });
+    if (!copied) return { sessionId: session };
+    return { resume: from, resumeSessionAt: point, forkSession: true, sessionId: session };
   },
 });
 
@@ -119,18 +161,18 @@ const optionsOf = operation({
     box: z.custom<Box>(),
     lines: z.custom<readonly Line[]>(),
     hearing: z.custom<Hearing>(),
-    session: z.string(),
-    old: z.boolean(),
+    /** How its session starts: a new one, the old one, or a branch. */
+    start: z.custom<Pick<Options, "resume" | "sessionId" | "forkSession" | "resumeSessionAt">>(),
   }),
   depends: { model, about, guard },
-  run: ({ model, about, guard }, { input: { box, lines, hearing, session, old } }): Options => {
+  run: ({ model, about, guard }, { input: { box, lines, hearing, start } }): Options => {
     const first: HookCallback = (raw) =>
       guard.run({ input: { call: callShape.parse(raw), lines, hearing } });
 
     return {
       cwd: box.work,
       model,
-      ...(old ? { resume: session } : { sessionId: session }),
+      ...start,
       env: {
         ...box.env,
         ANTHROPIC_BASE_URL: box.url,
@@ -160,7 +202,7 @@ const optionsOf = operation({
 
 type Program = {
   readonly messages: ReturnType<typeof query>;
-  readonly tell: (task: Task) => Promise<void>;
+  readonly tell: (task: Task, note?: string) => Promise<void>;
   readonly say: (text: string) => Promise<void>;
 };
 
@@ -199,13 +241,33 @@ const start = operation({
       });
     return {
       messages,
-      tell: async ({ id, text }) => {
+      tell: async ({ id, text }, note = "") => {
         const word = wordId.run({ input: { thread, task: id } });
         hearing.unread.add(word);
-        await write(text, word);
+        await write(`${text}${note}`, word);
       },
       say: (text) => write(text),
     };
+  },
+});
+
+/** What it must know about the work of another thread that came in. */
+const noteOf = operation({
+  label: "claude.noteOf",
+  input: z.object({ task: z.custom<Task>(), lines: z.custom<readonly Line[]>() }),
+  run: (_, { input: { task, lines } }) => {
+    const { from } = task;
+    const joined = lines.map((line) => line.body).find((body) => body.kind === "joined");
+    if (!from || joined?.kind !== "joined") return undefined;
+
+    const { files, both } = joined;
+    return both.length
+      ? `
+
+(The work of the thread "${from.thread}" is the commit ${from.save}. It is not in your folder yet, because both of you changed: ${both.join(", ")}. Bring all its changes in: see \`git diff HEAD...${from.save}\` and \`git show ${from.save}:<file>\`. Keep what both wanted.)`
+      : `
+
+(The work of the thread "${from.thread}" is in your folder now: ${files.join(", ") || "nothing new"}.)`;
   },
 });
 
@@ -218,13 +280,15 @@ const brief = operation({
     lines: z.custom<readonly Line[]>(),
     known: z.string(),
   }),
-  depends: { wordId },
-  run: async ({ wordId }, { input: { program, thread, lines, known } }) => {
+  depends: { wordId, noteOf },
+  run: async ({ wordId, noteOf }, { input: { program, thread, lines, known } }) => {
     const tasks = lines.flatMap(({ body }) => (body.kind === "task" ? [body.task] : []));
     const fresh = tasks.filter(
       (task) => !known.includes(wordId.run({ input: { thread, task: task.id } })),
     );
-    for (const task of fresh) await program.tell(task);
+    for (const task of fresh) {
+      await program.tell(task, noteOf.run({ input: { task, lines } }));
+    }
 
     const { resumes_deferred_tool: goesOn } = await program.messages.initializationResult();
     if (goesOn || fresh.length) return;
@@ -252,13 +316,16 @@ const converse = operation({
 const play = operation({
   label: "claude.play",
   input: z.custom<Job>(),
-  depends: { box: boxSlot.required, readSession, optionsOf, start, brief, converse },
+  depends: { box: boxSlot.required, findSession, startOf, optionsOf, start, brief, converse },
   run: async function* (deps, { input, random }): AsyncGenerator<Said, void, Heard> {
     const { thread, lines, until } = input;
     const { session = random.uuid() } = thread;
-    const box = await deps.box.run({ input: { thread: thread.id, project: thread.project } });
+    const box = await deps.box.run({ input: { thread } });
     try {
-      const known = await deps.readSession.run({ input: { state: box.state, session } });
+      const known = await deps.findSession.run({ input: { state: box.state, session } });
+      const start = await deps.startOf.run({
+        input: { box, thread, session, old: known !== undefined },
+      });
       // The thread knows the session before the program does anything.
       yield { kind: "session", session };
 
@@ -270,13 +337,13 @@ const play = operation({
         opened: false,
       };
       const options = deps.optionsOf.run({
-        input: { box, lines, hearing, session, old: known !== undefined },
+        input: { box, lines, hearing, start },
       });
       const program = deps.start.run({
         input: { thread: thread.id, options, hearing, box, until },
       });
       const briefing = deps.brief.settle({
-        input: { program, thread: thread.id, lines, known: known ?? "" },
+        input: { program, thread: thread.id, lines, known: known?.text ?? "" },
       });
       yield* deps.converse.run({ input: { program, hearing } });
       await briefing;

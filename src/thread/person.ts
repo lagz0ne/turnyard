@@ -20,6 +20,9 @@ export const newThread = operation({
     project: input.project,
     agent: input.agent,
     lease: { n: 0, until: 0, wrote: 0 },
+    // Its first save goes on from there.
+    saved: input.origin?.save,
+    origin: input.origin,
     waiting: [],
     paused: false,
     last: 0,
@@ -33,6 +36,9 @@ export const send = operation({
   depends: { step },
   run: ({ step }, { input: { thread, now, input } }): Decision => {
     if (input.had) return { kind: "same" };
+    if (input.origin && thread.rev > 0) {
+      return { kind: "no", why: `"${thread.id}" is there already. A branch is a new thread.` };
+    }
     if (thread.waiting.length >= WAITING) {
       return { kind: "no", why: `This thread has ${WAITING} waiting tasks. That is the limit.` };
     }

@@ -30,7 +30,8 @@ export type Said =
   // After one of these it does not work any more.
   | { readonly kind: "ask"; readonly ask: string; readonly choices: string[] }
   | { readonly kind: "fault"; readonly why: string; readonly again?: number }
-  | { readonly kind: "end"; readonly text: string };
+  /** `point` is the place in its session where a branch can start. */
+  | { readonly kind: "end"; readonly text: string; readonly point?: string | undefined };
 
 /** What it hears back before it goes on. */
 export type Heard = {

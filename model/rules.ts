@@ -108,6 +108,9 @@ const note = (w: World, { body }: Line) => {
     case "wanted":
     case "question":
     case "fault":
+    case "saved":
+    case "unsaved":
+    case "joined":
       return;
   }
 };

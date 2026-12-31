@@ -9,7 +9,7 @@ import type { Job, Talk } from "@/host/agent";
 import { memory, type Yard } from "@/stores/memory";
 import type { Acted } from "@/thread/change";
 import { harness } from "@/thread/harness";
-import type { Effect, Rule } from "@/thread/shapes";
+import type { Effect, Joined, Rule, Saved, Thread } from "@/thread/shapes";
 
 // The whole server in memory, with its own time. Time jumps to the next moment that someone waits
 // for, so hours take no time. At one point the test can cut it: a store does not answer, its
@@ -55,9 +55,13 @@ export const makeWorld = async (
     /** The cut that a call gets, by its number. */
     cut?: (call: number) => Cut | undefined;
     act?: (effect: Effect, pushed: string[]) => Promise<Acted>;
+    /** Each task leaves a file with its id, and each run a save. */
+    files?: boolean;
+    /** Files that two threads changed in the same place. */
+    both?: string[];
   } = {},
 ) => {
-  const { rule = "yes", places = 1, seed = 7, cut } = options;
+  const { rule = "yes", places = 1, seed = 7, cut, files = false, both = [] } = options;
 
   const time = makeTime();
   const random = makeTestRandom({ seed });
@@ -69,6 +73,8 @@ export const makeWorld = async (
     list: new Map(),
   };
   const pushed: string[] = [];
+  /** The folder of each thread, on a disk that lives longer than the server. */
+  const disk = new Map<string, string[]>();
   const agents = new Map<string, number>();
   let mostAgents = 0;
   let calls = 0;
@@ -168,7 +174,9 @@ export const makeWorld = async (
       depends: { work: player.work },
       run: ({ work }, { input }): Talk | undefined => {
         const talk = work.run({ input });
-        const { id } = input.thread;
+        const { id, turn, origin } = input.thread;
+        const mine = disk.get(id) ?? origin?.save?.split("+") ?? [];
+        if (turn) disk.set(id, [...new Set([...mine, turn.task.id])]);
         return (
           talk &&
           (async function* () {
@@ -182,6 +190,37 @@ export const makeWorld = async (
           })()
         );
       },
+    });
+
+    /** The name of a save says what is in it. */
+    const save = operation({
+      label: "cut.save",
+      input: z.custom<{ thread: Thread; also?: string }>(),
+      run: (_, { input: { thread, also = "" } }) =>
+        through(async (): Promise<Saved | undefined> => {
+          const all = disk.get(thread.id);
+          const commit = [...new Set([...(all ?? []), ...also.split("+")])]
+            .filter(Boolean)
+            .join("+");
+          if (!files || !all || commit === thread.saved) return undefined;
+          return { commit, left: [] };
+        }),
+    });
+    const bring = operation({
+      label: "cut.bring",
+      input: z.custom<{ thread: Thread; from: string }>(),
+      run: (_, { input: { thread, from } }) =>
+        through(async (): Promise<Joined> => {
+          const mine = disk.get(thread.id) ?? [];
+          const more = from.split("+").filter((name) => !mine.includes(name));
+          if (both.length) return { files: [], both };
+          disk.set(thread.id, [...mine, ...more]);
+          return {
+            files: more,
+            both: [],
+            saved: { commit: [...mine, ...more].join("+"), left: [] },
+          };
+        }),
     });
 
     const core = harness({
@@ -199,6 +238,8 @@ export const makeWorld = async (
     const box = host({
       name: "box",
       agents: [counted],
+      save,
+      bring,
       starts: core.hostStarts,
       next: core.next,
       wait: core.wait,
@@ -237,6 +278,7 @@ export const makeWorld = async (
   return {
     yard,
     pushed,
+    disk,
     calls: () => calls,
     mostAgents: () => mostAgents,
     now: () => time.clock.currentTimeMillis(),

@@ -46,6 +46,8 @@ export type Hearing = {
   /** When the plan has room again. */
   resets: number;
   opened: boolean;
+  /** Its last message: a branch can start there. */
+  point?: string | undefined;
 };
 
 const release = operation({
@@ -132,7 +134,7 @@ const hearResult = operation({
       return [{ kind: "fault", why: text || message.subtype, again }];
     }
     if (hearing.unread.size) return release.run({ input: { hearing } });
-    return [{ kind: "end", text }];
+    return [{ kind: "end", text, point: hearing.point }];
   },
 });
 
@@ -197,6 +199,8 @@ export const hear = operation({
       return hearNote.run({ input: { message, hearing } });
     }
 
+    // A subagent has messages of its own.
+    if (message.type === "assistant" && !message.parent_tool_use_id) hearing.point = message.uuid;
     const { content } = message.message;
     if (typeof content === "string") return [];
     return content.flatMap((raw) => hearBlock.run({ input: { raw, hearing } }));

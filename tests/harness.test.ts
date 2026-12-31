@@ -13,6 +13,14 @@ afterEach(async () => {
   for (const close of closers.splice(0)) await close();
 });
 
+type Sent = {
+  agent: string;
+  project: string;
+  how: "now" | "next";
+  take: string;
+  branch: { thread: string; after?: string };
+};
+
 const calm = async (options: Parameters<typeof makeWorld>[0] = {}) => {
   const world = await makeWorld(options);
   closers.push(world.close);
@@ -21,8 +29,11 @@ const calm = async (options: Parameters<typeof makeWorld>[0] = {}) => {
     world,
     scope,
     core,
-    send: (thread: string, id: string, text: string, more: { agent?: string } = {}) =>
+    send: (thread: string, id: string, text?: string, more: Partial<Sent> = {}) =>
       scope.run(core.send, { input: { thread, id, by: "duke", text, ...more } }),
+    state: (thread: string) => scope.run(core.state, { input: { thread } }),
+    bodies: async (thread: string) =>
+      (await scope.run(core.read, { input: { thread, after: 0 } })).map(({ body }) => body),
     tell: (thread: string, said: Said) => scope.run(core.tell, { input: { thread, said } }),
     reason: async (thread: string) => (await scope.run(core.why, { input: { thread } }))?.reason,
     kinds: async (thread: string) =>
@@ -133,4 +144,96 @@ test("a follower gets each line once, and the text that grows between them", asy
 
   left.abort();
   expect(await news.next()).toMatchObject({ done: true });
+});
+
+test("each run leaves a save, and one task takes it into another thread", async () => {
+  const { world, send, state, bodies } = await calm({ files: true });
+  await send("a", "a1", "say one");
+  await send("b", "b1", "say two");
+  await world.settle();
+  expect(await state("a")).toMatchObject({ saved: "a1" });
+
+  await send("b", "b2", undefined, { take: "a" });
+  await send("a", "a2", "say more");
+  await world.settle();
+
+  const lines = (await bodies("b")).slice(-4);
+  expect(lines).toMatchObject([
+    { kind: "task", task: { text: "Take the work of a.", from: { save: "a1", alone: true } } },
+    { kind: "saved", commit: "b1+a1" },
+    { kind: "joined", from: "a", files: ["a1"], both: [] },
+    { kind: "close", end: "done", text: "Took 1 files from a." },
+  ]);
+  // The later work of "a" is not in it.
+  expect(await state("b")).toMatchObject({ saved: "b1+a1" });
+});
+
+test("with words, or when both changed the same place, the agent goes on", async () => {
+  const { world, send, state, bodies } = await calm({ files: true, both: ["x"] });
+  await send("a", "a1", "say one");
+  await send("b", "b1", "say two", { take: "nobody" });
+  await world.settle();
+  expect(await state("b")).toBeUndefined();
+
+  await send("b", "b1", undefined, { take: "a" });
+  await world.settle();
+  const kinds = (await bodies("b")).map((body) => body.kind);
+  expect(kinds).toEqual(["task", "joined", "run", "text", "saved", "close"]);
+  // The agent joined them, so both are in this save.
+  expect(await state("b")).toMatchObject({ saved: "b1+a1" });
+});
+
+test("a task that cannot take says why", async () => {
+  const { world, send } = await calm({ files: true });
+  await send("a", "a1", "wait 60s", { project: "shop" });
+  await send("c", "c1", "wait 60s");
+
+  const why = async (...sent: Parameters<typeof send>) => {
+    const got = await send(...sent);
+    return got.kind === "no" ? got.why : got.kind;
+  };
+  expect(await why("b", "b1")).toBe("A task needs words.");
+  expect(await why("b", "b1", "x", { take: "a", how: "now" })).toContain("between two runs");
+  expect(await why("b", "b1", "x", { take: "a" })).toBe('"a" is in the project "shop".');
+  expect(await why("b", "b1", "x", { take: "c" })).toBe('"c" has no save of its last files.');
+  expect(await why("b", "b1", "x", { branch: { thread: "z" } })).toBe('There is no thread "z".');
+  expect(await why("b", "b1", "x", { branch: { thread: "a" } })).toContain("no task that is done");
+  expect(await why("b", "b1", "x", { branch: { thread: "a", after: "a7" } })).toContain('"a7"');
+  await world.settle();
+});
+
+test("a branch is a new thread that starts at the end of a task", async () => {
+  const { world, send, state } = await calm({ files: true });
+  await send("a", "a1", "say one", { project: "shop" });
+  await send("a", "a2", "say two");
+  await world.settle();
+
+  await send("b", "b1", "say three", { branch: { thread: "a", after: "a1" } });
+  expect(await state("b")).toMatchObject({
+    project: "shop",
+    saved: "a1",
+    origin: { thread: "a", task: "a1", save: "a1" },
+  });
+  await send("c", "c1", "say three", { branch: { thread: "a" } });
+  expect(await state("c")).toMatchObject({ origin: { task: "a2", save: "a1+a2" } });
+
+  expect(await send("b", "b1", "say three", { branch: { thread: "a" } })).toMatchObject({
+    kind: "same",
+  });
+  expect(await send("b", "b2", "x", { branch: { thread: "a" } })).toMatchObject({
+    kind: "no",
+    why: expect.stringContaining("is there already"),
+  });
+  await world.settle();
+});
+
+test("a stop keeps the files: the thread is free only with its save", async () => {
+  const { world, send, tell, state, bodies } = await calm({ files: true });
+  await send("a", "a1", "say one; wait 60s");
+  await world.settle();
+  await tell("a", { kind: "stop" });
+  await world.settle();
+
+  expect(await state("a")).toMatchObject({ saved: "a1", lease: { until: 0 } });
+  expect((await bodies("a")).slice(-2).map((body) => body.kind)).toEqual(["close", "saved"]);
 });

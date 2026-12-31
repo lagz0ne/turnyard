@@ -145,6 +145,7 @@ type Thread = {
   home?: string;       // its host
   session?: string;    // of the agent
   saved?: string;      // its files
+  origin?: Origin;     // of a branch
   lease: { n: number; host?: string;
            until: number };
   waiting: Task[];
@@ -164,7 +165,8 @@ type Thread = {
 | `did` | A tool call that the agent made itself. |
 | `wanted`, `outcome` | An effect: before it, and after it. |
 | `question`, `answer` | The id, the choices, who answered. |
-| `saved` | The files after a run, and what stayed behind. |
+| `saved`, `unsaved` | The files after a run, and what stayed behind. Or why there is no save. |
+| `joined` | The files that came from another thread, or the places that both changed. |
 | `used` | Tokens: fresh, to the cache, from the cache, out. |
 | `fault` | Why a run broke, and which try it was. |
 | `close` | Done with its result, stopped, skipped, or dropped. |
@@ -246,9 +248,12 @@ type Save = {
 - Nothing may change a base while a thread uses it. A new commit or lock file makes a new base, and new threads use it. The host makes it in the background.
 - An agent that installs a package writes into its own layer.
 - The container has its own `.git`. It reads old objects from the Git store of the host, and cannot write there.
-- The host saves with its own index and settings. It never runs Git with the settings from the agent's folder, because they can hold commands.
+- The host saves with its own index and settings, in a container. It never runs Git with the settings from the agent's folder, because they can hold commands.
+- `take` brings files, not commits. The save has the commits of the agent as its parents.
+- The saves of a project have a Git store of their own. Other projects cannot read it.
+- When a save fails, the thread says so. Nobody can take from it, or branch at that task, until the next save.
 - A save happens after each run, and when the agent calls `send` or `give`. A thread that works can be taken from only at its last save.
-- `take` works between two runs. During a run, only the agent itself can call it, as a tool.
+- `take` is a task. It works between two runs. During a run, only the agent itself can call it, as a tool.
 - Files that Git ignores are not in a save. A project can name some that must come along. The page says what stayed behind.
 - A host that has no base makes one from Git and the lock file. If this is slow, another host packs its base into one read-only file, and the new host mounts that.
 - Hosts do not talk to each other. A pack goes over our server.

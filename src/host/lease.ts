@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 import type { Changed } from "@/thread/change";
 import type { HostSays } from "@/thread/harness";
 import { BEAT, EARLY, LEASE } from "@/thread/numbers";
-import type { Line, Thread, Word } from "@/thread/shapes";
+import type { Line, Saved, Thread, Word } from "@/thread/shapes";
 
 // A host and its server can lose each other at any time. So the host says each word until it has
 // an answer, and stops its agent before the server can give the thread to another host.
@@ -36,8 +36,8 @@ export type Lease = {
   readonly say: (word: Word) => Promise<boolean>;
   /** Waits until the thread is like this, or the lease is over. */
   readonly when: (test: (thread: Thread) => boolean) => Promise<void>;
-  /** The agent stopped. Gives the thread back. */
-  readonly giveBack: () => Promise<void>;
+  /** The agent stopped. Gives the thread back, with what it left in its folder. */
+  readonly giveBack: (saved?: Saved) => Promise<void>;
   readonly end: () => Promise<void>;
 };
 
@@ -147,10 +147,10 @@ export const openLease = operation({
         });
         while (!until.aborted && !test(thread)) await Promise.race([change.promise, ended]);
       },
-      giveBack: () =>
+      giveBack: (saved) =>
         inTurn(async () => {
           for (let tries = 0; tries < 3; tries += 1) {
-            if (await once({ kind: "stopped", lease: lease.n })) return;
+            if (await once({ kind: "stopped", lease: lease.n, saved })) return;
 
             await clock.sleep(AGAIN);
           }

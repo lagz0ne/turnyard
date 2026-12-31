@@ -14,6 +14,15 @@ export const taskShape = z.object({
   at: z.number(),
   /** It waits until this time. */
   notBefore: z.optional(z.number()),
+  /** Bring the work of this thread in first. The save is fixed when the task is sent. */
+  from: z.optional(
+    z.object({
+      thread: z.string(),
+      save: z.string(),
+      /** There is nothing else to do. */
+      alone: z.boolean(),
+    }),
+  ),
 });
 
 export type Task = z.infer<typeof taskShape>;
@@ -46,6 +55,36 @@ export const questionShape = z.discriminatedUnion("about", [
 ]);
 
 export type Question = z.infer<typeof questionShape>;
+
+/** The files of a thread after a run: a Git commit of ours. */
+const savedShape = z.object({
+  commit: z.string(),
+  /** Not in it, such as files that Git ignores. */
+  left: z.array(z.string()),
+});
+
+export type Saved = z.infer<typeof savedShape>;
+
+/** The work of another thread, brought into this one. */
+const joinedShape = z.object({
+  files: z.array(z.string()),
+  /** Both threads changed these. Then nothing was written. */
+  both: z.array(z.string()),
+});
+
+export type Joined = z.infer<typeof joinedShape> & { readonly saved?: Saved | undefined };
+
+/** Where a branch can start: the end of a task. */
+const markShape = z.object({
+  /** The agent's own session, and its last message there. */
+  session: z.optional(z.string()),
+  point: z.optional(z.string()),
+  save: z.optional(z.string()),
+});
+
+const originShape = z.object({ thread: z.string(), task: z.string(), ...markShape.shape });
+
+export type Origin = z.infer<typeof originShape>;
 
 /** One thing that happened. It never changes. */
 export const bodyShape = z.discriminatedUnion("kind", [
@@ -82,6 +121,10 @@ export const bodyShape = z.discriminatedUnion("kind", [
     value: z.string(),
     by: z.string(),
   }),
+  z.object({ kind: z.literal("saved"), ...savedShape.shape }),
+  /** The save failed. The files are only in their folder. */
+  z.object({ kind: z.literal("unsaved"), why: z.string() }),
+  z.object({ kind: z.literal("joined"), from: z.string(), ...joinedShape.shape }),
   /** A try that failed. The turn is still open. */
   z.object({ kind: z.literal("fault"), why: z.string(), tries: z.number() }),
   z.object({
@@ -89,6 +132,8 @@ export const bodyShape = z.discriminatedUnion("kind", [
     task: z.string(),
     end: z.enum(["done", "stopped", "skipped", "dropped"]),
     text: z.string(),
+    /** None: its files are not saved. */
+    mark: z.optional(markShape),
   }),
 ]);
 
@@ -116,6 +161,12 @@ export const threadShape = z.object({
   }),
   /** The agent's own session. The next run goes on with it. */
   session: z.optional(z.string()),
+  /** The last save of its files. */
+  saved: z.optional(z.string()),
+  /** The save after its last run failed. */
+  unsaved: z.optional(z.boolean()),
+  /** The thread that it branched from. */
+  origin: z.optional(originShape),
   waiting: z.array(taskShape),
   /** After "stop": the tasks wait for "go on", or for a new one. */
   paused: z.boolean(),
@@ -153,12 +204,16 @@ export const wordShape = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("did"), name: z.string(), input: z.string(), end: z.string() }),
   /** The agent gets the words of a "now" task. */
   z.object({ kind: z.literal("took"), task: z.string() }),
+  z.object({ kind: z.literal("saved"), ...savedShape.shape }),
+  /** The save failed. The files are only in their folder. */
+  z.object({ kind: z.literal("unsaved"), why: z.string() }),
+  z.object({ kind: z.literal("joined"), ...joinedShape.shape }),
   /** The agent wants a call to the outside. */
   z.object({ kind: z.literal("want"), call: callShape }),
   // The host stops the agent first, and then says one of these.
   z.object({ kind: z.literal("ask"), ask: z.string(), choices: z.array(z.string()) }),
   z.object({ kind: z.literal("fault"), why: z.string(), again: z.optional(z.number()) }),
-  z.object({ kind: z.literal("end"), text: z.string() }),
+  z.object({ kind: z.literal("end"), text: z.string(), point: z.optional(z.string()) }),
 ]);
 
 export type Word = z.infer<typeof wordShape>;
@@ -177,6 +232,7 @@ export type Input =
       /** For a thread that is new. */
       readonly project: string;
       readonly agent: string;
+      readonly origin?: Origin | undefined;
     }
   | {
       readonly kind: "answer";
@@ -202,7 +258,7 @@ export type Input =
       /** For a `want`. */
       readonly rule: Rule;
     }
-  | { readonly kind: "stopped"; readonly lease: number }
+  | { readonly kind: "stopped"; readonly lease: number; readonly saved?: Saved | undefined }
   // The server.
   | {
       readonly kind: "outcome";

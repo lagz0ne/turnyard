@@ -12,9 +12,11 @@ import { script } from "@/agents/script";
 import { host } from "@/host";
 import { accounts } from "@/host/accounts";
 import { boxes } from "@/host/boxes";
+import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
 import { projects, projectShape } from "@/host/projects";
+import { saves } from "@/host/saves";
 import { memory } from "@/stores/memory";
 import { api } from "@/surfaces/api";
 import { cli } from "@/surfaces/cli";
@@ -69,7 +71,15 @@ export const makeHouse = async (
   const outside = push({ file: join(home, "pushes.jsonl") });
   const player = script({ pace: options.pace ?? 0 });
   const work = projects({ all: { home: projectOf(options) } });
-  const place = folders({ home });
+  const machine = { PATH: process.env.PATH, ...options.docker };
+  const tool = docker({ home, env: machine });
+  const place = folders({ home, once: tool.once });
+  const safe = saves({
+    project: work.find,
+    open: place.open,
+    has: place.has,
+    once: tool.once,
+  });
   const signIns = accounts({ dir: join(home, "accounts") });
   const way = join(home, "gate");
   const watched = gate({
@@ -79,9 +89,11 @@ export const makeHouse = async (
     token: signIns.read,
   });
   const inside = boxes({
-    home,
+    command: tool.command,
+    ready: tool.ready,
+    flags: tool.flags,
     door: way,
-    env: { PATH: process.env.PATH, ...options.docker },
+    env: machine,
     project: work.find,
     place: place.open,
     gate: watched.open,
@@ -102,6 +114,8 @@ export const makeHouse = async (
   const box = host({
     name: "box",
     agents: [player.work, coder.work],
+    save: safe.save,
+    bring: safe.bring,
     starts: core.hostStarts,
     next: core.next,
     wait: core.wait,
@@ -137,7 +151,9 @@ export const makeHouse = async (
     core,
     player,
     work,
+    tool,
     place,
+    safe,
     signIns,
     watched,
     inside,

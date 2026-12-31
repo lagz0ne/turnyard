@@ -154,7 +154,16 @@ export const stopped = operation({
   depends: { step, free },
   run: ({ step, free }, { input: { thread, now, input } }): Step | Same => {
     if (thread.lease.n !== input.lease || thread.lease.host === undefined) return { kind: "same" };
-    return step.run({ input: { thread: free.run({ input: { thread } }), now } });
+    const { saved } = input;
+    const files = saved ? { saved: saved.commit, unsaved: undefined } : {};
+    const isNew = saved && saved.commit !== thread.saved;
+    return step.run({
+      input: {
+        thread: { ...free.run({ input: { thread } }), ...files },
+        now,
+        bodies: isNew ? [{ kind: "saved", ...saved }] : [],
+      },
+    });
   },
 });
 
@@ -230,13 +239,61 @@ const took = operation({
   },
 });
 
+type FileWord = Extract<Word, { kind: "saved" | "unsaved" | "joined" }>;
+
+/** What happened to the files of the thread. */
+const files = operation({
+  label: "thread.files",
+  input: z.object({ thread: z.custom<Thread>(), now: z.number(), word: z.custom<FileWord>() }),
+  depends: { step },
+  run: ({ step }, { input: { thread, now, word } }): Step => {
+    switch (word.kind) {
+      case "saved": {
+        const next = { ...thread, saved: word.commit, unsaved: undefined };
+        return step.run({ input: { thread: next, now, bodies: [word], tell: false } });
+      }
+      case "unsaved": {
+        const next = { ...thread, unsaved: true };
+        return step.run({ input: { thread: next, now, bodies: [word], tell: false } });
+      }
+      case "joined": {
+        const from = thread.turn?.task.from?.thread ?? "";
+        return step.run({ input: { thread, now, bodies: [{ ...word, from }], tell: false } });
+      }
+    }
+  },
+});
+
+/** The turn is done. A branch can start here, if the files are saved. */
+const end = operation({
+  label: "thread.end",
+  input: z.object({
+    thread: z.custom<Thread>(),
+    now: z.number(),
+    word: z.custom<Extract<Word, { kind: "end" }>>(),
+  }),
+  depends: { step, free },
+  run: ({ step, free }, { input: { thread, now, word } }): Step => {
+    const { session, saved: save, unsaved, turn } = thread;
+    const mark = unsaved ? undefined : { session, point: word.point, save };
+    const task = turn?.task.id ?? "";
+    return step.run({
+      input: {
+        thread: { ...free.run({ input: { thread } }), turn: undefined },
+        now,
+        bodies: [{ kind: "close", task, end: "done", text: word.text, mark }],
+      },
+    });
+  },
+});
+
 /** One word of the host that has the lease, with its effect. */
 const word = operation({
   label: "thread.word",
   input: z.object({ ...given, input: z.custom<InputOf<"write">>() }),
-  depends: { step, free, ask, failed, want, took },
+  depends: { step, free, ask, failed, want, took, files, end },
   run: (deps, { input: { thread, now, input } }): Step | No => {
-    const { step, free, ask, failed, want, took } = deps;
+    const { step, free, ask, failed, want, took, files, end } = deps;
     const { word, rule, lease } = input;
     switch (word.kind) {
       case "run": {
@@ -250,6 +307,10 @@ const word = operation({
       case "text":
       case "did":
         return step.run({ input: { thread, now, bodies: [word], tell: false } });
+      case "saved":
+      case "unsaved":
+      case "joined":
+        return files.run({ input: { thread, now, word } });
       case "took":
         return took.run({ input: { thread, now, task: word.task } });
       case "want":
@@ -264,16 +325,8 @@ const word = operation({
         });
       case "fault":
         return failed.run({ input: { thread, now, why: word.why, again: word.again } });
-      case "end": {
-        const task = thread.turn?.task.id ?? "";
-        return step.run({
-          input: {
-            thread: { ...free.run({ input: { thread } }), turn: undefined },
-            now,
-            bodies: [{ kind: "close", task, end: "done", text: word.text }],
-          },
-        });
-      }
+      case "end":
+        return end.run({ input: { thread, now, word } });
     }
   },
 });

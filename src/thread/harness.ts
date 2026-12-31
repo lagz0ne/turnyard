@@ -7,7 +7,19 @@ import { limitsSlot, listSlot, liveSlot, queueSlot, threadsSlot, timersSlot } fr
 import { actSlot, calls, change, type Changed, hosts } from "./change";
 import { LEASE, REPAIR } from "./numbers";
 import { relayRound } from "./relay";
-import type { Effect, Line, Rule, Thread, Word } from "./shapes";
+import type {
+  Body,
+  Effect,
+  Input,
+  Line,
+  No,
+  Origin,
+  Rule,
+  Saved,
+  Task,
+  Thread,
+  Word,
+} from "./shapes";
 import { why } from "./why";
 
 // What the surfaces and the hosts can call.
@@ -22,29 +34,159 @@ const newTask = z.object({
   thread: z.string().check(z.minLength(1)),
   id: z.string().check(z.minLength(1)),
   by: z.string(),
-  text: z.string().check(z.minLength(1)),
+  text: z.optional(z.string()),
   how: z.optional(z.enum(["next", "now"])),
   notBefore: z.optional(z.number()),
   /** For a thread that is new. */
   project: z.optional(z.string()),
   agent: z.optional(z.string()),
+  /** Bring the work of this thread in first. With no words, that is all. */
+  take: z.optional(z.string()),
+  /** Makes a new thread that knows another one up to the end of this task. None: the last one. */
+  branch: z.optional(z.object({ thread: z.string(), after: z.optional(z.string()) })),
+});
+
+/** The end of a task that is done: a branch starts there. */
+const closeOf = operation({
+  label: "harness.closeOf",
+  input: z.object({ thread: z.string(), task: z.optional(z.string()) }),
+  depends: { threads: threadsSlot.required },
+  run: async ({ threads }, { input: { thread: id, task } }) => {
+    let after = 0;
+    let found: Extract<Body, { kind: "close" }> | undefined;
+    for (;;) {
+      const lines = await threads.read({ id, after, most: 500 });
+      if (!lines.length) return found;
+
+      for (const { n, body } of lines) {
+        after = n;
+        if (body.kind !== "close" || body.end !== "done") continue;
+        if (body.task === task) return body;
+        if (task === undefined) found = body;
+      }
+    }
+  },
+});
+
+/** The thread that a branch starts from. */
+const originOf = operation({
+  label: "harness.originOf",
+  input: z.object({ branch: z.custom<NonNullable<z.infer<typeof newTask>["branch"]>>() }),
+  depends: { threads: threadsSlot.required, closeOf },
+  run: async ({ threads, closeOf }, { input: { branch } }): Promise<Start | No> => {
+    const { thread: id, after } = branch;
+    const from = await threads.load(id);
+    if (!from) return { kind: "no", why: `There is no thread "${id}".` };
+
+    const close = await closeOf.run({ input: { thread: id, task: after } });
+    if (!close) {
+      const why = after === undefined ? "has no task that is done" : `did not finish "${after}"`;
+      return { kind: "no", why: `The thread "${id}" ${why}.` };
+    }
+    if (!close.mark) {
+      return { kind: "no", why: `The files of "${id}" are not saved at the end of that task.` };
+    }
+    const { project, agent } = from;
+    return {
+      kind: "start",
+      project,
+      agent,
+      origin: { thread: id, task: close.task, ...close.mark },
+    };
+  },
+});
+
+type Start = {
+  readonly kind: "start";
+  readonly project: string;
+  readonly agent: string;
+  readonly origin?: Origin;
+};
+
+/** The save that a task brings in. It is fixed now, so later work does not change the task. */
+const fromOf = operation({
+  label: "harness.fromOf",
+  input: z.object({ take: z.string(), project: z.string(), alone: z.boolean() }),
+  depends: { threads: threadsSlot.required },
+  run: async (
+    { threads },
+    { input: { take, project, alone } },
+  ): Promise<No | { readonly kind: "from"; readonly from: NonNullable<Task["from"]> }> => {
+    const other = await threads.load(take);
+    if (!other) return { kind: "no", why: `There is no thread "${take}".` };
+    if (other.project !== project) {
+      return { kind: "no", why: `"${take}" is in the project "${other.project}".` };
+    }
+    if (!other.saved || other.unsaved) {
+      return { kind: "no", why: `"${take}" has no save of its last files.` };
+    }
+    return { kind: "from", from: { thread: take, save: other.saved, alone } };
+  },
+});
+
+/** The project and the agent of the thread: its own, those of its origin, or the ones you gave. */
+const startOf = operation({
+  label: "harness.startOf",
+  input: newTask,
+  depends: { threads: threadsSlot.required, originOf, usual: agent },
+  run: async ({ threads, originOf, usual }, { input }): Promise<Start | No> => {
+    const { thread, branch, project = "home", agent = usual } = input;
+    if (branch) return originOf.run({ input: { branch } });
+    const had = await threads.load(thread);
+    return { kind: "start", project: had?.project ?? project, agent: had?.agent ?? agent };
+  },
+});
+
+/** Why nobody can do this task. */
+const wrongIn = operation({
+  label: "harness.wrongIn",
+  input: newTask,
+  run: (_, { input: { text, take, how } }): string | undefined => {
+    if (!text && take === undefined) return "A task needs words.";
+    if (take === undefined || how !== "now") return undefined;
+    return "Work comes in between two runs, not in a run.";
+  },
+});
+
+type New = Extract<Input, { kind: "send" }>;
+
+/** A task that the thread did not have, with all that must be fixed now. */
+const newOf = operation({
+  label: "harness.newOf",
+  input: newTask,
+  depends: { wrongIn, startOf, fromOf },
+  run: async ({ wrongIn, startOf, fromOf }, { input, clock }): Promise<New | No> => {
+    const { id, by, text = "", take, how = "next", notBefore } = input;
+    const wrong = wrongIn.run({ input });
+    if (wrong) return { kind: "no", why: wrong };
+
+    const start = await startOf.run({ input });
+    if (start.kind === "no") return start;
+
+    const task = { id, by, text, how, at: clock.currentTimeMillis(), notBefore };
+    if (take === undefined) return { ...start, kind: "send", had: false, task };
+
+    const { project } = start;
+    const got = await fromOf.run({ input: { take, project, alone: !text } });
+    if (got.kind === "no") return got;
+
+    const words = text || `Take the work of ${take}.`;
+    return { ...start, kind: "send", had: false, task: { ...task, text: words, from: got.from } };
+  },
 });
 
 /** Puts a task in a thread, and makes the thread when it is new. */
 export const send = operation({
   label: "harness.send",
   input: newTask,
-  depends: { threads: threadsSlot.required, change, usual: agent },
-  run: async ({ threads, change, usual }, { input, clock }): Promise<Changed> => {
-    const { thread, project = "home", agent = usual, how = "next", ...task } = input;
-    const had = await threads.has({ id: thread, task: task.id });
-    const at = clock.currentTimeMillis();
-    return change.run({
-      input: {
-        id: thread,
-        input: { kind: "send", task: { ...task, how, at }, had, project, agent },
-      },
-    });
+  depends: { threads: threadsSlot.required, change, newOf },
+  run: async ({ threads, change, newOf }, { input }): Promise<Changed> => {
+    const { thread: id } = input;
+    const thread = await threads.load(id);
+    if (thread && (await threads.has({ id, task: input.id }))) return { kind: "same", thread };
+
+    const said = await newOf.run({ input });
+    return said.kind === "no" ? said : change.run({ input: { id, input: said } });
   },
 });
 
@@ -151,7 +293,7 @@ export const wait = operation({
 export type HostSays =
   | { readonly kind: "beat"; readonly lease: number }
   | { readonly kind: "write"; readonly lease: number; readonly n: number; readonly word: Word }
-  | { readonly kind: "stopped"; readonly lease: number };
+  | { readonly kind: "stopped"; readonly lease: number; readonly saved?: Saved | undefined };
 
 /** Text that still grows. Nobody keeps it: the whole of it comes as a line. */
 export const grow = operation({

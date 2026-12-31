@@ -16,7 +16,9 @@ type Sent = {
   thread: string;
   id: string;
   by: string;
-  text: string;
+  text?: string | undefined;
+  take?: string | undefined;
+  branch?: { thread: string; after?: string | undefined } | undefined;
   how?: "next" | "now" | undefined;
   notBefore?: number | undefined;
   project?: string | undefined;
@@ -79,7 +81,11 @@ const changed = operation({
 });
 
 const sentShape = z.object({
-  text: z.string().check(z.minLength(1)),
+  text: z.optional(z.string().check(z.minLength(1))),
+  /** Bring the work of this thread in first. */
+  take: z.optional(z.string()),
+  /** A new thread that knows this one, up to the end of a task. */
+  branch: z.optional(z.object({ thread: z.string(), after: z.optional(z.string()) })),
   by: z._default(z.string(), "api"),
   how: z.optional(z.enum(["next", "now"])),
   /** Start it at this time, in milliseconds. */
@@ -95,6 +101,9 @@ const send = operation({
   run: async ({ send, changed, no }, { input: { at, body, request }, random }) => {
     const sent = sentShape.safeParse(body);
     if (!sent.success) return no.run({ input: { status: 400, why: z.prettifyError(sent.error) } });
+    if (!sent.data.text && sent.data.take === undefined) {
+      return no.run({ input: { status: 400, why: "A task needs words." } });
+    }
 
     // The same key twice is one task. So a caller can repeat a call that got no answer.
     const id = request.headers.get("idempotency-key") || random.uuid();
