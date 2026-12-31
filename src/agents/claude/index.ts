@@ -298,6 +298,7 @@ const play = operation({
     yield { kind: "session", session };
 
     const hearing: Hearing = {
+      cwd,
       calls: new Map(),
       unread: new Set(),
       resets: 0,

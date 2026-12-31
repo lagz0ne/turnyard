@@ -31,6 +31,8 @@ const block = z.discriminatedUnion("type", [
 
 /** What the run knows of the program. */
 export type Hearing = {
+  /** The folder of the thread. A line names a file from there. */
+  readonly cwd: string;
   /** Its last text. It can be the answer of the turn, so it waits here for what comes next. */
   held?: string | undefined;
   /** Calls with no result yet. */
@@ -70,8 +72,12 @@ const hearOutcome = operation({
     if (!call || call.name === "AskUserQuestion") return [];
 
     const { content = "" } = part;
-    const text = typeof content === "string" ? content : content.map((one) => one.text).join("\n");
-    const input = shortOf.run({ input: call }).slice(0, SHOWN);
+    const whole = typeof content === "string" ? content : content.map((one) => one.text).join("\n");
+    // The program puts the name of our hook before the words of the person.
+    const text = whole
+      .replace(/^PreToolUse:\S+ hook error: /, "")
+      .replaceAll(`${hearing.cwd}/`, "");
+    const input = shortOf.run({ input: call }).replaceAll(`${hearing.cwd}/`, "").slice(0, SHOWN);
     const end = `${part.is_error ? "failed. " : ""}${text.slice(0, SHOWN)}`;
     return [{ kind: "did", name: call.name, input, end }];
   },

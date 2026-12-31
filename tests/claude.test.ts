@@ -58,12 +58,13 @@ test("it asks before a command, and goes on after the answer", slow, async () =>
   const again = await answer("a", "yes");
   expect(again).toMatchObject({ code: 10 });
   expect(again.out).toContain("Bash touch one: ");
-  expect(again.out).toContain("Write ");
+  expect(again.out).toContain("Write new.txt: ");
 
   // A "yes" is for one command. Any other words are a "no", and the agent hears them.
   const refused = await answer("a", "not this one");
   expect(refused).toMatchObject({ code: 0 });
   expect(refused.out).toContain("- done. Bye");
+  expect(refused.out).toContain("Bash touch two: failed. The person said: not this one");
   expect(JSON.stringify(model.asked.at(-1)?.messages)).toContain("The person said: not this one");
 
   expect((await readdir(folder("a"))).toSorted()).toEqual([".git", "a.txt", "new.txt", "one"]);
