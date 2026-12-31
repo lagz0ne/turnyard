@@ -34,12 +34,12 @@ turnyard help
 
 ## Settings
 
-| Name | What | If you say nothing |
-|---|---|---|
-| `TURNYARD_HOME` | The folder for all data. | `~/.turnyard` |
-| `TURNYARD_PORT` | The port, only on this machine. | 4717 |
-| `TURNYARD_PLACES` | How many agents work at once. | 3 |
-| `TURNYARD_URL`, `TURNYARD_KEY` | A server in another place, for the command line. | this machine |
+| Name                           | What                                             | If you say nothing |
+| ------------------------------ | ------------------------------------------------ | ------------------ |
+| `TURNYARD_HOME`                | The folder for all data.                         | `~/.turnyard`      |
+| `TURNYARD_PORT`                | The port, only on this machine.                  | 4717               |
+| `TURNYARD_PLACES`              | How many agents work at once.                    | 3                  |
+| `TURNYARD_URL`, `TURNYARD_KEY` | A server in another place, for the command line. | this machine       |
 
 The server makes a key in `key`, in its folder. Each call needs it.
 
