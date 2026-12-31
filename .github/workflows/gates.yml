@@ -1,0 +1,29 @@
+name: gates
+
+# Each push to main gets one verdict.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gates-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Bun 1.5.0
+        run: npm install --global --allow-scripts=bun bun@1.5.0
+      - run: bun install --frozen-lockfile
+      - run: bun run check:style
+      - run: bun run check:plain
+      # The rules of a thread, in each order of events.
+      - run: bun run model

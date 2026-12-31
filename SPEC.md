@@ -132,7 +132,9 @@ One pure function makes each step. The server runs it, and the model check runs 
 ```ts
 decide(thread, input, now):
   | { kind: "step"; thread: Thread;
-      lines: Line[]; jobs: Job[] }
+      lines: Line[];
+      tell: boolean;  // other stores
+      act?: Effect }  // call this now
   | { kind: "same" }  // it had this
   | { kind: "no"; why: string };
 
@@ -164,7 +166,8 @@ type Thread = {
 | `question`, `answer` | The id, the choices, who answered. |
 | `saved` | The files after a run, and what stayed behind. |
 | `used` | Tokens: fresh, to the cache, from the cache, out. |
-| `close` | Done with its result, stopped, or a fault. |
+| `fault` | Why a run broke, and which try it was. |
+| `close` | Done with its result, stopped, skipped, or dropped. |
 
 Text that still grows is not a line. The host sends it each 0.2 seconds, and the whole block each 5 seconds.
 
@@ -174,7 +177,7 @@ Text that still grows is not a line. The host sends it each 0.2 seconds, and the
 2. The host counts 180 seconds from the moment it *sent* its last good beat, less 10. Then a watchdog outside the host program freezes the agent.
 3. A new host waits until the old one said "stopped", or until the time in the thread is over.
 4. A host program that starts removes its old containers first.
-5. The host stops its agent, and only then says "question", "the turn is over" or "stopped".
+5. The host stops its agent, and only then says "question", "the turn is over" or "stopped". An agent that waits for your yes to a call is stopped too, before the thread is free.
 6. Only the home host may take a thread. A move changes the home.
 7. A question ends the run and gives the place back. An agent that cannot stop and go on later keeps its place, and the page shows it.
 8. When the link comes back, the host beats first. With the same lease, the frozen agent goes on.
@@ -300,7 +303,7 @@ createScope({ capsules: [
 
 | Slot | Promise | May fail | Backends |
 |---|---|---|---|
-| Threads | Changes one thread in one step, if nobody was first. Keeps lines and jobs in the same step. | No. | memory, SQLite, Postgres |
+| Threads | Changes one thread in one step, if nobody was first. Keeps the lines, and "tell the others", in the same step. | No. | memory, SQLite, Postgres |
 | Queue | Gives a thread to one taker, for a time. | Lost or twice. | memory, SQLite, Postgres, Redis |
 | Timers | Says "look at this thread" at a time. | Late or twice. | memory, SQLite, Postgres, Redis |
 | Live | Brings growing text. | Lost. | memory, NATS |
@@ -316,12 +319,15 @@ type Threads = {
   // false: someone was first
   commit(step): boolean;
   read(id, after, most): Line[];
-  outbox(most): Job[];
-  sent(jobs): void;
+  // steps that the others do not know
+  outbox(most): { id; rev }[];
+  sent({ id, rev }): void;
+  again(): void; // tell them all again
 };
 ```
 
-- **Outbox:** a step keeps its jobs for the other stores in the same commit. A relay sends each job until it has an answer.
+- **Outbox:** a step that the other stores must know is marked in the same commit. A relay then reads the thread, and tells the queue, the timers and the list until each one answered.
+- **One folder, one server.** With SQLite, a second server on the same folder does not start.
 - **Repair:** each 5 seconds the server looks for threads that want a host, times that passed, and leases that are over.
 
 ```text
@@ -395,13 +401,17 @@ POST /threads/shop-1/answers
 
 $ turnyard send shop-1 --wait \
     "Fix the slow search"
-needs you: q7 Which index?
-  1 by name  2 by name and price
-$ turnyard answer shop-1 q7 2 --wait
-done: branch fix-search
+? Which index?
+  1  by name
+  2  by name and price
+$ turnyard answer shop-1 2 --wait
+= by name and price (duke)
+Search is fast now.
+- done. Branch fix-search.
+$ turnyard read shop-1 --follow
 ```
 
-- The command ends with 0 for done, 1 for a fault, 10 for "needs you".
+- The command ends with 0 for done, 1 for a fault, 2 for wrong words, 10 for "needs you".
 - There are four ways to stay in touch: ask, wait, watch, be told. All mean "the lines after number N".
 - In a terminal, the app and the command tell the terminal their state, with the open Program Status Protocol (OSC 7501): `working`, `blocked` with `question` or `permission`, `done`, `error`. A terminal that knows it, such as Rex, then shows which tab needs you. Other terminals ignore it.
 - We say "I have it" when the task is in the thread. Slack waits only 3 seconds.
@@ -712,11 +722,11 @@ server({
 
 ```text
 $ turnyard why shop-1
-task t-7 waits for 4 minutes
-  no place on host "box" (3 of 3)
-  shop-2  runs for 12 minutes
-  site-3  waits for you (Codex)
-last run  r-31  trace 5f0c...
+It waits for a free place.
+  box: 2 of 2 places taken
+    shop-2  Update the packages
+    site-3  Draw the start page
+  last run: 31 on box, trace 5f0c...
 ```
 
 **Then look into the run.** Tap a part of it.
@@ -736,7 +746,7 @@ last run  r-31  trace 5f0c...
 | Numbers | Is the whole app well? | 90 days |
 | Program logs | What did the program say? | 14 days |
 
-- One run is one OpenTelemetry trace: host, agent, gate, tools, effects, files. The next run links to the one before.
+- One run is one OpenTelemetry trace: host, agent, gate, tools, files. A call that goes out after the run has its own trace, with the ids of the thread and the call. The next run links to the one before.
 - Each span has the ids of thread, task and run. The `run` line has the id of its trace.
 - The agent sends its spans to the host, with no key. The app decides nothing from them. A turn never waits for telemetry.
 - All span names for models and agents are in one file, because the rules for them are not stable.
@@ -746,7 +756,7 @@ last run  r-31  trace 5f0c...
 |---|---|
 | Tasks that could start and have no reason to wait | more than 0 for 60 seconds |
 | Runs that ended with a fault | half of them in 10 minutes |
-| Age of the oldest job in the outbox | 60 seconds |
+| Age of the oldest step in the outbox | 60 seconds |
 | Last beat of a host with work | 180 seconds |
 | Time to start, first word, tokens, part from the cache, delay of text, time of a save and a take, lost records | no alarm |
 
@@ -842,7 +852,7 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | Waiting tasks in a thread | 50 |
 | Children of a thread | 8 open, 3 deep |
 | Background work after the last words | 10 minutes |
-| Tries when a provider is full | 5 |
+| Tries when a run breaks | 5, and then a question. The wait doubles, from 10 seconds. |
 | Places on a host | 3, if you do not say another number |
 | Repair | each 5 seconds |
 | "You are here" | used in the last 3 minutes |
@@ -881,7 +891,7 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 
 **The tests**
 
-1. **The model** runs `decide` in each order of events. With each push: two tasks and up to three cuts. Each night: one cut, with tla-ts, and groups of children. The proofs run when the rules of a turn change.
+1. **The model** runs `decide` in each order of events. With each push: a cut and a stop at any point, or two cuts. Each night: one cut, with tla-ts, and groups of children. The proofs run when the rules of a turn change.
 2. **The slots:** one set of tests for each, the same for each backend.
 3. **The whole server in memory,** with our own clock and a seed. The same seed shows the same fault again.
 4. **Real stores,** with the same tests.
