@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 
 import type { Said } from "@/host/agent";
 
-import { type Asking, type Call, shortOf } from "./person";
+import type { Asking } from "./person";
 
 // What Claude Code says, as the words of an agent.
 
@@ -29,10 +29,12 @@ const block = z.discriminatedUnion("type", [
   }),
 ]);
 
+type Call = { readonly name: string; readonly input: Readonly<Record<string, unknown>> };
+
 /** What the run knows of the program. */
 export type Hearing = {
   /** The folder of the thread. A line names a file from there. */
-  readonly cwd: string;
+  readonly work: string;
   /** Its last text. It can be the answer of the turn, so it waits here for what comes next. */
   held?: string | undefined;
   /** Calls with no result yet. */
@@ -56,6 +58,17 @@ const release = operation({
   },
 });
 
+/** The part of a call that a person wants to see. */
+const shortOf = operation({
+  label: "claude.shortOf",
+  input: z.custom<Call>(),
+  run: (_, { input: { input } }) => {
+    const { command, file_path, url, query, pattern } = input;
+    const part = [command, file_path, url, query, pattern].find((one) => typeof one === "string");
+    return typeof part === "string" ? part : JSON.stringify(input);
+  },
+});
+
 type Block = z.infer<typeof block>;
 
 /** What a call gave. */
@@ -73,11 +86,8 @@ const hearOutcome = operation({
 
     const { content = "" } = part;
     const whole = typeof content === "string" ? content : content.map((one) => one.text).join("\n");
-    // The program puts the name of our hook before the words of the person.
-    const text = whole
-      .replace(/^PreToolUse:\S+ hook error: /, "")
-      .replaceAll(`${hearing.cwd}/`, "");
-    const input = shortOf.run({ input: call }).replaceAll(`${hearing.cwd}/`, "").slice(0, SHOWN);
+    const text = whole.replaceAll(`${hearing.work}/`, "");
+    const input = shortOf.run({ input: call }).replaceAll(`${hearing.work}/`, "").slice(0, SHOWN);
     const end = `${part.is_error ? "failed. " : ""}${text.slice(0, SHOWN)}`;
     return [{ kind: "did", name: call.name, input, end }];
   },

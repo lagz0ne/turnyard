@@ -10,7 +10,11 @@ import { claude } from "@/agents/claude";
 import { push } from "@/agents/push";
 import { script } from "@/agents/script";
 import { host } from "@/host";
+import { accounts } from "@/host/accounts";
+import { boxes } from "@/host/boxes";
 import { folders } from "@/host/folders";
+import { gate } from "@/host/gate";
+import { projects, projectShape } from "@/host/projects";
 import { memory } from "@/stores/memory";
 import { api } from "@/surfaces/api";
 import { cli } from "@/surfaces/cli";
@@ -21,6 +25,16 @@ import { traces } from "@/traces";
 // The server of `cmds/serve.ts` on a real port, in this process, and the command line beside it.
 
 const KEY = "the key";
+
+/** The sign-in of the account. No container may see it. */
+export const TOKEN = "sk-ant-oat01-false";
+
+const projectOf = (what: { repo?: string; hosts?: string[]; image?: string }) => {
+  const { repo, hosts, image } = what;
+  return projectShape.parse({ repo, hosts, image, account: "work" });
+};
+
+const providerOf = ({ claude = "http://127.0.0.1:9" }: { claude?: string }) => claude;
 
 /** Keeps what the command line writes. */
 const makePaper = () => {
@@ -41,25 +55,38 @@ export const makeHouse = async (
     /** The real Claude Code, with this address in place of its provider. */
     claude?: string;
     /** The repository of the threads. */
-    from?: string;
+    repo?: string;
+    /** What its container can reach. */
+    hosts?: string[];
+    image?: string;
+    /** What the command `docker` gets, in place of the real one. */
+    docker?: Record<string, string>;
   } = {},
 ) => {
+  const provider = providerOf(options);
   const home = await mkdtemp(join(tmpdir(), "turnyard-house-"));
   const store = memory();
   const outside = push({ file: join(home, "pushes.jsonl") });
   const player = script({ pace: options.pace ?? 0 });
-  const place = folders({ home, from: options.from });
-  const coder = claude({
-    home: join(home, "claude"),
-    folder: place.open,
-    env: {
-      PATH: process.env.PATH,
-      HOME: home,
-      ANTHROPIC_BASE_URL: options.claude,
-      CLAUDE_CODE_OAUTH_TOKEN: "false-token",
-      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
-    },
+  const work = projects({ all: { home: projectOf(options) } });
+  const place = folders({ home });
+  const signIns = accounts({ dir: join(home, "accounts") });
+  const way = join(home, "gate");
+  const watched = gate({
+    dir: way,
+    provider,
+    wire: fetch,
+    token: signIns.read,
   });
+  const inside = boxes({
+    home,
+    door: way,
+    env: { PATH: process.env.PATH, ...options.docker },
+    project: work.find,
+    place: place.open,
+    gate: watched.open,
+  });
+  const coder = claude({ box: inside.open });
   const core = harness({
     threads: store.threads,
     queue: store.queue,
@@ -101,9 +128,26 @@ export const makeHouse = async (
   });
   const seen = exits({ file: process.env.TINKER_EXITS });
   const kept = traces({ dir: join(home, "traces") });
-  const capsules = [seen, kept, door, store, outside, core, player, place, coder, box, calls];
+  const capsules = [
+    seen,
+    kept,
+    door,
+    store,
+    outside,
+    core,
+    player,
+    work,
+    place,
+    signIns,
+    watched,
+    inside,
+    coder,
+    box,
+    calls,
+  ];
   const { clock } = options;
   const scope = await createScope(clock ? { capsules, clock } : { capsules }).ready;
+  await scope.run(signIns.save, { input: { name: "work", token: TOKEN } });
   const url = scope.resolve(serve.url).get()?.href ?? "";
 
   /** One command of the command line, and what it wrote. */

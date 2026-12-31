@@ -1,0 +1,40 @@
+import { capsule, operation, tag } from "@tinkered/core";
+import { z } from "zod/mini";
+
+// What you decide for each project. A project that is not in the list gets no agent: so the work of
+// one never uses the account of another.
+
+export const projectShape = z.strictObject({
+  /** The Git repository of its threads: an address or a path. None: each folder starts empty. */
+  repo: z.optional(z.string()),
+  /** The account that pays for its model calls. See `turnyard login`. */
+  account: z.string(),
+  /** The addresses that a container can reach, over HTTPS. Another port needs its number. */
+  hosts: z._default(z.array(z.string()), ["registry.npmjs.org"]),
+  /** What the agent finds in its container. */
+  image: z._default(z.string(), "turnyard"),
+});
+
+export type Project = z.infer<typeof projectShape>;
+
+/** The file `turnyard.json`. */
+export const settingsShape = z.strictObject({ projects: z.record(z.string(), projectShape) });
+
+const all = tag<Readonly<Record<string, Project>>>({ label: "projects.all" });
+
+const find = operation({
+  label: "projects.find",
+  input: z.object({ name: z.string() }),
+  depends: { all: all.required },
+  run: ({ all }, { input: { name } }): Project => {
+    const project = Object.hasOwn(all, name) ? all[name] : undefined;
+    if (!project) throw new Error(`There is no project "${name}" in turnyard.json.`);
+    return project;
+  },
+});
+
+export const projects = capsule({
+  label: "projects",
+  config: { all: all.required },
+  exports: { find },
+});

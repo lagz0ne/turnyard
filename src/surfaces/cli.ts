@@ -12,6 +12,7 @@ import type { Why } from "@/thread/why";
 const help = `turnyard: a queue of tasks in each thread, done by coding agents
 
   turnyard serve                       start the server, with a host in it
+  turnyard login <account>             keep the token of a plan on this machine
   turnyard send <thread> <words>       put a task in a thread
       --wait       stay until it is done, or until it needs you
       --now        for the agent that works now, not for the end of the list

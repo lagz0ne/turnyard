@@ -2,7 +2,7 @@
 
 You write tasks. Coding agents do them, one at a time in each thread. What needs you comes back to you.
 
-**Built:** the core, the API and the command line (step 1), and the first part of step 2: the real Claude Code, with a folder for each thread. Containers, saves, branches and the gate come next. See [SPEC.md](SPEC.md) for all steps.
+**Built:** the core, the API and the command line (step 1), and the first part of step 2: the real Claude Code, in a container for each thread, with a gate that keeps your sign-in. Saves, `take` and branches come next. See [SPEC.md](SPEC.md) for all steps.
 
 ## Try it
 
@@ -34,55 +34,78 @@ turnyard help
 
 ## Use Claude Code
 
-Make a token that is good for one year. It needs a Claude plan:
+You need Linux, Git, Docker and a Claude plan. Run the server as a normal user, not as root.
+
+**1. Make the image.** An agent finds Git, Node, Bun, Python and ripgrep in it:
+
+```sh
+docker build -t turnyard image
+```
+
+**2. Sign in once.** The token is good for one year:
 
 ```sh
 claude setup-token
+turnyard login work   # paste it here
 ```
 
-Save it in a file that only you can read. The token does not go into your shell history this way:
+**3. Name your project** in `~/.turnyard/turnyard.json`:
 
-```sh
-mkdir -p ~/.turnyard
-read -rs T   # paste, then Enter
-(umask 077; printf %s "$T" > ~/.turnyard/claude-token)
-unset T
+```json
+{
+  "projects": {
+    "home": {
+      "repo": "https://github.com/you/shop",
+      "account": "work"
+    }
+  }
+}
 ```
 
-Start the server with a repository:
+**4. Start.** A thread is in the project `home` if you do not say `--project`:
 
 ```sh
 TURNYARD_AGENT=claude \
-TURNYARD_REPO=https://github.com/you/shop \
   bun cmds/turnyard.ts serve
+
+turnyard send shop --wait \
+  "Fix the slow search"
 ```
 
-- Each thread gets its own clone in `~/.turnyard/threads`. The agent can write there, and nowhere else. Its work stays there: nothing goes to your repository.
-- **Each command asks you first:** `yes`, `yes to all` (until this task is done), or any other words, which count as a "no" that the agent hears. While it waits for you, no program runs.
-- A `yes` counts for one command. If the server dies in the middle of it, you are asked again.
-- **A command runs with your rights on this machine,** and it can read the token. The containers will end this. Until then, say `yes` only to what you would run yourself.
-- It keeps its sessions in `~/.turnyard/claude`, apart from yours.
+| In a project | What                                                                               | If you say nothing   |
+| ------------ | ---------------------------------------------------------------------------------- | -------------------- |
+| `repo`       | The Git repository of its threads: an address or a path.                           | empty folders        |
+| `account`    | Who pays: the name from `turnyard login`.                                          | you must name one    |
+| `hosts`      | What a container can reach over HTTPS. For another port: `"localhost:5432"`.       | `registry.npmjs.org` |
+| `image`      | Its container. Start your own `FROM turnyard`, so that it has what an agent needs. | `turnyard`           |
+
+- **Commands run without a question.** They run in the container of the thread, and the container ends with each run. Claude Code asks you only when it needs a decision.
+- **The container has no network and no sign-in.** It has one door, our gate, and a pass that ends with the run. The gate sends its model calls on with your token, and opens the addresses in `hosts`.
+- **It sees only its own thread:** its clone in `~/.turnyard/threads` and its home folder in `~/.turnyard/agents`. What it installs outside these two is gone after the run.
+- An address in `hosts` can also take data out. Add only the ones that you trust.
+- The work stays in the clone. Nothing goes to your repository yet.
 - It has no subagents, skills or MCP servers yet.
 
 ## Settings
 
-| Name                           | What                                                     | If you say nothing |
-| ------------------------------ | -------------------------------------------------------- | ------------------ |
-| `TURNYARD_HOME`                | The folder for all data.                                 | `~/.turnyard`      |
-| `TURNYARD_PORT`                | The port, only on this machine.                          | 4717               |
-| `TURNYARD_PLACES`              | How many agents work at once.                            | 3                  |
-| `TURNYARD_AGENT`               | `claude` or `script`, for a thread that names no agent.  | `script`           |
-| `TURNYARD_REPO`                | The Git repository of the threads: an address or a path. | empty folders      |
-| `TURNYARD_CLAUDE_MODEL`        | The model of Claude Code.                                | its own choice     |
-| `TURNYARD_URL`, `TURNYARD_KEY` | A server in another place, for the command line.         | this machine       |
+| Name                           | What                                                    | If you say nothing |
+| ------------------------------ | ------------------------------------------------------- | ------------------ |
+| `TURNYARD_HOME`                | The folder for all data.                                | `~/.turnyard`      |
+| `TURNYARD_PORT`                | The port, only on this machine.                         | 4717               |
+| `TURNYARD_PLACES`              | How many agents work at once.                           | 3                  |
+| `TURNYARD_AGENT`               | `claude` or `script`, for a thread that names no agent. | `script`           |
+| `TURNYARD_CLAUDE_MODEL`        | The model of Claude Code.                               | its own choice     |
+| `TURNYARD_URL`, `TURNYARD_KEY` | A server in another place, for the command line.        | this machine       |
 
-The server makes a key in `key`, in its folder. Each call needs it.
+The server reads `turnyard.json` when it starts. It makes a key in `key`, in its folder. Each call needs it.
 
 ## What is where
 
 - `src/thread/`: the rules of a thread. `decide` is one pure function.
 - `src/stores/`: memory and SQLite. Both pass the same tests.
-- `src/host/`, `src/agents/`: runs an agent for a thread.
+- `src/host/`: runs an agent for a thread: its folder, its container, and the gate.
+- `src/agents/`: Claude Code, and the script.
+- `image/`: what an agent finds in its container.
 - `src/surfaces/`: the API and the command line.
 - `cmds/`: the start files. Only they name a store, an agent or a surface.
 - `model/`: runs `decide` in each order of events, with proofs.
@@ -95,4 +118,4 @@ bun run check   # all of them
 bun run test    # only the tests
 ```
 
-The tests stop the whole server at each call that it makes, in three ways. They also kill the real program in the middle of its work. The real Claude Code runs in them too, with a model that plays a script, so they cost nothing and need no account.
+The tests stop the whole server at each call that it makes, in three ways. They also kill the real program in the middle of its work. The real Claude Code runs in them too, with a model that plays a script, so they cost nothing and need no account. They need Docker and the image.

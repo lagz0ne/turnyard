@@ -23,6 +23,8 @@ jobs:
       - name: Bun 1.5.0
         run: npm install --global --allow-scripts=bun bun@1.5.0
       - run: bun install --frozen-lockfile
+      # The tests run the real Claude Code in its container.
+      - run: docker build -t turnyard image
       - run: bun run check:style
       - run: bun run check:plain
       # The rules of a thread, in each order of events.

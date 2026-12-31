@@ -9,9 +9,11 @@ import { cli } from "@/surfaces/cli";
 
 import { envShape } from "./env";
 
-// The command. `serve` is the server, and each other one only calls it.
+// The command. `serve` is the server, `login` keeps a token here, and each other one only calls
+// the server.
 
 if (process.argv[2] === "serve") await import("./serve");
+else if (process.argv[2] === "login") await import("./login");
 else {
   await run(async ({ env, args, stdout, stderr, exit, signal }) => {
     const given = envShape.parse(env);

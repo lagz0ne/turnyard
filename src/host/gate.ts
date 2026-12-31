@@ -1,0 +1,234 @@
+import { mkdir, rm } from "node:fs/promises";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { connect } from "node:net";
+import { join } from "node:path";
+import type { Duplex } from "node:stream";
+import { buffer } from "node:stream/consumers";
+import { pipeline } from "node:stream/promises";
+
+import { capsule, operation, resource, tag, type Operation } from "@tinkered/core";
+import { z } from "zod/mini";
+
+// The one door of a container. It is a file, so a container needs no network at all. A run gets a
+// pass, and the pass ends with the run. For a model call the gate puts the sign-in in the place of
+// the pass, so no sign-in goes into a container. For the rest it opens only listed addresses.
+
+/** The folder with the door. Containers see it. */
+const dir = tag<string>({ label: "gate.dir" });
+
+const FILE = "gate.sock";
+
+/** Where the model calls go. */
+const provider = tag<string>({ label: "gate.provider" });
+
+/** How it calls the provider. Only a start file has the network. */
+const wire = tag<typeof fetch>({ label: "gate.wire" });
+
+const tokenSlot = tag<Operation.Handle<Promise<string>, { name: string }>>({
+  label: "gate.token",
+});
+
+export type Grant = { readonly account: string; readonly hosts: readonly string[] };
+
+type Passes = Map<string, Grant>;
+
+/** An agent needs only these. With them it cannot read or change the account. */
+const paths = ["/v1/messages", "/v1/messages/count_tokens"];
+
+/** These are about one connection, or they are the sign-in, so they do not go on. */
+const own = [
+  "accept-encoding",
+  "authorization",
+  "connection",
+  "content-length",
+  "cookie",
+  "host",
+  "keep-alive",
+  "proxy-authorization",
+  "proxy-connection",
+  "transfer-encoding",
+  "x-api-key",
+];
+
+const refuse = operation({
+  label: "gate.refuse",
+  input: z.object({ answer: z.custom<ServerResponse>(), status: z.number(), why: z.string() }),
+  run: (_, { input: { answer, status, why } }) => {
+    if (answer.headersSent) {
+      answer.destroy();
+      return;
+    }
+
+    const body = { type: "error", error: { type: "permission_error", message: why } };
+    answer.writeHead(status, { "content-type": "application/json", "x-should-retry": "false" });
+    answer.end(JSON.stringify(body));
+  },
+});
+
+/** What this pass allows. A model call has it as its sign-in, and a tunnel as a password. */
+const grantOf = operation({
+  label: "gate.grantOf",
+  input: z.object({ words: z.optional(z.string()), passes: z.custom<Passes>() }),
+  run: (_, { input: { words = "", passes } }) => {
+    const [kind, value = ""] = words.split(" ");
+    if (kind === "Bearer") return passes.get(value);
+    const [, pass = ""] = Buffer.from(value, "base64").toString().split(":");
+    return passes.get(pass);
+  },
+});
+
+/** Where a model call goes. None: it is something else, and the gate has only model calls. */
+const placeOf = operation({
+  label: "gate.placeOf",
+  input: z.object({ method: z.optional(z.string()), path: z.optional(z.string()) }),
+  depends: { provider: provider.required },
+  run: ({ provider }, { input: { method, path = "" } }) => {
+    // With a base, a full address in the call cannot send the sign-in to another place.
+    const { pathname, search } = new URL(path, "http://gate");
+    if (method !== "POST" || !paths.includes(pathname)) return undefined;
+    return new URL(pathname + search, provider);
+  },
+});
+
+/** Sends the call on, with the sign-in in place of the pass. */
+const sendOn = operation({
+  label: "gate.sendOn",
+  input: z.object({
+    ask: z.custom<IncomingMessage>(),
+    answer: z.custom<ServerResponse>(),
+    url: z.instanceof(URL),
+    account: z.string(),
+  }),
+  depends: { wire: wire.required, token: tokenSlot.required },
+  run: async ({ wire, token }, { input: { ask, answer, url, account } }) => {
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(ask.headers)) {
+      if (typeof value === "string" && !own.includes(name)) headers.set(name, value);
+    }
+    const body = await buffer(ask);
+    headers.set("authorization", `Bearer ${await token.run({ input: { name: account } })}`);
+
+    const gone = new AbortController();
+    answer.once("close", () => gone.abort());
+    // The sign-in goes to the provider only, never to an address that an answer names.
+    const redirect = "manual";
+    const got = await wire(url, { method: "POST", headers, body, redirect, signal: gone.signal });
+
+    const back = [...got.headers].filter(([name]) => !own.includes(name));
+    answer.writeHead(
+      got.status,
+      Object.fromEntries(back.filter(([name]) => name !== "content-encoding")),
+    );
+    if (got.body) await pipeline(got.body, answer);
+    else answer.end();
+  },
+});
+
+const callModel = operation({
+  label: "gate.callModel",
+  input: z.object({
+    ask: z.custom<IncomingMessage>(),
+    answer: z.custom<ServerResponse>(),
+    passes: z.custom<Passes>(),
+  }),
+  depends: { grantOf, placeOf, sendOn, refuse },
+  run: async (deps, { input: { ask, answer, passes } }) => {
+    const { grantOf, placeOf, sendOn, refuse } = deps;
+    const grant = grantOf.run({ input: { words: ask.headers.authorization, passes } });
+    if (!grant) return refuse.run({ input: { answer, status: 401, why: "This pass is over." } });
+
+    const url = placeOf.run({ input: { method: ask.method, path: ask.url } });
+    if (!url) {
+      return refuse.run({ input: { answer, status: 403, why: "The gate has only model calls." } });
+    }
+
+    const sent = await sendOn.settle({ input: { ask, answer, url, account: grant.account } });
+    if (sent.status !== "failed") return;
+    const why = sent.error instanceof Error ? sent.error.message : "";
+    refuse.run({ input: { answer, status: 502, why: `The gate got no answer. ${why}` } });
+  },
+});
+
+/** Opens a way to a listed address. The gate cannot see what goes through. */
+const tunnel = operation({
+  label: "gate.tunnel",
+  input: z.object({
+    ask: z.custom<IncomingMessage>(),
+    socket: z.custom<Duplex>(),
+    head: z.custom<Buffer>(),
+    passes: z.custom<Passes>(),
+  }),
+  depends: { grantOf },
+  run: ({ grantOf }, { input: { ask, socket, head, passes } }) => {
+    socket.on("error", () => socket.destroy());
+    const grant = grantOf.run({ input: { words: ask.headers["proxy-authorization"], passes } });
+    const [, host = "", port = ""] = /^([^:]+):(\d+)$/.exec(ask.url ?? "") ?? [];
+    const name = port === "443" ? host : `${host}:${port}`;
+    if (!grant?.hosts.includes(name)) {
+      socket.end("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n");
+      return;
+    }
+
+    const far = connect(Number(port), host, () => {
+      socket.write("HTTP/1.1 200 OK\r\n\r\n");
+      far.write(head);
+      far.pipe(socket).pipe(far);
+    });
+    far.on("error", () => socket.destroy());
+    socket.on("close", () => far.destroy());
+  },
+});
+
+const door = resource({
+  label: "gate.door",
+  depends: { dir, callModel, tunnel },
+  factory: async ({ dir, callModel, tunnel }, { defer }) => {
+    const passes: Passes = new Map();
+    const server = createServer(
+      (ask, answer) => void callModel.settle({ input: { ask, answer, passes } }),
+    );
+    server.on("connect", (ask: IncomingMessage, socket: Duplex, head: Buffer) =>
+      tunnel.run({ input: { ask, socket, head, passes } }),
+    );
+
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    // A server that died left its file here.
+    await rm(join(dir, FILE), { force: true });
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(join(dir, FILE), resolve);
+    });
+    defer(() => {
+      server.closeAllConnections();
+      server.close();
+    });
+    return passes;
+  },
+});
+
+export type Pass = { readonly pass: string; readonly end: () => void };
+
+/** A pass for one run. */
+const open = operation({
+  label: "gate.open",
+  input: z.object({ grant: z.custom<Grant>() }),
+  depends: { passes: door },
+  run: async ({ passes }, { input: { grant }, random }): Promise<Pass> => {
+    // It has the form of a sign-in, so that an agent works as it does with one.
+    const pass = `sk-ant-oat01-pass-${random.uuid()}`;
+    passes.set(pass, grant);
+    return { pass, end: () => void passes.delete(pass) };
+  },
+});
+
+export const gate = capsule({
+  label: "gate",
+  config: {
+    dir: dir.required,
+    provider: provider.required,
+    wire: wire.required,
+    /** The sign-in of an account. */
+    token: tokenSlot.required,
+  },
+  exports: { open },
+});

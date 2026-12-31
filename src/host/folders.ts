@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -7,12 +8,9 @@ import { capsule, operation, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 // Each thread has its own folder, so two agents never write in one place. A folder is a small Git
-// clone: it reads the old objects from the store of this host, and writes only its own.
+// clone: it reads the old objects from the store of its repository, and writes only its own.
 
 const home = tag<string>({ label: "folders.home" });
-
-/** The repository that the threads work on: an address or a path. None: each folder starts empty. */
-const from = tag<string | undefined>({ label: "folders.from", default: undefined });
 
 const git = operation({
   label: "folders.git",
@@ -53,36 +51,84 @@ const make = operation({
   },
 });
 
-/** The folder of a thread. The first time, it holds the newest commit of the repository. */
+/** What a thread has on this machine. */
+export type Place = {
+  /** The files of its work. */
+  readonly work: string;
+  /** The home folder of its agent. It stays between runs. */
+  readonly state: string;
+  /** The Git store with the old objects. The folder needs it. */
+  readonly store?: string;
+  /** The name on its commits: the one that you use here. */
+  readonly env: Readonly<Record<string, string>>;
+};
+
+/** What Git has for you on this machine. */
+const settingOf = operation({
+  label: "folders.settingOf",
+  input: z.object({ key: z.string() }),
+  run: (_, { input: { key } }) =>
+    promisify(execFile)("git", ["config", "--global", key]).then(
+      ({ stdout }) => stdout.trim(),
+      () => "",
+    ),
+});
+
+const nameOf = operation({
+  label: "folders.nameOf",
+  depends: { settingOf },
+  run: async ({ settingOf }): Promise<Record<string, string>> => {
+    const name = await settingOf.run({ input: { key: "user.name" } });
+    const email = await settingOf.run({ input: { key: "user.email" } });
+    if (!name || !email) return {};
+    return {
+      GIT_AUTHOR_NAME: name,
+      GIT_AUTHOR_EMAIL: email,
+      GIT_COMMITTER_NAME: name,
+      GIT_COMMITTER_EMAIL: email,
+    };
+  },
+});
+
+/** The place of a thread. The first time, its folder holds the newest commit of the repository. */
 const open = operation({
   label: "folders.open",
-  input: z.object({ thread: z.string() }),
-  depends: { home: home.required, from, git, make, isThere },
-  run: async ({ home, from, git, make, isThere }, { input: { thread } }) => {
+  input: z.object({ thread: z.string(), repo: z.optional(z.string()) }),
+  depends: { home: home.required, git, make, isThere, nameOf },
+  run: async (
+    { home, git, make, isThere, nameOf },
+    { input: { thread, repo } },
+  ): Promise<Place> => {
     // A thread can have any name, also "..".
-    const path = join(home, "threads", encodeURIComponent(thread).replaceAll(".", "%2E"));
-    if (await isThere.run({ input: { path } })) return path;
-
+    const name = encodeURIComponent(thread).replaceAll(".", "%2E");
+    const work = join(home, "threads", name);
+    const state = join(home, "agents", name);
     await mkdir(join(home, "threads"), { recursive: true });
-    if (from === undefined) {
-      await make.run({ input: { path, args: ["init", "--quiet"] } });
-      return path;
+    await mkdir(state, { recursive: true });
+    const env = await nameOf.run();
+    if (repo === undefined) {
+      await make.run({ input: { path: work, args: ["init", "--quiet"] } });
+      return { work, state, env };
     }
 
-    const store = join(home, "store.git");
+    const id = createHash("sha256").update(repo).digest("hex").slice(0, 16);
+    const store = join(home, "stores", `${id}.git`);
+    if (await isThere.run({ input: { path: work } })) return { work, state, store, env };
+
+    await mkdir(join(home, "stores"), { recursive: true });
     await make.run({
-      input: { path: store, args: ["clone", "--quiet", "--mirror", from] },
+      input: { path: store, args: ["clone", "--quiet", "--mirror", repo] },
     });
     await git.run({ input: { args: ["-C", store, "fetch", "--quiet", "--prune"] } });
     await make.run({
-      input: { path, args: ["clone", "--quiet", "--shared", store] },
+      input: { path: work, args: ["clone", "--quiet", "--shared", store] },
     });
-    return path;
+    return { work, state, store, env };
   },
 });
 
 export const folders = capsule({
   label: "folders",
-  config: { home: home.required, from },
+  config: { home: home.required },
   exports: { open },
 });

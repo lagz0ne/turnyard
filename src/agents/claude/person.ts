@@ -3,25 +3,16 @@ import { z } from "zod/mini";
 
 import type { Line } from "@/thread/shapes";
 
-// What the person must decide about a call of Claude Code, and what they said already.
-
-/** It may use these without a question. It can write only in its own folder. */
-const free = ["Read", "Glob", "Grep", "Edit", "Write"];
-
-const YES = "yes";
-const ALL = "yes to all";
-const choices = [YES, ALL, "no"];
-
-export type Call = { readonly name: string; readonly input: Readonly<Record<string, unknown>> };
+// The questions of Claude Code, and what the person answered already.
 
 export type Asking = { readonly ask: string; readonly choices: string[] };
 
-export type Verdict =
-  | { readonly kind: "yes"; readonly input?: Record<string, unknown> }
-  | { readonly kind: "no"; readonly why: string }
-  | { readonly kind: "ask"; readonly asking: Asking };
+/** All answers are there, or this one is next. */
+export type Asked =
+  | { readonly kind: "answered"; readonly input: Record<string, unknown> }
+  | { readonly kind: "open"; readonly asking: Asking };
 
-const questionsShape = z.object({
+const questionsShape = z.looseObject({
   questions: z.array(
     z.looseObject({
       question: z.string(),
@@ -30,79 +21,44 @@ const questionsShape = z.object({
   ),
 });
 
-/** The part of a call that a person wants to see. */
-export const shortOf = operation({
-  label: "claude.shortOf",
-  input: z.custom<Call>(),
-  run: (_, { input: { input } }) => {
-    const { command, file_path, url, query, pattern } = input;
-    const part = [command, file_path, url, query, pattern].find((one) => typeof one === "string");
-    return typeof part === "string" ? part : JSON.stringify(input);
-  },
-});
-
-type Said = { readonly ask: string; readonly value: string; readonly used: boolean };
-
-/** The answers of this turn. One is used when the agent started again after it. */
-const saidIn = operation({
-  label: "claude.saidIn",
-  input: z.object({ lines: z.custom<readonly Line[]>() }),
-  run: (_, { input: { lines } }): Said[] => {
+/** What the person said to this question in this turn. */
+const answerTo = operation({
+  label: "claude.answerTo",
+  input: z.object({ ask: z.string(), lines: z.custom<readonly Line[]>() }),
+  run: (_, { input: { ask, lines } }) => {
     const bodies = lines.map((line) => line.body);
-    const starts = bodies.findLastIndex((body) => body.kind === "session");
-    return bodies.flatMap((body, at) => {
-      if (body.kind !== "answer") return [];
-      const asked = bodies.find(
-        (one) => one.kind === "question" && one.question.id === body.question,
-      );
-      if (asked?.kind !== "question" || asked.question.about !== "agent") return [];
-      return [{ ask: asked.question.ask, value: body.value, used: at < starts }];
-    });
+    const asked = bodies.findLast(
+      (body) =>
+        body.kind === "question" && body.question.about === "agent" && body.question.ask === ask,
+    );
+    if (asked?.kind !== "question") return undefined;
+    const answer = bodies.findLast(
+      (body) => body.kind === "answer" && body.question === asked.question.id,
+    );
+    return answer?.kind === "answer" ? answer.value : undefined;
   },
 });
 
-/** Its own questions. It can have several, and the person gets them one by one. */
-const judgeQuestions = operation({
-  label: "claude.judgeQuestions",
-  input: z.object({ input: z.custom<Call["input"]>(), said: z.custom<readonly Said[]>() }),
-  run: (_, { input: { input, said } }): Extract<Verdict, { kind: "yes" | "ask" }> => {
-    const { questions } = questionsShape.parse(input);
+/** It can ask several questions at once. The person gets them one by one. */
+export const answersFor = operation({
+  label: "claude.answersFor",
+  input: z.object({ input: z.unknown(), lines: z.custom<readonly Line[]>() }),
+  depends: { answerTo },
+  run: ({ answerTo }, { input: { input, lines } }): Asked => {
+    const call = questionsShape.parse(input);
     const answers: Record<string, string> = {};
-    for (const { question, options } of questions) {
+    for (const { question, options } of call.questions) {
       const notes = options.flatMap(({ label, description }) =>
         description ? [`${label}: ${description}`] : [],
       );
       const ask = [question, ...notes].join("\n");
-      const answer = said.findLast((one) => one.ask === ask);
-      if (!answer) {
-        return { kind: "ask", asking: { ask, choices: options.map((option) => option.label) } };
+      const answer = answerTo.run({ input: { ask, lines } });
+      if (answer === undefined) {
+        const choices = options.map((option) => option.label);
+        return { kind: "open", asking: { ask, choices } };
       }
-      answers[question] = answer.value;
+      answers[question] = answer;
     }
-    return { kind: "yes", input: { ...input, answers } };
-  },
-});
-
-/**
- * May it make this call? A "yes" is for one call with the same words, and only until the agent
- * starts again: after a crash nobody knows if the command ran, so the person is asked once more.
- */
-export const judge = operation({
-  label: "claude.judge",
-  input: z.object({ call: z.custom<Call>(), lines: z.custom<readonly Line[]>() }),
-  depends: { saidIn, judgeQuestions, shortOf },
-  run: ({ saidIn, judgeQuestions, shortOf }, { input: { call, lines } }): Verdict => {
-    const { name, input } = call;
-    if (free.includes(name)) return { kind: "yes" };
-
-    const said = saidIn.run({ input: { lines } });
-    if (name === "AskUserQuestion") return judgeQuestions.run({ input: { input, said } });
-    if (said.some((one) => one.value === ALL)) return { kind: "yes" };
-
-    const ask = `May it use ${name}?\n${shortOf.run({ input: call })}`;
-    const answer = said.findLast((one) => one.ask === ask && !one.used);
-    if (!answer) return { kind: "ask", asking: { ask, choices } };
-    if (answer.value === YES) return { kind: "yes" };
-    return { kind: "no", why: `The person said: ${answer.value}` };
+    return { kind: "answered", input: { ...call, answers } };
   },
 });

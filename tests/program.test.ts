@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,8 +37,15 @@ const program = async (more: Record<string, string> = {}) => {
   const start = (...args: string[]) =>
     Bun.spawn(["bun", "cmds/turnyard.ts", ...args], { env, stdout: "pipe", stderr: "pipe" });
 
-  const call = async (...args: string[]) => {
-    const one = start(...args);
+  const call = (...args: string[]) => callWith("", ...args);
+  /** A command that reads these words. */
+  const callWith = async (words: string, ...args: string[]) => {
+    const one = Bun.spawn(["bun", "cmds/turnyard.ts", ...args], {
+      env,
+      stdin: new Blob([words]),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
     const [out, note, code] = await Promise.all([
       new Response(one.stdout).text(),
       new Response(one.stderr).text(),
@@ -62,7 +69,7 @@ const program = async (more: Record<string, string> = {}) => {
       },
     };
   };
-  return { home, start, call, serve };
+  return { home, start, call, callWith, serve };
 };
 
 test("a task goes through the command line, asks twice, and is done", async () => {
@@ -124,35 +131,62 @@ test("a server that dies in the middle goes on where it was", { timeout: 30_000 
   expect(names.toSorted()).toEqual(["a", "b"]);
 });
 
+test("login keeps a token that only you can read", async () => {
+  const { home, callWith } = await program();
+  const saved = await callWith("sk-ant-oat01-false\n", "login", "work");
+  expect(saved).toEqual({ code: 0, note: "", out: '"work" is signed in on this machine.\n' });
+
+  const file = join(home, "accounts", "work");
+  expect(await readFile(file, "utf8")).toBe("sk-ant-oat01-false");
+  expect((await stat(file)).mode & 0o777).toBe(0o600);
+
+  const other = await callWith("my words", "login", "work");
+  expect(other).toEqual({ code: 2, out: "", note: "This is no token of `claude setup-token`.\n" });
+  expect((await callWith("sk-ant-oat01-false", "login", "../key")).code).toBe(2);
+  expect(await readFile(file, "utf8")).toBe("sk-ant-oat01-false");
+});
+
+test("a turnyard.json with a mistake stops the server", async () => {
+  const { home, call } = await program();
+  await writeFile(join(home, "turnyard.json"), '{ "projects": { "home": { "repos": "x" } } }');
+  const { code, note } = await call("serve");
+
+  expect(code).not.toBe(0);
+  expect(note).toContain("turnyard.json: ");
+  expect(note).toContain("projects.home");
+});
+
 test(
   "Claude Code goes on after a server that dies in its command",
-  { timeout: 30_000 },
+  { timeout: 60_000 },
   async () => {
     const model = makeModel();
     closers.push(model.close);
-    const { home, call, serve } = await program({
+    const { home, call, callWith, serve } = await program({
       TURNYARD_AGENT: "claude",
       ANTHROPIC_BASE_URL: model.url,
-      CLAUDE_CODE_OAUTH_TOKEN: "not passed on",
     });
-    await writeFile(join(home, "claude-token"), "false-token\n");
+    await writeFile(
+      join(home, "turnyard.json"),
+      '{ "projects": { "home": { "account": "work" } } }',
+    );
     const server = await serve();
-    const command = "echo begins >> log; sleep 3; echo ends >> log";
-    expect((await call("send", "a", `script: run ${command}`, "--wait")).code).toBe(10);
-    await call("answer", "a", "yes");
+    // A sign-in works at once, also when the server runs already.
+    await callWith("sk-ant-oat01-false", "login", "work");
+    await call("send", "a", "script: run echo begins >> log && sleep 4 && echo ends >> log");
     const log = join(home, "threads", "a", "log");
     await expect
-      .poll(() => readFile(log, "utf8").catch(() => ""), { timeout: 5000 })
+      .poll(() => readFile(log, "utf8").catch(() => ""), { timeout: 20_000 })
       .toBe("begins\n");
 
     await server.die();
     await serve();
-    await call("send", "a", "script: write after.txt x; say Bye", "--wait");
-    await Bun.sleep(3000);
-    // The old program is gone with its command, and nobody ran the command again.
+    expect((await call("send", "a", "script: write after.txt x; say Bye", "--wait")).code).toBe(0);
+    await Bun.sleep(4000);
+    // The old container is gone with its command, and nobody ran the command again.
     expect(await readFile(log, "utf8")).toBe("begins\n");
     expect(await readFile(join(home, "threads", "a", "after.txt"), "utf8")).toBe("x");
-    expect([...model.keys]).toEqual(["Bearer false-token"]);
+    expect([...model.keys]).toEqual(["Bearer sk-ant-oat01-false"]);
   },
 );
 

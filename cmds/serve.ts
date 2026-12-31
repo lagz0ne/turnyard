@@ -3,12 +3,17 @@ import { join } from "node:path";
 
 import { run, serve } from "@tinkered/bun";
 import { createScope } from "@tinkered/core";
+import { z } from "zod/mini";
 
 import { claude } from "@/agents/claude";
 import { push } from "@/agents/push";
 import { script } from "@/agents/script";
 import { host } from "@/host";
+import { accounts } from "@/host/accounts";
+import { boxes } from "@/host/boxes";
 import { folders } from "@/host/folders";
+import { gate } from "@/host/gate";
+import { projects, settingsShape } from "@/host/projects";
 import { lock } from "@/stores/lock";
 import { memory } from "@/stores/memory";
 import { sqlite } from "@/stores/sqlite";
@@ -26,9 +31,11 @@ await run(async ({ env, stdout, signal }) => {
     TURNYARD_PORT: port,
     TURNYARD_PLACES: places,
     TURNYARD_AGENT: agent,
-    TURNYARD_REPO: from,
     TURNYARD_CLAUDE_MODEL: model,
-    ...rest
+    ANTHROPIC_BASE_URL: provider,
+    PATH,
+    HOME,
+    DOCKER_HOST,
   } = envShape.parse(env);
   await mkdir(home, { recursive: true, mode: 0o700 });
   const keyFile = join(home, "key");
@@ -40,35 +47,24 @@ await run(async ({ env, stdout, signal }) => {
   const here = memory();
   const outside = push({ file: join(home, "pushes.jsonl") });
   const player = script({ pace: 40 });
-  const place = folders({ home, from });
-  // You make this file, with `claude setup-token`. See README.
-  const token = await readFile(join(home, "claude-token"), "utf8").catch(() => undefined);
-  const {
-    PATH,
-    HOME,
-    LANG,
-    TMPDIR,
-    HTTPS_PROXY,
-    NO_PROXY,
-    NODE_EXTRA_CA_CERTS,
-    ANTHROPIC_BASE_URL,
-  } = rest;
-  const coder = claude({
-    home: join(home, "claude"),
-    model,
-    folder: place.open,
-    env: {
-      PATH,
-      HOME,
-      LANG,
-      TMPDIR,
-      HTTPS_PROXY,
-      NO_PROXY,
-      NODE_EXTRA_CA_CERTS,
-      ANTHROPIC_BASE_URL,
-      CLAUDE_CODE_OAUTH_TOKEN: token?.trim(),
-    },
+  const kept = await readFile(join(home, "turnyard.json"), "utf8").catch(() => '{"projects":{}}');
+  const settings = settingsShape.safeParse(JSON.parse(kept));
+  if (!settings.success) throw new Error(`turnyard.json: ${z.prettifyError(settings.error)}`);
+
+  const work = projects({ all: settings.data.projects });
+  const place = folders({ home });
+  const signIns = accounts({ dir: join(home, "accounts") });
+  const way = join(home, "gate");
+  const watched = gate({ dir: way, provider, wire: fetch, token: signIns.read });
+  const inside = boxes({
+    home,
+    door: way,
+    env: { PATH, HOME, DOCKER_HOST },
+    project: work.find,
+    place: place.open,
+    gate: watched.open,
   });
+  const coder = claude({ model, box: inside.open });
   const core = harness({
     threads: store.threads,
     queue: store.queue,
@@ -119,7 +115,11 @@ await run(async ({ env, stdout, signal }) => {
       outside,
       core,
       player,
+      work,
       place,
+      signIns,
+      watched,
+      inside,
       coder,
       box,
       calls,
