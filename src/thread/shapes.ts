@@ -61,6 +61,8 @@ export const bodyShape = z.discriminatedUnion("kind", [
     model: z.string(),
     trace: z.string(),
   }),
+  /** The agent starts, with this session of its own. */
+  z.object({ kind: z.literal("session"), session: z.string() }),
   z.object({ kind: z.literal("text"), text: z.string() }),
   /** A tool call that the agent made itself. */
   z.object({ kind: z.literal("did"), name: z.string(), input: z.string(), end: z.string() }),
@@ -112,6 +114,8 @@ export const threadShape = z.object({
     /** How many things this lease wrote. */
     wrote: z.number(),
   }),
+  /** The agent's own session. The next run goes on with it. */
+  session: z.optional(z.string()),
   waiting: z.array(taskShape),
   /** After "stop": the tasks wait for "go on", or for a new one. */
   paused: z.boolean(),
@@ -144,6 +148,7 @@ export const wordShape = z.discriminatedUnion("kind", [
     model: z.string(),
     trace: z.string(),
   }),
+  z.object({ kind: z.literal("session"), session: z.string() }),
   z.object({ kind: z.literal("text"), text: z.string() }),
   z.object({ kind: z.literal("did"), name: z.string(), input: z.string(), end: z.string() }),
   /** The agent gets the words of a "now" task. */

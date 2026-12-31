@@ -6,9 +6,11 @@ import { serve } from "@tinkered/bun";
 import { exits } from "@tinkered/cli/test";
 import { type Clock, createScope } from "@tinkered/core";
 
+import { claude } from "@/agents/claude";
 import { push } from "@/agents/push";
 import { script } from "@/agents/script";
 import { host } from "@/host";
+import { folders } from "@/host/folders";
 import { memory } from "@/stores/memory";
 import { api } from "@/surfaces/api";
 import { cli } from "@/surfaces/cli";
@@ -32,12 +34,32 @@ const makePaper = () => {
 };
 
 export const makeHouse = async (
-  options: { rule?: Rule; pace?: number; clock?: Clock.Handle } = {},
+  options: {
+    rule?: Rule;
+    pace?: number;
+    clock?: Clock.Handle;
+    /** The real Claude Code, with this address in place of its provider. */
+    claude?: string;
+    /** The repository of the threads. */
+    from?: string;
+  } = {},
 ) => {
   const home = await mkdtemp(join(tmpdir(), "turnyard-house-"));
   const store = memory();
   const outside = push({ file: join(home, "pushes.jsonl") });
   const player = script({ pace: options.pace ?? 0 });
+  const place = folders({ home, from: options.from });
+  const coder = claude({
+    home: join(home, "claude"),
+    folder: place.open,
+    env: {
+      PATH: process.env.PATH,
+      HOME: home,
+      ANTHROPIC_BASE_URL: options.claude,
+      CLAUDE_CODE_OAUTH_TOKEN: "false-token",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+    },
+  });
   const core = harness({
     threads: store.threads,
     queue: store.queue,
@@ -47,12 +69,12 @@ export const makeHouse = async (
     live: store.live,
     act: outside.act,
     hosts: { box: 1 },
-    agent: "script",
+    agent: options.claude ? "claude" : "script",
     rules: { push: options.rule ?? "yes" },
   });
   const box = host({
     name: "box",
-    agents: [player.work],
+    agents: [player.work, coder.work],
     starts: core.hostStarts,
     next: core.next,
     wait: core.wait,
@@ -79,7 +101,7 @@ export const makeHouse = async (
   });
   const seen = exits({ file: process.env.TINKER_EXITS });
   const kept = traces({ dir: join(home, "traces") });
-  const capsules = [seen, kept, door, store, outside, core, player, box, calls];
+  const capsules = [seen, kept, door, store, outside, core, player, place, coder, box, calls];
   const { clock } = options;
   const scope = await createScope(clock ? { capsules, clock } : { capsules }).ready;
   const url = scope.resolve(serve.url).get()?.href ?? "";
@@ -120,6 +142,7 @@ export const makeHouse = async (
     line,
     ask,
     url,
+    home,
     /** All rows of the trace files. */
     traces: async () => {
       const dir = join(home, "traces");

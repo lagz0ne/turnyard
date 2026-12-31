@@ -1,10 +1,12 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, expect, test } from "vite-plus/test";
 import { z } from "zod/mini";
+
+import { makeModel } from "./model";
 
 // The real program, on a real disk. It is stopped the hard way, as a machine that loses its power.
 
@@ -23,13 +25,14 @@ const freePort = () =>
     });
   });
 
-const program = async () => {
+const program = async (more: Record<string, string> = {}) => {
   const home = await mkdtemp(join(tmpdir(), "turnyard-"));
   const env = {
     PATH: process.env.PATH,
     USER: "duke",
     TURNYARD_HOME: home,
     TURNYARD_PORT: String(await freePort()),
+    ...more,
   };
   const start = (...args: string[]) =>
     Bun.spawn(["bun", "cmds/turnyard.ts", ...args], { env, stdout: "pipe", stderr: "pipe" });
@@ -120,6 +123,38 @@ test("a server that dies in the middle goes on where it was", { timeout: 30_000 
   const names = pushes.map((line) => z.object({ input: z.string() }).parse(JSON.parse(line)).input);
   expect(names.toSorted()).toEqual(["a", "b"]);
 });
+
+test(
+  "Claude Code goes on after a server that dies in its command",
+  { timeout: 30_000 },
+  async () => {
+    const model = makeModel();
+    closers.push(model.close);
+    const { home, call, serve } = await program({
+      TURNYARD_AGENT: "claude",
+      ANTHROPIC_BASE_URL: model.url,
+      CLAUDE_CODE_OAUTH_TOKEN: "not passed on",
+    });
+    await writeFile(join(home, "claude-token"), "false-token\n");
+    const server = await serve();
+    const command = "echo begins >> log; sleep 3; echo ends >> log";
+    expect((await call("send", "a", `script: run ${command}`, "--wait")).code).toBe(10);
+    await call("answer", "a", "yes");
+    const log = join(home, "threads", "a", "log");
+    await expect
+      .poll(() => readFile(log, "utf8").catch(() => ""), { timeout: 5000 })
+      .toBe("begins\n");
+
+    await server.die();
+    await serve();
+    await call("send", "a", "script: write after.txt x; say Bye", "--wait");
+    await Bun.sleep(3000);
+    // The old program is gone with its command, and nobody ran the command again.
+    expect(await readFile(log, "utf8")).toBe("begins\n");
+    expect(await readFile(join(home, "threads", "a", "after.txt"), "utf8")).toBe("x");
+    expect([...model.keys]).toEqual(["Bearer false-token"]);
+  },
+);
 
 test("a second server cannot use the same folder", async () => {
   const { call, serve } = await program();

@@ -1,0 +1,188 @@
+import type { SDKMessage, SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
+import { operation } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import type { Said } from "@/host/agent";
+
+import { type Asking, type Call, shortOf } from "./person";
+
+// What Claude Code says, as the words of an agent.
+
+/** A line shows this many characters of a call and of its result. The session has all of it. */
+const SHOWN = 2000;
+
+const block = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("text"), text: z.string() }),
+  z.object({
+    type: z.literal("tool_use"),
+    id: z.string(),
+    name: z.string(),
+    input: z.record(z.string(), z.unknown()),
+  }),
+  z.object({
+    type: z.literal("tool_result"),
+    tool_use_id: z.string(),
+    content: z.optional(
+      z.union([z.string(), z.array(z.looseObject({ text: z.optional(z.string()) }))]),
+    ),
+    is_error: z.optional(z.boolean()),
+  }),
+]);
+
+/** What the run knows of the program. */
+export type Hearing = {
+  /** Its last text. It can be the answer of the turn, so it waits here for what comes next. */
+  held?: string | undefined;
+  /** Calls with no result yet. */
+  readonly calls: Map<string, Call>;
+  /** Words that it has not read yet. Its answer is not the last one before it did. */
+  readonly unread: Set<string>;
+  /** What the person must answer. The program ends its work for it. */
+  asking?: Asking | undefined;
+  /** When the plan has room again. */
+  resets: number;
+  opened: boolean;
+};
+
+const release = operation({
+  label: "claude.release",
+  input: z.object({ hearing: z.custom<Hearing>() }),
+  run: (_, { input: { hearing } }): Said[] => {
+    const { held } = hearing;
+    hearing.held = undefined;
+    return held ? [{ kind: "text", text: held }] : [];
+  },
+});
+
+type Block = z.infer<typeof block>;
+
+/** What a call gave. */
+const hearOutcome = operation({
+  label: "claude.hearOutcome",
+  input: z.object({
+    part: z.custom<Extract<Block, { type: "tool_result" }>>(),
+    hearing: z.custom<Hearing>(),
+  }),
+  depends: { shortOf },
+  run: ({ shortOf }, { input: { part, hearing } }): Said[] => {
+    const call = hearing.calls.get(part.tool_use_id);
+    // The thread has the question and the answer already.
+    if (!call || call.name === "AskUserQuestion") return [];
+
+    const { content = "" } = part;
+    const text = typeof content === "string" ? content : content.map((one) => one.text).join("\n");
+    const input = shortOf.run({ input: call }).slice(0, SHOWN);
+    const end = `${part.is_error ? "failed. " : ""}${text.slice(0, SHOWN)}`;
+    return [{ kind: "did", name: call.name, input, end }];
+  },
+});
+
+/** One block of a whole message. */
+const hearBlock = operation({
+  label: "claude.hearBlock",
+  input: z.object({ raw: z.unknown(), hearing: z.custom<Hearing>() }),
+  depends: { release, hearOutcome },
+  run: ({ release, hearOutcome }, { input: { raw, hearing } }): Said[] => {
+    const part = block.safeParse(raw).data;
+    switch (part?.type) {
+      case undefined:
+        return [];
+      case "text": {
+        const before = release.run({ input: { hearing } });
+        hearing.held = part.text;
+        return before;
+      }
+      case "tool_use":
+        hearing.calls.set(part.id, { name: part.name, input: part.input });
+        return release.run({ input: { hearing } });
+      case "tool_result":
+        return hearOutcome.run({ input: { part, hearing } });
+    }
+  },
+});
+
+/** The last word of a run. */
+const hearResult = operation({
+  label: "claude.hearResult",
+  input: z.object({ message: z.custom<SDKResultMessage>(), hearing: z.custom<Hearing>() }),
+  depends: { release },
+  run: ({ release }, { input: { message, hearing }, clock }): Said[] => {
+    const { asking, resets } = hearing;
+    if (asking) return [...release.run({ input: { hearing } }), { kind: "ask", ...asking }];
+
+    const text = message.subtype === "success" ? message.result : message.errors.join("; ");
+    if (message.is_error) {
+      const again = resets ? Math.max(0, resets - clock.currentTimeMillis()) : undefined;
+      return [{ kind: "fault", why: text || message.subtype, again }];
+    }
+    if (hearing.unread.size) return release.run({ input: { hearing } });
+    return [{ kind: "end", text }];
+  },
+});
+
+/** The SDK sends this one, but its types do not name it. */
+const lifeShape = z.object({
+  type: z.literal("command_lifecycle"),
+  command_uuid: z.string(),
+  state: z.string(),
+});
+
+/** The program reads our words: from then on its answer is for them too. */
+const hearRead = operation({
+  label: "claude.hearRead",
+  input: z.object({ message: z.unknown(), hearing: z.custom<Hearing>() }),
+  run: (_, { input: { message, hearing } }) => {
+    const life = lifeShape.safeParse(message).data;
+    if (life && life.state !== "queued") hearing.unread.delete(life.command_uuid);
+  },
+});
+
+type Piece = Extract<SDKMessage, { type: "stream_event" }>["event"];
+
+const hearPiece = operation({
+  label: "claude.hearPiece",
+  input: z.object({ event: z.custom<Piece>() }),
+  run: (_, { input: { event } }): Said[] => {
+    if (event.type !== "content_block_delta" || event.delta.type !== "text_delta") return [];
+    return [{ kind: "grow", text: event.delta.text }];
+  },
+});
+
+/** Text that grows, and notes about the state of the program. */
+const hearNote = operation({
+  label: "claude.hearNote",
+  input: z.object({ message: z.custom<SDKMessage>(), hearing: z.custom<Hearing>() }),
+  depends: { hearPiece },
+  run: ({ hearPiece }, { input: { message, hearing } }): Said[] => {
+    if (message.type === "stream_event") return hearPiece.run({ input: { event: message.event } });
+
+    if (message.type === "rate_limit_event") {
+      const { status, resetsAt = 0 } = message.rate_limit_info;
+      hearing.resets = status === "rejected" ? resetsAt * 1000 : 0;
+    }
+
+    if (message.type !== "system" || message.subtype !== "init" || hearing.opened) return [];
+    hearing.opened = true;
+    const { claude_code_version: version, model } = message;
+    return [{ kind: "run", agent: "claude", version, model }];
+  },
+});
+
+/** One message of the program. */
+export const hear = operation({
+  label: "claude.hear",
+  input: z.object({ message: z.custom<SDKMessage>(), hearing: z.custom<Hearing>() }),
+  depends: { hearBlock, hearResult, hearNote, hearRead },
+  run: (deps, { input: { message, hearing } }): Said[] => {
+    const { hearBlock, hearResult, hearNote, hearRead } = deps;
+    hearRead.run({ input: { message, hearing } });
+    if (message.type === "result") return hearResult.run({ input: { message, hearing } });
+    if (message.type !== "assistant" && message.type !== "user") {
+      return hearNote.run({ input: { message, hearing } });
+    }
+
+    const { content } = message.message;
+    if (typeof content === "string") return [];
+    return content.flatMap((raw) => hearBlock.run({ input: { raw, hearing } }));
+  },
+});

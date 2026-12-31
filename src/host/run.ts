@@ -94,6 +94,7 @@ const talkWith = operation({
         case "run":
           await lease.say({ ...said, trace });
           break;
+        case "session":
         case "text":
         case "did":
         case "want":

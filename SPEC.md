@@ -868,8 +868,8 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | Step | You can |
 |---|---|
 | 1. The core | Queue tasks from a terminal. The agent is only a script. |
-| 2. The page | Use it from your phone. |
-| 3. Real work | Give work to Claude Code on one machine, with folders, saves, `take` and branches. |
+| 2. Real work | Give work to Claude Code on one machine, with folders, saves, `take` and branches. |
+| 3. The page | Use it from your phone. |
 | 4. It reaches you | Close the page and wait for a message on your phone or in Slack. |
 | 5. More of each | Use Codex, children, a project chat, a mission, a second machine and account. |
 | 6. Many servers | Lose a server or a database, and no task. |
@@ -882,8 +882,8 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | Step | What is in it | Done when |
 |---|---|---|
 | 1 | `decide`, the slots in memory and SQLite, API, command line, a scripted agent, traces in a file, `why`. | The seeded test passes with each cut. |
-| 2 | List, thread, waiting tasks, links and copies, parts, sign-in. | You use it from your phone. |
-| 3 | One repository, one host, a container for each thread, base, layer, save, take, the gate for models and Git with CLIProxyAPI, the probe, subagents, branches. | A kill at any time loses nothing. |
+| 2 | One repository, one host, a container for each thread, base, layer, save, take, the gate for models and Git with CLIProxyAPI, the probe, subagents, branches. | A kill at any time loses nothing. |
+| 3 | List, thread, waiting tasks, links and copies, parts, sign-in. | You use it from your phone. |
 | 4 | Phone messages, then one bridge: Slack or GitHub. | You close the page and wait. |
 | 5 | Codex and ACP, child threads, a project chat and a mission as surfaces, a second host, files between hosts, moving a thread, the account switch, other MCP servers, the terminal app. | One day of work on two hosts. |
 | 6 | Postgres, NATS, object store, three zones, a collector, updates with no stop. | A server, a copy and the main database go away, and no task is lost. |

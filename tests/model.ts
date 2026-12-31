@@ -1,0 +1,165 @@
+import { serve } from "bun";
+import { z } from "zod/mini";
+
+// A model that costs nothing: it plays the script in the task, for the real Claude Code. So a test
+// needs no account and no network.
+//
+//   script: run touch a; both touch b & touch c; ask Which one? | red | blue; full 2; say Bye
+
+const block = z.looseObject({ type: z.string(), text: z.optional(z.string()) });
+
+const messageShape = z.object({
+  role: z.string(),
+  content: z.union([z.string(), z.array(block)]),
+});
+
+const bodyShape = z.object({
+  model: z.string(),
+  tools: z.optional(z.array(z.looseObject({ name: z.optional(z.string()) }))),
+  messages: z.array(messageShape),
+});
+
+type Message = z.infer<typeof messageShape>;
+
+const blocksOf = ({ content }: Message) =>
+  typeof content === "string" ? [{ type: "text", text: content }] : content;
+
+const START = "script: ";
+
+/** The steps of the last script, and how many of them the messages show as done. */
+const placeIn = (messages: readonly Message[]) => {
+  const at = messages.findLastIndex(
+    (one) => one.role === "user" && blocksOf(one).some(({ text }) => text?.includes(START)),
+  );
+  const found = messages.slice(at, at + 1).flatMap(blocksOf);
+
+  const text = found.findLast((one) => one.text?.includes(START))?.text ?? "";
+  const line = text.slice(text.lastIndexOf(START) + START.length).split("\n")[0] ?? "";
+
+  const done = messages.slice(at + 1).filter((one) => one.role === "assistant").length;
+  return { steps: line.split(";").map((step) => step.trim()), done };
+};
+
+type Use = { readonly name: string; readonly input: unknown };
+
+const bash = (command: string): Use => ({ name: "Bash", input: { command, description: "Runs" } });
+
+/** What the model answers at this step. */
+const answerOf = (step: string): { text: string; uses: readonly Use[] } => {
+  const [verb = "", ...words] = step.split(" ");
+  const rest = words.join(" ");
+  switch (verb) {
+    case "run":
+      return { text: "I run it.", uses: [bash(rest)] };
+    case "both":
+      return { text: "I run both.", uses: rest.split("&").map((one) => bash(one.trim())) };
+    case "write": {
+      const [file_path = "", ...content] = words;
+      return {
+        text: "",
+        uses: [{ name: "Write", input: { file_path, content: content.join(" ") } }],
+      };
+    }
+    case "ask": {
+      const questions = rest.split("&").map((one) => {
+        const [question = "", ...choices] = one.split("|").map((part) => part.trim());
+        const options = choices.map((choice) => {
+          const [label = "", description = ""] = choice.split("=");
+          return { label, description };
+        });
+        return { question, header: "Choice", options, multiSelect: false };
+      });
+      return { text: "", uses: [{ name: "AskUserQuestion", input: { questions } }] };
+    }
+    default:
+      return { text: rest || "Done.", uses: [] };
+  }
+};
+
+const streamOf = (model: string, { text, uses }: ReturnType<typeof answerOf>) => {
+  const blocks = [
+    ...(text ? [{ start: { type: "text", text: "" }, delta: { type: "text_delta", text } }] : []),
+    ...uses.map(({ name, input }) => ({
+      start: {
+        type: "tool_use",
+        id: `toolu_${crypto.randomUUID().replaceAll("-", "")}`,
+        name,
+        input: {},
+      },
+      delta: { type: "input_json_delta", partial_json: JSON.stringify(input) },
+    })),
+  ];
+  const usage = { input_tokens: 1, output_tokens: 1 };
+  const events = [
+    {
+      type: "message_start",
+      message: {
+        id: `msg_${crypto.randomUUID()}`,
+        type: "message",
+        role: "assistant",
+        model,
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage,
+      },
+    },
+    ...blocks.flatMap(({ start, delta }, index) => [
+      { type: "content_block_start", index, content_block: start },
+      { type: "content_block_delta", index, delta },
+      { type: "content_block_stop", index },
+    ]),
+    {
+      type: "message_delta",
+      delta: { stop_reason: uses.length ? "tool_use" : "end_turn", stop_sequence: null },
+      usage: { output_tokens: 1 },
+    },
+    { type: "message_stop" },
+  ];
+  const frames = events.map((one) => `event: ${one.type}\ndata: ${JSON.stringify(one)}\n\n`);
+  return new Response(frames.join(""), { headers: { "content-type": "text/event-stream" } });
+};
+
+export const makeModel = () => {
+  const asked: z.infer<typeof bodyShape>[] = [];
+  const keys = new Set<string>();
+  let full = 0;
+  const server = serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: async (request) => {
+      if (new URL(request.url).pathname !== "/v1/messages") {
+        return Response.json({ input_tokens: 1 });
+      }
+
+      const body = bodyShape.parse(await request.json());
+      keys.add(request.headers.get("authorization") ?? "");
+      // Small calls of the program itself, such as one for a title, have no tools.
+      if (!body.tools?.some((one) => one.name === "Bash")) {
+        return streamOf(body.model, { text: "Fine.", uses: [] });
+      }
+
+      asked.push(body);
+      const { steps, done } = placeIn(body.messages);
+      if (full > 0) {
+        full -= 1;
+        return Response.json(
+          { type: "error", error: { type: "rate_limit_error", message: "Full." } },
+          { status: 429, headers: { "x-should-retry": "false" } },
+        );
+      }
+      return streamOf(body.model, answerOf(steps[done] ?? ""));
+    },
+  });
+  return {
+    url: `http://127.0.0.1:${server.port}`,
+    /** Each call that the agent made. */
+    asked,
+    keys,
+    /** The next calls get "too many". */
+    fill: (calls: number) => {
+      full = calls;
+    },
+    close: () => server.stop(true),
+  };
+};

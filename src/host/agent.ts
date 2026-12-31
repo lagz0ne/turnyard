@@ -4,7 +4,7 @@ import type { Call, Line, Task, Thread } from "@/thread/shapes";
 
 // What an agent is for the host. An adapter turns a real agent into this.
 
-/** What an agent says, one after the other. The first one is `run`. */
+/** What an agent says, one after the other. */
 export type Said =
   /** What really runs. */
   | {
@@ -13,6 +13,8 @@ export type Said =
       readonly version: string;
       readonly model: string;
     }
+  /** Its own session, before it does anything. The thread keeps it for the next run. */
+  | { readonly kind: "session"; readonly session: string }
   /** Text that still grows. The whole of it comes as `text` later. */
   | { readonly kind: "grow"; readonly text: string }
   | { readonly kind: "text"; readonly text: string }

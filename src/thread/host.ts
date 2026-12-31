@@ -243,6 +243,10 @@ const word = operation({
         const { host = "" } = thread.lease;
         return step.run({ input: { thread, now, bodies: [{ ...word, lease, host }] } });
       }
+      case "session":
+        return step.run({
+          input: { thread: { ...thread, session: word.session }, now, bodies: [word], tell: false },
+        });
       case "text":
       case "did":
         return step.run({ input: { thread, now, bodies: [word], tell: false } });

@@ -107,6 +107,8 @@ const show = operation({
         return `> ${body.task.text}`;
       case "run":
         return `  (${body.agent} ${body.version}, ${body.model}, on ${body.host})`;
+      case "session":
+        return "  (starts)";
       case "text":
         return body.text;
       case "did":

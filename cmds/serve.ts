@@ -4,9 +4,11 @@ import { join } from "node:path";
 import { run, serve } from "@tinkered/bun";
 import { createScope } from "@tinkered/core";
 
+import { claude } from "@/agents/claude";
 import { push } from "@/agents/push";
 import { script } from "@/agents/script";
 import { host } from "@/host";
+import { folders } from "@/host/folders";
 import { lock } from "@/stores/lock";
 import { memory } from "@/stores/memory";
 import { sqlite } from "@/stores/sqlite";
@@ -19,7 +21,15 @@ import { envShape } from "./env";
 // The server, with one host in it. Only this file names a store, an agent or a surface.
 
 await run(async ({ env, stdout, signal }) => {
-  const { TURNYARD_HOME: home, TURNYARD_PORT: port, TURNYARD_PLACES: places } = envShape.parse(env);
+  const {
+    TURNYARD_HOME: home,
+    TURNYARD_PORT: port,
+    TURNYARD_PLACES: places,
+    TURNYARD_AGENT: agent,
+    TURNYARD_REPO: from,
+    TURNYARD_CLAUDE_MODEL: model,
+    ...rest
+  } = envShape.parse(env);
   await mkdir(home, { recursive: true, mode: 0o700 });
   const keyFile = join(home, "key");
   await writeFile(keyFile, crypto.randomUUID(), { flag: "wx", mode: 0o600 }).catch(() => undefined);
@@ -30,6 +40,35 @@ await run(async ({ env, stdout, signal }) => {
   const here = memory();
   const outside = push({ file: join(home, "pushes.jsonl") });
   const player = script({ pace: 40 });
+  const place = folders({ home, from });
+  // You make this file, with `claude setup-token`. See README.
+  const token = await readFile(join(home, "claude-token"), "utf8").catch(() => undefined);
+  const {
+    PATH,
+    HOME,
+    LANG,
+    TMPDIR,
+    HTTPS_PROXY,
+    NO_PROXY,
+    NODE_EXTRA_CA_CERTS,
+    ANTHROPIC_BASE_URL,
+  } = rest;
+  const coder = claude({
+    home: join(home, "claude"),
+    model,
+    folder: place.open,
+    env: {
+      PATH,
+      HOME,
+      LANG,
+      TMPDIR,
+      HTTPS_PROXY,
+      NO_PROXY,
+      NODE_EXTRA_CA_CERTS,
+      ANTHROPIC_BASE_URL,
+      CLAUDE_CODE_OAUTH_TOKEN: token?.trim(),
+    },
+  });
   const core = harness({
     threads: store.threads,
     queue: store.queue,
@@ -39,11 +78,11 @@ await run(async ({ env, stdout, signal }) => {
     live: here.live,
     act: outside.act,
     hosts: { here: places },
-    agent: "script",
+    agent,
   });
   const box = host({
     name: "here",
-    agents: [player.work],
+    agents: [player.work, coder.work],
     starts: core.hostStarts,
     next: core.next,
     wait: core.wait,
@@ -80,6 +119,8 @@ await run(async ({ env, stdout, signal }) => {
       outside,
       core,
       player,
+      place,
+      coder,
       box,
       calls,
     ],
