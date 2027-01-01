@@ -245,6 +245,10 @@ describe.each(backends)("%s", (_, fresh) => {
     expect(await take("c", 90)).toBe(false);
     expect(await take("b", 95)).toBe(true);
     expect(await limits.take({ name: "other", who: "c", until: now + 9, most: 1 })).toBe(true);
+    // A run that goes on keeps its place, whatever the limit is now.
+    expect(await limits.take({ name: "other", who: "c", until: now + 9, most: Infinity })).toBe(
+      true,
+    );
 
     clock.advance(50);
     expect(await limits.who("host")).toEqual([{ who: "b", until: now + 95 }]);

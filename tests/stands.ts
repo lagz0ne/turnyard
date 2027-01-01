@@ -62,7 +62,11 @@ export const startPostgres = async () => {
     },
     end: async () => {
       await db.close({ timeout: 0 });
+      // The server goes on after a statement that Postgres refused, so a test can pass with one.
+      const { stderr } = Bun.spawnSync(["docker", "logs", box.id]);
       box.end();
+      const refused = /ERROR: .*\n.*STATEMENT: [^]{0,300}/.exec(stderr.toString());
+      if (refused) throw new Error(`Postgres refused this: ${refused[0]}`);
     },
   };
 };

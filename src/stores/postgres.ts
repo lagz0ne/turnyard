@@ -189,7 +189,7 @@ const limits = resource({
         const now = clock.currentTimeMillis();
         await one`DELETE FROM turnyard.places WHERE name = ${name} AND until <= ${now}`;
         const rows = await one`INSERT INTO turnyard.places
-          SELECT ${name}::text, ${who}::text, ${until}::bigint WHERE ${most}::int >
+          SELECT ${name}::text, ${who}::text, ${until}::bigint WHERE ${most}::float8 >
             (SELECT count(*) FROM turnyard.places WHERE name = ${name} AND who <> ${who})
           ON CONFLICT (name, who) DO UPDATE SET until = excluded.until RETURNING who`;
         return rows.length > 0;
