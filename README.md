@@ -2,7 +2,7 @@
 
 You write tasks. Coding agents do them, one at a time in each thread. What needs you comes back to you.
 
-**Built:** the core, the API and the command line (step 1), and the first part of step 2: the real Claude Code, in a container for each thread, with a gate that keeps your sign-in, and a save of its files after each run. A shared base, subagents and the Git push come next. See [SPEC.md](SPEC.md) for all steps.
+**Built:** the core, the API and the command line (step 1), and the first part of step 2: the real Claude Code, in a container for each thread, with a gate that keeps your sign-in, and a save of its files after each run, and a Git push that waits for your yes. A shared base and subagents come next. See [SPEC.md](SPEC.md) for all steps.
 
 ## Try it
 
@@ -29,12 +29,12 @@ turnyard help
 ```
 
 - The words of a task are the script: `say`, `ask`, `push`, `wait 3s`, `fail`. Other words get one plain answer.
-- `push` is not a Git push yet. It writes one line in `pushes.jsonl`.
+- This `push` is no Git push. It writes one line in `pushes.jsonl`.
 - Stop the server when you like, also with `kill -9`. Start it again, and it goes on.
 
 ## Use Claude Code
 
-You need Linux, Git, Docker and a Claude plan. Run the server as a normal user, not as root.
+You need Linux, Git, Docker and a Claude API key. Run the server as a normal user, not as root.
 
 **1. Make the image.** An agent finds Git, Node, Bun, Python and ripgrep in it:
 
@@ -42,12 +42,13 @@ You need Linux, Git, Docker and a Claude plan. Run the server as a normal user, 
 docker build -t turnyard image
 ```
 
-**2. Sign in once.** The token is good for one year:
+**2. Sign in once.** Paste an API key from the [Claude Console](https://platform.claude.com/):
 
 ```sh
-claude setup-token
-turnyard login work   # paste it here
+turnyard login work
 ```
+
+It takes the token of `claude setup-token` too, for your own plan on your own machine. Our gate sends that token in place of Claude Code. [Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance) allow a plan only in its own programs, and it can close an account. So this is your own risk.
 
 **3. Name your project** in `~/.turnyard/turnyard.json`:
 
@@ -77,13 +78,14 @@ turnyard send shop --wait \
 | `repo`       | The Git repository of its threads: an address or a path.                           | empty folders        |
 | `account`    | Who pays: the name from `turnyard login`.                                          | you must name one    |
 | `hosts`      | What a container can reach over HTTPS. For another port: `"localhost:5432"`.       | `registry.npmjs.org` |
+| `push`       | `git push` of an agent: `ask` you, `yes` or `no`.                                  | `ask`                |
 | `image`      | Its container. Start your own `FROM turnyard`, so that it has what an agent needs. | `turnyard`           |
 
 - **Commands run without a question.** They run in the container of the thread, and the container ends with each run. Claude Code asks you only when it needs a decision.
-- **The container has no network and no sign-in.** It has one door, our gate, and a pass that ends with the run. The gate sends its model calls on with your token, and opens the addresses in `hosts`.
+- **The container has no network and no sign-in.** It has one door, our gate, and a pass that ends with the run. The gate sends its model calls on with your key, and opens the addresses in `hosts`.
 - **It sees only its own thread:** its clone in `~/.turnyard/threads` and its home folder in `~/.turnyard/agents`. What it installs outside these two is gone after the run.
 - An address in `hosts` can also take data out. Add only the ones that you trust.
-- The work stays on this machine. Nothing goes to your repository yet.
+- **`git push` waits for your yes.** You see the branch and its commits. Then our server pushes, once, with the Git sign-in of this machine. Without a push, the work stays here. An agent can add commits to a branch, but it cannot delete a branch or write over one.
 - It has no subagents, skills or MCP servers yet.
 
 ### Work moves between threads

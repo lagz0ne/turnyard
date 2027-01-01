@@ -16,7 +16,9 @@ import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
 import { projects, projectShape } from "@/host/projects";
+import { remote } from "@/host/remote";
 import { saves } from "@/host/saves";
+import { wishes } from "@/host/wishes";
 import { memory } from "@/stores/memory";
 import { api } from "@/surfaces/api";
 import { cli } from "@/surfaces/cli";
@@ -31,9 +33,9 @@ const KEY = "the key";
 /** The sign-in of the account. No container may see it. */
 export const TOKEN = "sk-ant-oat01-false";
 
-const projectOf = (what: { repo?: string; hosts?: string[]; image?: string }) => {
-  const { repo, hosts, image } = what;
-  return projectShape.parse({ repo, hosts, image, account: "work" });
+const projectOf = (what: { repo?: string; hosts?: string[]; image?: string; rule?: Rule }) => {
+  const { repo, hosts, image, rule: push = "yes" } = what;
+  return projectShape.parse({ repo, hosts, image, push, account: "work" });
 };
 
 const providerOf = ({ claude = "http://127.0.0.1:9" }: { claude?: string }) => claude;
@@ -61,6 +63,8 @@ export const makeHouse = async (
     /** What its container can reach. */
     hosts?: string[];
     image?: string;
+    /** The sign-in of its account, in place of a plan. */
+    token?: string;
     /** What the command `docker` gets, in place of the real one. */
     docker?: Record<string, string>;
   } = {},
@@ -80,6 +84,14 @@ export const makeHouse = async (
     has: place.has,
     once: tool.once,
   });
+  const wanted = wishes();
+  const origin = remote({
+    home,
+    project: work.find,
+    git: place.git,
+    store: place.store,
+    wish: wanted.tell,
+  });
   const signIns = accounts({ dir: join(home, "accounts") });
   const way = join(home, "gate");
   const watched = gate({
@@ -87,6 +99,7 @@ export const makeHouse = async (
     provider,
     wire: fetch,
     token: signIns.read,
+    git: origin.serve,
   });
   const inside = boxes({
     command: tool.command,
@@ -106,16 +119,17 @@ export const makeHouse = async (
     limits: store.limits,
     list: store.list,
     live: store.live,
-    act: outside.act,
+    acts: [outside.act, origin.act],
     hosts: { box: 1 },
     agent: options.claude ? "claude" : "script",
-    rules: { push: options.rule ?? "yes" },
+    rule: work.rule,
   });
   const box = host({
     name: "box",
     agents: [player.work, coder.work],
     save: safe.save,
     bring: safe.bring,
+    listen: wanted.listen,
     starts: core.hostStarts,
     next: core.next,
     wait: core.wait,
@@ -154,6 +168,8 @@ export const makeHouse = async (
     tool,
     place,
     safe,
+    wanted,
+    origin,
     signIns,
     watched,
     inside,
@@ -163,7 +179,7 @@ export const makeHouse = async (
   ];
   const { clock } = options;
   const scope = await createScope(clock ? { capsules, clock } : { capsules }).ready;
-  await scope.run(signIns.save, { input: { name: "work", token: TOKEN } });
+  await scope.run(signIns.save, { input: { name: "work", token: options.token ?? TOKEN } });
   const url = scope.resolve(serve.url).get()?.href ?? "";
 
   /** One command of the command line, and what it wrote. */

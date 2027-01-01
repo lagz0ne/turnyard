@@ -15,7 +15,9 @@ import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
 import { projects, settingsShape } from "@/host/projects";
+import { remote } from "@/host/remote";
 import { saves } from "@/host/saves";
+import { wishes } from "@/host/wishes";
 import { lock } from "@/stores/lock";
 import { memory } from "@/stores/memory";
 import { sqlite } from "@/stores/sqlite";
@@ -63,9 +65,17 @@ await run(async ({ env, stdout, signal }) => {
     has: place.has,
     once: tool.once,
   });
+  const wanted = wishes();
+  const origin = remote({
+    home,
+    project: work.find,
+    git: place.git,
+    store: place.store,
+    wish: wanted.tell,
+  });
   const signIns = accounts({ dir: join(home, "accounts") });
   const way = join(home, "gate");
-  const watched = gate({ dir: way, provider, wire: fetch, token: signIns.read });
+  const watched = gate({ dir: way, provider, wire: fetch, token: signIns.read, git: origin.serve });
   const inside = boxes({
     command: tool.command,
     ready: tool.ready,
@@ -84,15 +94,17 @@ await run(async ({ env, stdout, signal }) => {
     limits: store.limits,
     list: store.list,
     live: here.live,
-    act: outside.act,
+    acts: [outside.act, origin.act],
     hosts: { here: places },
     agent,
+    rule: work.rule,
   });
   const box = host({
     name: "here",
     agents: [player.work, coder.work],
     save: safe.save,
     bring: safe.bring,
+    listen: wanted.listen,
     starts: core.hostStarts,
     next: core.next,
     wait: core.wait,
@@ -133,6 +145,8 @@ await run(async ({ env, stdout, signal }) => {
       tool,
       place,
       safe,
+      wanted,
+      origin,
       signIns,
       watched,
       inside,

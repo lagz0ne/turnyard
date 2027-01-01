@@ -190,7 +190,7 @@ Text that still grows is not a line. The host sends it each 0.2 seconds, and the
 2. It writes `wanted`, makes the call within 60 seconds or never, and writes `outcome`.
 3. With no `outcome` after 60 seconds, you choose: "it happened", "run it again" or "skip it".
 4. If the other side takes an id for the call, we send one.
-5. A push works the same way. The Git remote of each folder is our `gate`.
+5. A push works the same way. The Git remote of each folder is our `gate`. It takes the commits, asks the thread, and only then our server pushes the branch. It refuses tags, a deleted branch, and a push that writes over other work.
 
 </details>
 
@@ -657,7 +657,7 @@ model
 | Our `gate` | Checks the pass, picks the account, counts, uses the backup, stops. |
 | CLIProxyAPI | Only for a sign-in that must renew: signs in, renews, sends the call to the provider. |
 
-- `turnyard login` keeps the token of `claude setup-token`, or starts the sign-in of CLIProxyAPI and gives the account its name there. The files stay on this machine, readable only for the host program.
+- `turnyard login` keeps an API key or the token of `claude setup-token`, or starts the sign-in of CLIProxyAPI and gives the account its name there. The files stay on this machine, readable only for the host program.
 - The container has no network at all. The gate is a socket file in it, and a small forwarder makes it an address.
 
 ```sh

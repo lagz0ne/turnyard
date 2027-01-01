@@ -22,6 +22,7 @@ export type Once = Operation.Handle<
 
 const onceSlot = tag<Once>({ label: "folders.once" });
 
+/** Git on this machine, with your settings and sign-in. */
 const git = operation({
   label: "folders.git",
   input: z.object({ args: z.array(z.string()) }),
@@ -29,7 +30,17 @@ const git = operation({
     // With no answer to ask for, it fails and does not wait for a password. And it never throws an
     // old object away: the folder of a thread can still need it.
     const flags = ["-c", "core.askPass=true", "-c", "gc.auto=0", "-c", "maintenance.auto=false"];
-    await promisify(execFile)("git", [...flags, ...args], { signal });
+    const options = { signal, maxBuffer: 64 * 1024 * 1024 };
+    const { stdout } = await promisify(execFile)("git", [...flags, ...args], options).catch(
+      (error: unknown) => {
+        const said = z.object({ stderr: z.string() }).safeParse(error).data?.stderr.trim();
+        // An address can have a password in it.
+        throw new Error(
+          said ? said.replaceAll(/\/\/[^/@\s]+@/g, "//").slice(0, 600) : "Git failed.",
+        );
+      },
+    );
+    return stdout.trim();
   },
 });
 
@@ -79,6 +90,8 @@ export type Place = {
   readonly state: string;
   /** The same of the thread that it branched from. */
   readonly origin?: string | undefined;
+  /** The address that its Git knows. None: it has no repository. */
+  readonly code?: string | undefined;
   /** The Git store with the saves of its project. */
   readonly saves: string;
   /** What only the host writes for its saves. */
@@ -131,26 +144,37 @@ const hashOf = operation({
   run: (_, { input: { text } }) => createHash("sha256").update(text).digest("hex").slice(0, 16),
 });
 
+/** The two Git stores of a project. */
+const storesOf = operation({
+  label: "folders.storesOf",
+  input: z.object({ project: z.string(), repo: z.optional(z.string()) }),
+  depends: { home: home.required, hashOf },
+  run: ({ home, hashOf }, { input: { project, repo } }) => {
+    const code = repo === undefined ? undefined : hashOf.run({ input: { text: repo } });
+    const saves = hashOf.run({ input: { text: JSON.stringify([project, repo]) } });
+    return {
+      // The code of the repository. Projects can share it.
+      code: code && join(home, "stores", `${code}.git`),
+      // The saves. Only the threads of one project see them.
+      saves: join(home, "saves", `${saves}.git`),
+    };
+  },
+});
+
 /** The names of its folders. None of them has to be there. */
 const paths = operation({
   label: "folders.paths",
   input: z.object(placeIn),
-  depends: { home: home.required, dirOf, hashOf },
-  run: ({ home, dirOf, hashOf }, { input: { thread, repo } }) => {
+  depends: { home: home.required, dirOf, storesOf },
+  run: ({ home, dirOf, storesOf }, { input: { thread, repo } }) => {
     const name = dirOf.run({ input: { id: thread.id } });
     const from = thread.origin && dirOf.run({ input: { id: thread.origin.thread } });
-    const code = repo === undefined ? undefined : hashOf.run({ input: { text: repo } });
-    const saves = hashOf.run({ input: { text: JSON.stringify([thread.project, repo]) } });
-
     return {
       work: join(home, "threads", name),
       state: join(home, "agents", name),
       own: join(home, "own", name),
       origin: from && join(home, "agents", from),
-      // The code of the repository. Projects can share it.
-      code: code && join(home, "stores", `${code}.git`),
-      // The saves. Only the threads of one project see them.
-      saves: join(home, "saves", `${saves}.git`),
+      ...storesOf.run({ input: { project: thread.project, repo } }),
     };
   },
 });
@@ -178,6 +202,18 @@ const openStores = operation({
       await writeFile(join(half, "objects", "info", "alternates"), `${code}/objects\n`);
     };
     await make.run({ input: { path: saves, args, fill } });
+  },
+});
+
+/** The store with the saves of a project. It reads the code of the repository too. */
+const store = operation({
+  label: "folders.store",
+  input: z.object({ project: z.string(), repo: z.string() }),
+  depends: { storesOf, openStores },
+  run: async ({ storesOf, openStores }, { input }) => {
+    const all = storesOf.run({ input });
+    await openStores.run({ input: { ...all, repo: input.repo } });
+    return all.saves;
   },
 });
 
@@ -221,8 +257,8 @@ const open = operation({
   input: z.object({ ...placeIn, image: z.string() }),
   depends: { fresh, isThere, nameOf, paths, openStores, once: onceSlot.required },
   run: async (deps, { input: { thread, repo, image } }): Promise<Place> => {
-    const { code, ...all } = deps.paths.run({ input: { thread, repo } });
-    const { work, state, own, saves } = all;
+    const all = deps.paths.run({ input: { thread, repo } });
+    const { work, state, own, saves, code } = all;
     for (const dir of [dirname(work), state, own]) await mkdir(dir, { recursive: true });
     await deps.openStores.run({ input: { repo, code, saves } });
 
@@ -259,5 +295,5 @@ export const folders = capsule({
     /** Runs a script in a container: files of an agent never meet the Git of this machine. */
     once: onceSlot.required,
   },
-  exports: { open, has },
+  exports: { open, has, store, git },
 });

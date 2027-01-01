@@ -121,6 +121,26 @@ const end = operation({
   },
 });
 
+/** Git in the container talks with our gate, and shows its pass. */
+const gitEnv = operation({
+  label: "boxes.gitEnv",
+  input: z.object({ code: z.optional(z.string()), url: z.string(), pass: z.string() }),
+  run: (_, { input: { code, url, pass } }): Record<string, string> => {
+    if (code === undefined) return {};
+
+    const settings = [
+      [`url.${url}/git.insteadOf`, code],
+      [`http.${url}/.extraHeader`, `Authorization: Bearer ${pass}`],
+      ["push.autoSetupRemote", "true"],
+    ];
+    const all = settings.flatMap(([key = "", value = ""], i) => [
+      [`GIT_CONFIG_KEY_${i}`, key],
+      [`GIT_CONFIG_VALUE_${i}`, value],
+    ]);
+    return { GIT_CONFIG_COUNT: String(settings.length), ...Object.fromEntries(all) };
+  },
+});
+
 export type Box = {
   /** The home folder of the agent, on this machine. It stays between runs. */
   readonly state: string;
@@ -129,9 +149,12 @@ export type Box = {
   /** The folder of the thread, as the agent sees it. */
   readonly work: string;
   readonly hosts: readonly string[];
+  /** Its folder has a Git remote: our gate. */
+  readonly remote: boolean;
   /** The address of the gate, and the pass for it. */
   readonly url: string;
   readonly pass: string;
+  readonly kind: Pass["kind"];
   /** What each program in the container needs. */
   readonly env: Readonly<Record<string, string>>;
   readonly start: (program: Program) => ChildProcessWithoutNullStreams;
@@ -148,6 +171,7 @@ const open = operation({
     project: projectSlot.required,
     place: placeSlot.required,
     gate: gateSlot.required,
+    gitEnv,
     start,
     end,
   },
@@ -155,10 +179,17 @@ const open = operation({
     const { repo, account, hosts, image } = deps.project.run({ input: { name: thread.project } });
     await deps.ready.run({ input: { image } });
     const place = await deps.place.run({ input: { thread, repo, image } });
-    const { pass, end: endPass } = await deps.gate.run({ input: { grant: { account, hosts } } });
+    const {
+      pass,
+      kind,
+      end: endPass,
+    } = await deps.gate.run({
+      input: { grant: { account, hosts, thread } },
+    });
 
     const name = `turnyard-${random.uuid()}`;
     const proxy = `http://run:${pass}@127.0.0.1:${PORT}`;
+    const url = `http://127.0.0.1:${PORT}`;
     let child: ChildProcessWithoutNullStreams | undefined;
     let ending: Promise<void> | undefined;
     return {
@@ -166,10 +197,13 @@ const open = operation({
       origin: place.origin,
       work: "/work",
       hosts,
-      url: `http://127.0.0.1:${PORT}`,
+      remote: place.code !== undefined,
+      url,
       pass,
+      kind,
       env: {
         ...place.env,
+        ...deps.gitEnv.run({ input: { code: place.code, url, pass } }),
         LANG: "C.UTF-8",
         HTTPS_PROXY: proxy,
         HTTP_PROXY: proxy,

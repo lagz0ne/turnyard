@@ -1,6 +1,8 @@
 import { capsule, operation, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import type { Rule } from "@/thread/shapes";
+
 // What you decide for each project. A project that is not in the list gets no agent: so the work of
 // one never uses the account of another.
 
@@ -11,6 +13,8 @@ export const projectShape = z.strictObject({
   account: z.string(),
   /** The addresses that a container can reach, over HTTPS. Another port needs its number. */
   hosts: z._default(z.array(z.string()), ["registry.npmjs.org"]),
+  /** What happens when an agent runs `git push`. */
+  push: z._default(z.enum(["ask", "yes", "no"]), "ask"),
   /** What the agent finds in its container. */
   image: z._default(z.string(), "turnyard"),
 });
@@ -33,8 +37,22 @@ const find = operation({
   },
 });
 
+/** A push of a real agent, and the one of the script. */
+const pushes = ["git push", "push"];
+
+/** The rule of a project for a call to the outside. */
+const rule = operation({
+  label: "projects.rule",
+  input: z.object({ project: z.string(), call: z.string() }),
+  depends: { all: all.required },
+  run: ({ all }, { input: { project, call } }): Rule => {
+    const own = Object.hasOwn(all, project) ? all[project] : undefined;
+    return own && pushes.includes(call) ? own.push : "ask";
+  },
+});
+
 export const projects = capsule({
   label: "projects",
   config: { all: all.required },
-  exports: { find },
+  exports: { find, rule },
 });

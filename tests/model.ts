@@ -133,7 +133,7 @@ export const makeModel = () => {
       }
 
       const body = bodyShape.parse(await request.json());
-      keys.add(request.headers.get("authorization") ?? "");
+      keys.add(request.headers.get("x-api-key") ?? request.headers.get("authorization") ?? "");
       // Small calls of the program itself, such as one for a title, have no tools.
       if (!body.tools?.some((one) => one.name === "Bash")) {
         return streamOf(body.model, { text: "Fine.", uses: [] });
@@ -155,6 +155,12 @@ export const makeModel = () => {
     url: `http://127.0.0.1:${server.port}`,
     /** Each call that the agent made. */
     asked,
+    /** All words in its last call. */
+    heard: () =>
+      (asked.at(-1)?.messages ?? [])
+        .flatMap(blocksOf)
+        .map(({ text }) => text ?? "")
+        .join("\n"),
     keys,
     /** The next calls get "too many". */
     fill: (calls: number) => {

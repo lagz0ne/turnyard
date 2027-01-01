@@ -6,6 +6,7 @@ import { z } from "zod/mini";
 import { script } from "@/agents/script";
 import { host } from "@/host";
 import type { Job, Talk } from "@/host/agent";
+import { wishes } from "@/host/wishes";
 import { memory, type Yard } from "@/stores/memory";
 import type { Acted } from "@/thread/change";
 import { harness } from "@/thread/harness";
@@ -223,6 +224,12 @@ export const makeWorld = async (
         }),
     });
 
+    const ruled = operation({
+      label: "cut.rule",
+      input: z.custom<{ project: string; call: string }>(),
+      run: () => rule,
+    });
+    const wanted = wishes();
     const core = harness({
       threads,
       queue,
@@ -230,16 +237,17 @@ export const makeWorld = async (
       live,
       limits,
       list,
-      act,
+      acts: [act],
       hosts: { box: places },
       agent: "script",
-      rules: { push: rule },
+      rule: ruled,
     });
     const box = host({
       name: "box",
       agents: [counted],
       save,
       bring,
+      listen: wanted.listen,
       starts: core.hostStarts,
       next: core.next,
       wait: core.wait,
@@ -247,7 +255,7 @@ export const makeWorld = async (
       says: core.hostSays,
       grow: core.grow,
     });
-    const parts = [store, core, player, box];
+    const parts = [store, core, player, wanted, box];
     const scope = await createScope({
       clock: time.clock,
       random,

@@ -9,6 +9,8 @@ import { pipeline } from "node:stream/promises";
 import { capsule, operation, resource, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import type { Caller } from "./wishes";
+
 // The one door of a container. It is a file, so a container needs no network at all. A run gets a
 // pass, and the pass ends with the run. For a model call the gate puts the sign-in in the place of
 // the pass, so no sign-in goes into a container. For the rest it opens only listed addresses.
@@ -28,7 +30,16 @@ const tokenSlot = tag<Operation.Handle<Promise<string>, { name: string }>>({
   label: "gate.token",
 });
 
-export type Grant = { readonly account: string; readonly hosts: readonly string[] };
+/** Answers a call of the Git in a container. */
+const gitSlot = tag<
+  Operation.Handle<Promise<void>, { ask: IncomingMessage; answer: ServerResponse; thread: Caller }>
+>({ label: "gate.git" });
+
+export type Grant = {
+  readonly account: string;
+  readonly hosts: readonly string[];
+  readonly thread: Caller;
+};
 
 type Passes = Map<string, Grant>;
 
@@ -65,7 +76,7 @@ const refuse = operation({
   },
 });
 
-/** What this pass allows. A model call has it as its sign-in, and a tunnel as a password. */
+/** What this pass allows. A model call has it as its key or sign-in, and a tunnel as a password. */
 const grantOf = operation({
   label: "gate.grantOf",
   input: z.object({ words: z.optional(z.string()), passes: z.custom<Passes>() }),
@@ -90,6 +101,13 @@ const placeOf = operation({
   },
 });
 
+/** An API key. If not, it is the token of a plan. */
+const isKey = operation({
+  label: "gate.isKey",
+  input: z.object({ token: z.string() }),
+  run: (_, { input: { token } }) => token.startsWith("sk-ant-api"),
+});
+
 /** Sends the call on, with the sign-in in place of the pass. */
 const sendOn = operation({
   label: "gate.sendOn",
@@ -99,14 +117,16 @@ const sendOn = operation({
     url: z.instanceof(URL),
     account: z.string(),
   }),
-  depends: { wire: wire.required, token: tokenSlot.required },
-  run: async ({ wire, token }, { input: { ask, answer, url, account } }) => {
+  depends: { wire: wire.required, token: tokenSlot.required, isKey },
+  run: async ({ wire, token, isKey }, { input: { ask, answer, url, account } }) => {
     const headers = new Headers();
     for (const [name, value] of Object.entries(ask.headers)) {
       if (typeof value === "string" && !own.includes(name)) headers.set(name, value);
     }
     const body = await buffer(ask);
-    headers.set("authorization", `Bearer ${await token.run({ input: { name: account } })}`);
+    const signIn = await token.run({ input: { name: account } });
+    if (isKey.run({ input: { token: signIn } })) headers.set("x-api-key", signIn);
+    else headers.set("authorization", `Bearer ${signIn}`);
 
     const gone = new AbortController();
     answer.once("close", () => gone.abort());
@@ -124,28 +144,74 @@ const sendOn = operation({
   },
 });
 
+const callIn = {
+  ask: z.custom<IncomingMessage>(),
+  answer: z.custom<ServerResponse>(),
+  grant: z.custom<Grant>(),
+};
+
+const callGit = operation({
+  label: "gate.callGit",
+  input: z.object(callIn),
+  depends: { git: gitSlot.required },
+  run: async (
+    { git },
+    {
+      input: {
+        ask,
+        answer,
+        grant: { thread },
+      },
+      log,
+    },
+  ) => {
+    const got = await git.settle({ input: { ask, answer, thread } });
+    if (got.status !== "failed") return;
+    if (answer.headersSent) return void answer.destroy();
+
+    log.warn("gate: Git failed", { thread: thread.id });
+    const why = got.error instanceof Error ? got.error.message : "Git failed.";
+    answer.writeHead(502, { "content-type": "text/plain" }).end(why);
+  },
+});
+
 const callModel = operation({
   label: "gate.callModel",
-  input: z.object({
-    ask: z.custom<IncomingMessage>(),
-    answer: z.custom<ServerResponse>(),
-    passes: z.custom<Passes>(),
-  }),
-  depends: { grantOf, placeOf, sendOn, refuse },
-  run: async (deps, { input: { ask, answer, passes } }) => {
-    const { grantOf, placeOf, sendOn, refuse } = deps;
-    const grant = grantOf.run({ input: { words: ask.headers.authorization, passes } });
-    if (!grant) return refuse.run({ input: { answer, status: 401, why: "This pass is over." } });
-
+  input: z.object(callIn),
+  depends: { placeOf, sendOn, refuse },
+  run: async ({ placeOf, sendOn, refuse }, { input: { ask, answer, grant } }) => {
     const url = placeOf.run({ input: { method: ask.method, path: ask.url } });
     if (!url) {
-      return refuse.run({ input: { answer, status: 403, why: "The gate has only model calls." } });
+      const why = "The gate has only model calls and Git.";
+      return refuse.run({ input: { answer, status: 403, why } });
     }
 
     const sent = await sendOn.settle({ input: { ask, answer, url, account: grant.account } });
     if (sent.status !== "failed") return;
     const why = sent.error instanceof Error ? sent.error.message : "";
     refuse.run({ input: { answer, status: 502, why: `The gate got no answer. ${why}` } });
+  },
+});
+
+/** One call from a container, with its pass. */
+const hear = operation({
+  label: "gate.hear",
+  input: z.object({
+    ask: z.custom<IncomingMessage>(),
+    answer: z.custom<ServerResponse>(),
+    passes: z.custom<Passes>(),
+  }),
+  depends: { grantOf, callGit, callModel, refuse },
+  run: async (deps, { input: { ask, answer, passes } }) => {
+    const { grantOf, callGit, callModel, refuse } = deps;
+    const { authorization, "x-api-key": key } = ask.headers;
+    const grant =
+      grantOf.run({ input: { words: authorization, passes } }) ??
+      grantOf.run({ input: { words: `Bearer ${String(key)}`, passes } });
+    if (!grant) return refuse.run({ input: { answer, status: 401, why: "This pass is over." } });
+
+    const call = ask.url?.startsWith("/git/") ? callGit : callModel;
+    await call.run({ input: { ask, answer, grant } });
   },
 });
 
@@ -181,11 +247,11 @@ const tunnel = operation({
 
 const door = resource({
   label: "gate.door",
-  depends: { dir, callModel, tunnel },
-  factory: async ({ dir, callModel, tunnel }, { defer }) => {
+  depends: { dir, hear, tunnel },
+  factory: async ({ dir, hear, tunnel }, { defer }) => {
     const passes: Passes = new Map();
     const server = createServer(
-      (ask, answer) => void callModel.settle({ input: { ask, answer, passes } }),
+      (ask, answer) => void hear.settle({ input: { ask, answer, passes } }),
     );
     server.on("connect", (ask: IncomingMessage, socket: Duplex, head: Buffer) =>
       tunnel.run({ input: { ask, socket, head, passes } }),
@@ -206,18 +272,25 @@ const door = resource({
   },
 });
 
-export type Pass = { readonly pass: string; readonly end: () => void };
+export type Pass = {
+  readonly pass: string;
+  /** An API key and a plan come in different ways. An agent must know which one it has. */
+  readonly kind: "key" | "plan";
+  readonly end: () => void;
+};
 
 /** A pass for one run. */
 const open = operation({
   label: "gate.open",
   input: z.object({ grant: z.custom<Grant>() }),
-  depends: { passes: door },
-  run: async ({ passes }, { input: { grant }, random }): Promise<Pass> => {
+  depends: { passes: door, token: tokenSlot.required, isKey },
+  run: async ({ passes, token, isKey }, { input: { grant }, random }): Promise<Pass> => {
     // It has the form of a sign-in, so that an agent works as it does with one.
-    const pass = `sk-ant-oat01-pass-${random.uuid()}`;
+    const signIn = await token.run({ input: { name: grant.account } });
+    const kind = isKey.run({ input: { token: signIn } }) ? "key" : "plan";
+    const pass = `sk-ant-${kind === "key" ? "api03" : "oat01"}-pass-${random.uuid()}`;
     passes.set(pass, grant);
-    return { pass, end: () => void passes.delete(pass) };
+    return { pass, kind, end: () => void passes.delete(pass) };
   },
 });
 
@@ -229,6 +302,8 @@ export const gate = capsule({
     wire: wire.required,
     /** The sign-in of an account. */
     token: tokenSlot.required,
+    /** The Git remote of each folder. */
+    git: gitSlot.required,
   },
   exports: { open },
 });

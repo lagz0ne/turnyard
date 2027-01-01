@@ -10,7 +10,7 @@ import { accounts } from "@/host/accounts";
 
 import { envShape } from "./env";
 
-// `turnyard login <account>`: takes the token of a plan, and keeps it on this machine.
+// `turnyard login <account>`: takes an API key or the token of a plan, and keeps it here.
 
 await run(async ({ env, args, stdout, stderr, exit, signal }) => {
   const [, name = ""] = args;
@@ -19,7 +19,7 @@ await run(async ({ env, args, stdout, stderr, exit, signal }) => {
 
   let token: string;
   if (process.stdin.isTTY) {
-    stdout.write("Run `claude setup-token`, and paste the token here. You will not see it.\n");
+    stdout.write("Paste an API key, or the token of `claude setup-token`. You will not see it.\n");
     // The screen does not get what you type.
     const output = new Writable({ write: (_, __, done) => done() });
     const line = createInterface({ input: process.stdin, output, terminal: true });
@@ -38,7 +38,7 @@ await run(async ({ env, args, stdout, stderr, exit, signal }) => {
       exit(2);
       break;
     case "bad token":
-      stderr.write("This is no token of `claude setup-token`.\n");
+      stderr.write("This is no API key, and no token of `claude setup-token`.\n");
       exit(2);
       break;
   }

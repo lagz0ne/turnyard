@@ -141,7 +141,11 @@ test("login keeps a token that only you can read", async () => {
   expect((await stat(file)).mode & 0o777).toBe(0o600);
 
   const other = await callWith("my words", "login", "work");
-  expect(other).toEqual({ code: 2, out: "", note: "This is no token of `claude setup-token`.\n" });
+  expect(other).toEqual({
+    code: 2,
+    out: "",
+    note: "This is no API key, and no token of `claude setup-token`.\n",
+  });
   expect((await callWith("sk-ant-oat01-false", "login", "../key")).code).toBe(2);
   expect(await readFile(file, "utf8")).toBe("sk-ant-oat01-false");
 });

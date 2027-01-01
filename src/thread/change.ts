@@ -12,8 +12,10 @@ import { atRest } from "./view";
 /** What a call to the outside gave. A throw: nobody knows, so the thread asks. */
 export type Acted = { readonly end: "done" | "failed"; readonly text: string };
 
-/** Makes a call to the outside. It must stop when its signal ends. */
-export const actSlot = tag<Operation.Handle<Promise<Acted>, Effect>>({ label: "harness.act" });
+/** Makes a call to the outside. It must stop when its signal ends. None: this is not its call. */
+export const actSlot = tag<Operation.Handle<Promise<Acted | undefined>, Effect>>({
+  label: "harness.acts",
+});
 
 /** Each host with its number of places. */
 export const hosts = tag<Readonly<Record<string, number>>>({ label: "harness.hosts" });

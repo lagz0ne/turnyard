@@ -1,13 +1,16 @@
 import { mkdtemp, readdir, writeFile } from "node:fs/promises";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { exits } from "@tinkered/cli/test";
-import { createScope } from "@tinkered/core";
+import { capsule, createScope, operation } from "@tinkered/core";
 import { afterEach, expect, test } from "vite-plus/test";
+import { z } from "zod/mini";
 
 import { accounts } from "@/host/accounts";
 import { gate } from "@/host/gate";
+import type { Caller } from "@/host/wishes";
 
 // The gate by itself, with a provider that does what no real one should do.
 
@@ -35,27 +38,42 @@ const begin = async (provider: string) => {
   const home = await mkdtemp(join(tmpdir(), "turnyard-gate-"));
   const dir = join(home, "gate");
   const signIns = accounts({ dir: join(home, "accounts") });
-  const door = gate({ dir, provider, wire: fetch, token: signIns.read });
+  const broken = capsule({
+    label: "gate.broken",
+    exports: {
+      git: operation({
+        label: "gate.brokenGit",
+        input: z.custom<{ ask: IncomingMessage; answer: ServerResponse; thread: Caller }>(),
+        run: (_, { input: { answer, thread } }): Promise<void> => {
+          if (thread.id === "late") answer.writeHead(200).write("half");
+          throw new Error("No repository here.");
+        },
+      }),
+    },
+  });
+  const door = gate({ dir, provider, wire: fetch, token: signIns.read, git: broken.git });
   const scope = await createScope({
-    capsules: [exits({ file: process.env.TINKER_EXITS }), signIns, door],
+    capsules: [exits({ file: process.env.TINKER_EXITS }), signIns, broken, door],
   }).ready;
   closers.push(() => scope.close());
 
   const save = (name: string, token: string) => scope.run(signIns.save, { input: { name, token } });
-  const open = (account: string) =>
-    scope.run(door.open, { input: { grant: { account, hosts: [] } } });
-  const call = (pass: string, path = "/v1/messages") =>
+  const open = (account: string, id = "a") =>
+    scope.run(door.open, {
+      input: { grant: { account, hosts: [], thread: { id, project: "home" } } },
+    });
+  const call = (pass: string, path = "/v1/messages", as = `Bearer ${pass}`, key = "mine") =>
     fetch(`http://gate${path}`, {
       unix: join(dir, "gate.sock"),
       method: "POST",
       body: "{}",
       redirect: "manual",
-      headers: { authorization: `Bearer ${pass}`, "x-api-key": "mine", "anthropic-beta": "b" },
+      headers: { authorization: as, "x-api-key": key, "anthropic-beta": "b" },
     });
   return { home, save, open, call };
 };
 
-test("an account has a name and a token of a plan", async () => {
+test("an account has a name, and a key or the token of a plan", async () => {
   const { home, save } = await begin("http://127.0.0.1:9");
   expect(await save("work", " sk-ant-oat01-a\n")).toEqual({ kind: "saved" });
   expect(await save("../work", "sk-ant-oat01-a")).toEqual({ kind: "bad name" });
@@ -104,12 +122,10 @@ test("the sign-in goes to the provider only", async () => {
 test("with no sign-in or no provider the agent gets a clear answer", async () => {
   const { url, stop } = makeProvider(() => Response.json({}));
   const { home, save, open, call } = await begin(url);
-  const { pass } = await open("work");
-  const none = await call(pass);
-  expect(none.status).toBe(502);
-  expect(await none.text()).toContain("Run: turnyard login work");
+  await expect(open("work")).rejects.toThrow("Run: turnyard login work");
 
   await save("work", "sk-ant-oat01-work");
+  const { pass } = await open("work");
   expect((await call(pass)).status).toBe(200);
   await stop();
   const gone = await call(pass);
@@ -119,4 +135,29 @@ test("with no sign-in or no provider the agent gets a clear answer", async () =>
   // A sign-in with a broken file is not sent, and not shown.
   await writeFile(join(home, "accounts", "work"), "sk-ant\noat01-work");
   expect(await (await call(pass)).text()).not.toContain("oat01-work");
+});
+
+test("an API key goes out as a key, and a container shows its pass as one", async () => {
+  const { url, got } = makeProvider(() => new Response("{}"));
+  const { save, open, call } = await begin(url);
+  await save("paid", "sk-ant-api03-paid");
+  const { pass, kind } = await open("paid");
+
+  expect(kind).toBe("key");
+  expect((await call("", "/v1/messages", "", pass)).status).toBe(200);
+  expect(got[0]?.headers.get("x-api-key")).toBe("sk-ant-api03-paid");
+  expect(got[0]?.headers.get("authorization")).toBeNull();
+});
+
+test("when Git breaks, the container hears why", async () => {
+  const { url } = makeProvider(() => new Response("{}"));
+  const { save, open, call } = await begin(url);
+  await save("work", "sk-ant-oat01-work");
+  const { pass } = await open("work");
+  const got = await call(pass, "/git/git-receive-pack");
+  expect(got.status).toBe(502);
+  expect(await got.text()).toBe("No repository here.");
+
+  const { pass: late } = await open("work", "late");
+  await expect(call(late, "/git/git-receive-pack").then((one) => one.text())).rejects.toThrow();
 });

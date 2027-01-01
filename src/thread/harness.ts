@@ -1,10 +1,10 @@
-import { capsule, operation, tag } from "@tinkered/core";
+import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { openBell } from "@/stores/bell";
 import { limitsSlot, listSlot, liveSlot, queueSlot, threadsSlot, timersSlot } from "@/stores/slots";
 
-import { actSlot, calls, change, type Changed, hosts } from "./change";
+import { type Acted, actSlot, calls, change, type Changed, hosts } from "./change";
 import { LEASE, REPAIR } from "./numbers";
 import { relayRound } from "./relay";
 import type {
@@ -25,7 +25,10 @@ import { why } from "./why";
 // What the surfaces and the hosts can call.
 
 /** Your rule for each kind of call. One that is not here asks. */
-const rules = tag<Readonly<Record<string, Rule>>>({ label: "harness.rules", default: {} });
+/** What you decided for the calls of a project. */
+const ruleSlot = tag<Operation.Handle<Rule, { project: string; call: string }>>({
+  label: "harness.rule",
+});
 
 /** The agent of a thread, when the task does not name one. */
 const agent = tag<string>({ label: "harness.agent" });
@@ -303,16 +306,28 @@ export const grow = operation({
   run: ({ live }, { input: { thread, text } }) => live.say(`thread ${thread}`, text),
 });
 
+/** The rule for a word. Only a call to the outside has one. */
+const ruleFor = operation({
+  label: "harness.ruleFor",
+  input: z.object({ thread: z.string(), word: z.custom<Word>() }),
+  depends: { threads: threadsSlot.required, rule: ruleSlot.required },
+  run: async ({ threads, rule }, { input: { thread, word } }): Promise<Rule> => {
+    if (word.kind !== "want") return "ask";
+    const { project = "" } = (await threads.load(thread)) ?? {};
+    return rule.run({ input: { project, call: word.call.name } });
+  },
+});
+
 /** What a host says about a thread that it has. */
 export const hostSays = operation({
   label: "harness.hostSays",
   input: z.object({ thread: z.string(), host: z.string(), says: z.custom<HostSays>() }),
-  depends: { change, rules, limits: limitsSlot.required, hosts: hosts.required },
+  depends: { change, ruleFor, limits: limitsSlot.required, hosts: hosts.required },
   run: async (deps, { input: { thread: id, host, says }, clock }): Promise<Changed> => {
-    const { change, rules, limits, hosts } = deps;
+    const { change, ruleFor, limits, hosts } = deps;
     if (says.kind === "write") {
       const { word } = says;
-      const rule = (word.kind === "want" && rules[word.call.name]) || "ask";
+      const rule = await ruleFor.run({ input: { thread: id, word } });
       return change.run({ input: { id, input: { ...says, rule } } });
     }
 
@@ -403,12 +418,26 @@ export const follow = operation({
   },
 });
 
+/** The program that knows this call makes it. */
+const makeCall = operation({
+  label: "harness.makeCall",
+  input: z.custom<Effect>(),
+  depends: { acts: actSlot.all },
+  run: async ({ acts }, { input }): Promise<Acted> => {
+    for (const act of acts) {
+      const acted = await act.run({ input });
+      if (acted) return acted;
+    }
+    return { end: "failed", text: `Nobody here can "${input.name}".` };
+  },
+});
+
 /** Makes one call to the outside, in its time or never. */
 const callOutside = operation({
   label: "harness.callOutside",
   input: z.object({ thread: z.string(), effect: z.custom<Effect>() }),
-  depends: { act: actSlot.required, change },
-  run: async ({ act, change }, { input: { thread, effect }, clock, signal, log, obs }) => {
+  depends: { makeCall, change },
+  run: async ({ makeCall, change }, { input: { thread, effect }, clock, signal, log, obs }) => {
     obs.event("call", { thread, effect: effect.id });
     const left = effect.until - clock.currentTimeMillis();
     if (left <= 0) return;
@@ -419,7 +448,7 @@ const callOutside = operation({
       () => over.abort(new Error("The time for this call is over.")),
       () => undefined,
     );
-    const got = await act.settle({ input: effect, signal: over.signal });
+    const got = await makeCall.settle({ input: effect, signal: over.signal });
     over.abort();
     if (got.status !== "success") {
       log.warn("harness: nobody knows if a call happened", { thread, effect: effect.id });
@@ -442,10 +471,11 @@ export const harness = capsule({
     live: liveSlot.required,
     limits: limitsSlot.required,
     list: listSlot.required,
-    act: actSlot.required,
+    /** Each makes the calls to the outside that it knows. */
+    acts: actSlot.all,
     hosts: hosts.required,
     agent: agent.required,
-    rules,
+    rule: ruleSlot.required,
   },
   exports: {
     send,

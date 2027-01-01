@@ -1,10 +1,11 @@
 import { operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { Body, Joined, Line, Saved, Thread } from "@/thread/shapes";
+import type { Body, Call, Joined, Line, Saved, Thread } from "@/thread/shapes";
 
 import { agentSlot, type Heard, type Said, type Talk } from "./agent";
 import { type Lease, openLease, readSlot } from "./lease";
+import type { Hears, Told } from "./wishes";
 
 // One run: one start of an agent, for one turn of a thread.
 
@@ -20,6 +21,11 @@ export const saveSlot = tag<
 /** Brings the files of a save into the folder of a thread: all of them, or none. */
 export const bringSlot = tag<Operation.Handle<Promise<Joined>, { thread: Thread; from: string }>>({
   label: "host.bring",
+});
+
+/** From now on, this run hears what its container wants. It answers a stop. */
+export const listenSlot = tag<Operation.Handle<() => void, { thread: string; hears: Hears }>>({
+  label: "host.listen",
 });
 
 /** All lines after this one. */
@@ -141,12 +147,29 @@ const bringIn = operation({
   },
 });
 
+/** A call that something in the container wants. None: you must answer first, and the run ends. */
+const wishFor = operation({
+  label: "run.wishFor",
+  input: z.object({ lease: z.custom<Lease>(), call: z.custom<Call>() }),
+  depends: { linesAfter },
+  run: async ({ linesAfter }, { input: { lease, call } }): Promise<Told> => {
+    const { id, last: after } = lease.thread();
+    if (!(await lease.say({ kind: "want", call }))) return undefined;
+    await lease.when((thread) => !thread.turn?.effect);
+    if (lease.over.aborted) return undefined;
+
+    const lines = await linesAfter.run({ input: { thread: id, after } });
+    return lines.map((line) => line.body).findLast((body) => body.kind === "outcome");
+  },
+});
+
 /** Starts the agent, talks with it, and stops it. After this it does not work any more. */
 const workWith = operation({
   label: "run.workWith",
   input: z.object({ lease: z.custom<Lease>(), trace: z.string() }),
-  depends: { bringIn, startAgent, talkWith },
-  run: async ({ bringIn, startAgent, talkWith }, { input: { lease, trace } }) => {
+  depends: { bringIn, startAgent, talkWith, wishFor, listen: listenSlot.required },
+  run: async (deps, { input: { lease, trace } }) => {
+    const { bringIn, startAgent, talkWith, wishFor, listen } = deps;
     const { from } = lease.thread().turn?.task ?? {};
     if (from) {
       const { files, both } = await bringIn.run({ input: { lease, from: from.save } });
@@ -156,11 +179,20 @@ const workWith = operation({
       }
     }
 
+    // One after the other: a thread has one open call.
+    let last: Promise<unknown> = Promise.resolve();
+    const hears: Hears = (call) => {
+      const next = last.then(() => wishFor.run({ input: { lease, call } }));
+      last = next.catch(() => undefined);
+      return next;
+    };
+    const deaf = listen.run({ input: { thread: lease.thread().id, hears } });
     const talk = await startAgent.run({ input: { thread: lease.thread(), until: lease.over } });
     try {
       return await talkWith.run({ input: { lease, talk, trace } });
     } finally {
       await talk.return().catch(() => undefined);
+      deaf();
     }
   },
 });

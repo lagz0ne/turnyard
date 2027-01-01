@@ -191,7 +191,7 @@ const want = operation({
             now,
             question: {
               about: "may",
-              ask: `May it "${call.name} ${call.input}"?`,
+              ask: [`May it "${call.name} ${call.input}"?`, call.note].filter(Boolean).join(" "),
               choices: ["yes", "no"],
               call,
             },
@@ -388,7 +388,7 @@ export const look = operation({
     const effect = turn?.effect;
     if (!effect || question || effect.until > now) return { kind: "same" };
 
-    const { name, input } = effect;
+    const { name, input, note, data } = effect;
     return ask.run({
       input: {
         thread,
@@ -397,7 +397,7 @@ export const look = operation({
           about: "happened",
           ask: `Nobody knows if "${name} ${input}" happened. Did it?`,
           choices: ["it happened", "run it again", "skip it"],
-          call: { name, input },
+          call: { name, input, note, data },
           effect: effect.id,
         },
       },

@@ -28,7 +28,14 @@ export const taskShape = z.object({
 export type Task = z.infer<typeof taskShape>;
 
 /** A call to the outside that happens at most once, such as a push. */
-const callShape = z.object({ name: z.string(), input: z.string() });
+const callShape = z.object({
+  name: z.string(),
+  input: z.string(),
+  /** What a person must know before they say yes. */
+  note: z.optional(z.string()),
+  /** What only the program that makes the call reads. */
+  data: z.optional(z.string()),
+});
 
 export type Call = z.infer<typeof callShape>;
 

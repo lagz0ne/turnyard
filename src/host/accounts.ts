@@ -12,8 +12,8 @@ const dir = tag<string>({ label: "accounts.dir" });
 /** A name is a file name too, so it can be no path. */
 const nameShape = z.string().check(z.regex(/^[a-z0-9][a-z0-9-]*$/i));
 
-/** What `claude setup-token` prints. */
-const tokenShape = z.string().check(z.regex(/^sk-ant-oat[\w-]+$/));
+/** An API key, or what `claude setup-token` prints. */
+const tokenShape = z.string().check(z.regex(/^sk-ant-(api|oat)[\w-]+$/));
 
 const save = operation({
   label: "accounts.save",

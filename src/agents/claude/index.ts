@@ -33,13 +33,17 @@ const boxSlot = tag<Operation.Handle<Promise<Box>, { thread: Thread }>>({
 /** What it must know about this place. */
 const about = operation({
   label: "claude.about",
-  input: z.object({ hosts: z.custom<readonly string[]>() }),
+  input: z.object({ hosts: z.custom<readonly string[]>(), remote: z.boolean() }),
   run: (
     _,
-    { input: { hosts } },
+    { input: { hosts, remote } },
   ) => `You work on the tasks of a queue. The person is often away, and each question can wait for hours.
 Ask with AskUserQuestion, and only when the answer changes your work.
-You work in a container. Your work stays in your folder, and you cannot push it: the person does that.
+You work in a container. ${
+    remote
+      ? "`git fetch` and `git push` work. A push goes to the person first, who can say no: push only when the task asks for it."
+      : "Your folder has no remote repository, so you cannot push."
+  }
 The network reaches only these addresses: ${hosts.join(", ") || "none"}.`,
 });
 
@@ -177,7 +181,7 @@ const optionsOf = operation({
         ...box.env,
         ANTHROPIC_BASE_URL: box.url,
         // The gate takes this pass, and puts the sign-in in its place.
-        CLAUDE_CODE_OAUTH_TOKEN: box.pass,
+        [box.kind === "key" ? "ANTHROPIC_API_KEY" : "CLAUDE_CODE_OAUTH_TOKEN"]: box.pass,
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
         // When the provider is full, the thread waits and gives its place to another one.
         CLAUDE_CODE_MAX_RETRIES: "2",
@@ -187,7 +191,7 @@ const optionsOf = operation({
       systemPrompt: {
         type: "preset",
         preset: "claude_code",
-        append: about.run({ input: { hosts: box.hosts } }),
+        append: about.run({ input: { hosts: box.hosts, remote: box.remote } }),
       },
       tools: ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "WebSearch", "AskUserQuestion"],
       permissionMode: "acceptEdits",
@@ -271,6 +275,29 @@ const noteOf = operation({
   },
 });
 
+const ends = {
+  done: "It is done.",
+  failed: "It failed.",
+  refused: "The person said no.",
+  skipped: "It did not happen.",
+};
+
+/** What came of a call that ended the run before this one. */
+const newsOf = operation({
+  label: "claude.newsOf",
+  input: z.object({ lines: z.custom<readonly Line[]>() }),
+  run: (_, { input: { lines } }) => {
+    const bodies = lines.map((line) => line.body);
+    const since = bodies.slice(bodies.findLastIndex((body) => body.kind === "run") + 1);
+    const outcome = since.findLast((body) => body.kind === "outcome");
+    const asked = bodies.findLast((body) => body.kind === "question")?.question;
+    if (!outcome || !asked || !("call" in asked)) return undefined;
+
+    const { name, input } = asked.call;
+    return `About your "${name} ${input}": ${ends[outcome.end]} ${outcome.text}`.trim();
+  },
+});
+
 /** Gives a program its first words. After an answer it goes on by itself, and needs none. */
 const brief = operation({
   label: "claude.brief",
@@ -280,8 +307,8 @@ const brief = operation({
     lines: z.custom<readonly Line[]>(),
     known: z.string(),
   }),
-  depends: { wordId, noteOf },
-  run: async ({ wordId, noteOf }, { input: { program, thread, lines, known } }) => {
+  depends: { wordId, noteOf, newsOf },
+  run: async ({ wordId, noteOf, newsOf }, { input: { program, thread, lines, known } }) => {
     const tasks = lines.flatMap(({ body }) => (body.kind === "task" ? [body.task] : []));
     const fresh = tasks.filter(
       (task) => !known.includes(wordId.run({ input: { thread, task: task.id } })),
@@ -292,8 +319,10 @@ const brief = operation({
 
     const { resumes_deferred_tool: goesOn } = await program.messages.initializationResult();
     if (goesOn || fresh.length) return;
+    const news = newsOf.run({ input: { lines } });
+    const stopped = "You were stopped in the middle of this task.";
     await program.say(
-      "You were stopped in the middle of this task. Look at what is done, and go on.",
+      `${stopped} ${news ?? "Look at what is done,"} ${news ? "Go" : "and go"} on.`,
     );
   },
 });

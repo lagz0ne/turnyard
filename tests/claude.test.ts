@@ -210,3 +210,11 @@ test("a container that an earlier server left behind ends first", slow, async ()
   expect(await send("a", "say Hello")).toMatchObject({ code: 0 });
   expect(containers(house.home)).toBe("");
 });
+
+test("with an API key it works the same way", slow, async () => {
+  const { model, send } = await begin({ token: "sk-ant-api03-false" });
+  const { code, out } = await send("a", "run echo hello; say Bye");
+  expect(code).toBe(0);
+  expect(out).toContain("hello");
+  expect([...model.keys]).toEqual(["sk-ant-api03-false"]);
+});
