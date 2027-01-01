@@ -65,6 +65,7 @@ api.allowed no writes{}
 api.allowed yes writes{}
 api.answer value writes{}
 api.changed value writes{}
+api.daysOf value writes{}
 api.drop value writes{page.grows}
 api.drop value writes{}
 api.events value writes{}
@@ -88,6 +89,7 @@ api.pause value writes{page.paused}
 api.pause value writes{}
 api.pauseList value writes{}
 api.phoneList value writes{}
+api.recordList value writes{}
 api.removeOneHost value writes{}
 api.removeOneKey value writes{}
 api.resume value writes{page.paused}
@@ -238,6 +240,7 @@ cli.phones value writes{}
 cli.print value writes{}
 cli.printer value writes{}
 cli.read value writes{}
+cli.records value writes{}
 cli.remove value writes{}
 cli.resume value writes{}
 cli.secondsOf value writes{}
@@ -245,6 +248,7 @@ cli.send value writes{}
 cli.sendTask value writes{}
 cli.showHost value writes{}
 cli.showPlaces value writes{}
+cli.showRecord value writes{}
 cli.showRuns value writes{}
 cli.showTimes value writes{}
 cli.showTokens value writes{}
@@ -551,6 +555,7 @@ harness.why value writes{}
 harness.whyNot value writes{}
 harness.whyNotOn value writes{}
 harness.worksOn value writes{}
+harness.writeDown value writes{}
 harness.wrongIn value writes{}
 host.past value writes{}
 host.run value writes{page.grows}
@@ -772,6 +777,7 @@ paste.take value writes{}
 pauses.accounts value writes{}
 pauses.list value writes{}
 pauses.now value writes{}
+pauses.turn value writes{page.paused}
 pauses.turn value writes{}
 payers.choose value writes{}
 payers.fit value writes{}
@@ -824,6 +830,16 @@ projects.list value writes{}
 projects.needs value writes{}
 projects.rule value writes{}
 push.act value writes{}
+records.addAll value writes{}
+records.compare value writes{}
+records.idOf value writes{}
+records.keep value writes{}
+records.last value writes{}
+records.nameOf value writes{}
+records.signsOf value writes{}
+records.use value writes{}
+records.writeOne value writes{}
+records.writeUses value writes{}
 relay.findLost value writes{}
 relay.putInQueue value writes{}
 relay.round value writes{page.grows}

@@ -15,6 +15,7 @@ import { projects } from "@/host/projects";
 import { linkGate } from "@/link/gate";
 import { joins } from "@/link/joins";
 import { linkKeys } from "@/link/keys";
+import { records } from "@/records";
 import { memory } from "@/stores/memory";
 import { papers } from "@/stores/papers";
 
@@ -75,7 +76,13 @@ const makeGate = async (options: {
   const stores = memory();
   const paper = papers({ dir: home });
   const { signIns, parts } = makeAccounts(home);
-  const crew = joins({ book: paper.book, url: "http://127.0.0.1", own: "here" });
+  const written = records({ book: paper.book });
+  const crew = joins({
+    book: paper.book,
+    url: "http://127.0.0.1",
+    own: "here",
+    record: written.write,
+  });
   const work = projects({
     all: {
       shop: {
@@ -119,7 +126,7 @@ const makeGate = async (options: {
     stdout: { write: () => true },
   });
   const seen = exits({ file: process.env.TINKER_EXITS });
-  const capsules = [seen, door, stores, paper, ...parts, crew, work, sends, way];
+  const capsules = [seen, door, stores, paper, ...parts, written, crew, work, sends, way];
   const { clock } = options;
   const scope = await createScope(clock ? { capsules, clock } : { capsules }).ready;
   closers.push(() => scope.close());

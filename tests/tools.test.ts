@@ -14,6 +14,7 @@ import { type Servers, serversShape } from "@/mediator/shapes";
 import { numbers } from "@/numbers";
 import type { Sums } from "@/numbers/shape";
 import { pauses } from "@/pauses";
+import { records } from "@/records";
 import { memory } from "@/stores/memory";
 import { harness } from "@/thread/harness";
 import type { Effect, Call, Rule, Task } from "@/thread/shapes";
@@ -107,9 +108,13 @@ const begin = async ({
   });
   const store = memory();
   const counts = numbers({ keep: unkept });
-  const held = pauses({ book: makePapers().book, live: store.live });
+  const { book } = makePapers();
+  const written = records({ book });
+  const held = pauses({ book, live: store.live, record: written.write });
   const core = harness({
     pauses: held.now,
+    record: written.write,
+    used: written.use,
     threads: store.threads,
     queue: store.queue,
     timers: store.timers,
@@ -127,7 +132,7 @@ const begin = async ({
     count: counts.count,
   });
   const wanted = wishes();
-  const others = mediator({ servers, wire: far, key: around.key });
+  const others = mediator({ servers, wire: far, key: around.key, used: written.use });
   const own = tools({
     agents: around.agents,
     wish: around.wish,
@@ -146,6 +151,7 @@ const begin = async ({
       around,
       store,
       held,
+      written,
       core,
       wanted,
       others,

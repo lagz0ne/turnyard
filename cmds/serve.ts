@@ -50,6 +50,7 @@ import { days } from "@/numbers/days";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
 import { pauses } from "@/pauses";
+import { records } from "@/records";
 import { acts } from "@/restore/acts";
 import { lastRestore } from "@/restore/last";
 import { lock } from "@/stores/lock";
@@ -175,11 +176,13 @@ await run(async ({ env, stdout, signal }) => {
   const second = codexProgram({ dir: join(home, "codex"), source: SOURCE, ...from });
   const plans = codexPlan({ program: second.load, env });
   const open = publicUrl ?? `http://127.0.0.1:${port}`;
-  const crew = joins({ book, url: open, own: name });
+  const written = records({ book });
+  const crew = joins({ book, url: open, own: name, record: written.write });
   const back = lastRestore({ book });
-  const first = createScope({ signal, capsules: [...stores, crew, back] });
+  const first = createScope({ signal, capsules: [...stores, written, crew, back] });
   const pass = await first.run(crew.claim, { input: { place: seat }, signal });
   const since = await first.run(back.since, { signal });
+  await first.run(written.compare, { input: { server: name, settings: settings.data }, signal });
   await first.close();
   const outgoing = acts({ objects: notes, temp: join(home, "temp") });
   // When the gate runs alone, this server is a machine for it, as each other one.
@@ -190,7 +193,7 @@ await run(async ({ env, stdout, signal }) => {
     pass: plans.pass,
     far: far.read,
   });
-  const held = pauses({ book, live: live });
+  const held = pauses({ book, live, record: written.write });
   const payer = payers({
     paused: held.accounts,
     project: work.find,
@@ -201,7 +204,12 @@ await run(async ({ env, stdout, signal }) => {
     signIn: signIns.read,
   });
   const sealed = keys({ dir: join(home, "servers") });
-  const others = mediator({ servers: settings.data.servers, wire: fetch, key: sealed.read });
+  const others = mediator({
+    servers: settings.data.servers,
+    wire: fetch,
+    key: sealed.read,
+    used: written.use,
+  });
   const core = harness({
     threads: store.threads,
     queue: store.queue,
@@ -218,6 +226,8 @@ await run(async ({ env, stdout, signal }) => {
     rule: work.rule,
     choose: payer.choose,
     pauses: held.now,
+    record: written.write,
+    used: written.use,
     server: name,
     count: counts.count,
   });
@@ -353,6 +363,7 @@ await run(async ({ env, stdout, signal }) => {
     works: signIns.works,
   });
   const doors = phones({
+    record: written.write,
     book,
     url: open,
     key,
@@ -389,6 +400,7 @@ await run(async ({ env, stdout, signal }) => {
     }),
   );
   const chat = slack({
+    record: written.write,
     book,
     url: open,
     site: "https://api.slack.com/apps",
@@ -486,8 +498,9 @@ await run(async ({ env, stdout, signal }) => {
     ...bridges,
     chat,
   ];
-  const allies = programs({ book });
+  const allies = programs({ book, record: written.write });
   const hooks = webhooks({
+    record: written.write,
     book,
     places: settings.data.webhooks,
     wire: fetch,
@@ -513,6 +526,8 @@ await run(async ({ env, stdout, signal }) => {
     find: core.find,
     alarms: wrong.all,
     numbers: diary.last,
+    records: written.last,
+    used: written.use,
     read: core.read,
     follow: core.follow,
     why: core.why,
@@ -600,6 +615,7 @@ await run(async ({ env, stdout, signal }) => {
       "/link/*",
       "/gate/*",
       "/numbers",
+      "/records",
       "/hosts",
       "/hosts/*",
       "/phones",
@@ -644,6 +660,7 @@ await run(async ({ env, stdout, signal }) => {
       payer,
       crew,
       held,
+      written,
       own,
       watched,
       inside,

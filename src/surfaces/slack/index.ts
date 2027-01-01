@@ -2,6 +2,7 @@ import type { Handler } from "@tinkered/bun";
 import { capsule, operation, resource, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { recordSlot } from "@/records/shape";
 import { isAlone, serverName } from "@/stores/alone";
 import { openBell } from "@/stores/bell";
 import { bookSlot, limitsSlot, liveSlot, type Row } from "@/stores/slots";
@@ -180,6 +181,7 @@ export const slack = capsule({
     api: api.required,
     wire: wire.required,
     paper: paperSlot.required,
+    record: recordSlot.required,
     known: knownSlot.required,
     projects: projects.required,
     find: findSlot.required,

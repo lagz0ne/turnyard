@@ -1,6 +1,7 @@
 import { capsule, operation, resource, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { recordSlot } from "@/records/shape";
 import { isAlone, serverName } from "@/stores/alone";
 import { openBell } from "@/stores/bell";
 import { bookSlot, limitsSlot, liveSlot, type Row } from "@/stores/slots";
@@ -78,9 +79,10 @@ const add = operation({
     live: liveSlot.required,
     readHooks,
     changeHooks,
+    record: recordSlot.required,
   },
   run: async (deps, { input, random }): Promise<Added> => {
-    const { places, state, live, readHooks, changeHooks } = deps;
+    const { places, state, live, readHooks, changeHooks, record } = deps;
     const { thread: id, url, want, after, by } = input;
     const origin = URL.canParse(url) ? new URL(url).origin : undefined;
     if (origin === undefined || !places.includes(origin)) {
@@ -98,6 +100,8 @@ const add = operation({
     const hook: Hook = { id: random.uuid(), thread: id, url, want, by, secret, told };
     await changeHooks.run({ input: { change: (hooks) => [...hooks, hook] } });
     await live.say(ROWS, "");
+    const fact = { kind: "rule", what: `A webhook to ${origin} started`, by, thread: id } as const;
+    await record.run({ input: { fact } });
     return { kind: "added", id: hook.id, secret };
   },
 });
@@ -115,11 +119,15 @@ const list = operation({
 const remove = operation({
   label: "webhooks.remove",
   input: z.object({ thread: z.string(), id: z.string() }),
-  depends: { readHooks, changeHooks },
-  run: async ({ readHooks, changeHooks }, { input: { thread, id } }) => {
+  depends: { readHooks, changeHooks, record: recordSlot.required },
+  run: async ({ readHooks, changeHooks, record }, { input: { thread, id } }) => {
     const fits = (hook: Hook) => hook.id === id && hook.thread === thread;
-    if (!(await readHooks.run()).some(fits)) return false;
+    const had = (await readHooks.run()).find(fits);
+    if (!had) return false;
+
     await changeHooks.run({ input: { change: (hooks) => hooks.filter((hook) => !fits(hook)) } });
+    const what = `A webhook to ${new URL(had.url).origin} ended`;
+    await record.run({ input: { fact: { kind: "rule", what, thread } } });
     return true;
   },
 });
@@ -258,6 +266,7 @@ export const webhooks = capsule({
     limits: limitsSlot.required,
     /** The name of this server: only one of them calls. */
     server: serverName.required,
+    record: recordSlot.required,
   },
   exports: { add, list, remove },
   hooks: {

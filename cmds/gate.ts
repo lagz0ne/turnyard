@@ -14,6 +14,7 @@ import { models } from "@/host/models";
 import { projects, settingsShape } from "@/host/projects";
 import { linkGate } from "@/link/gate";
 import { joins } from "@/link/joins";
+import { records } from "@/records";
 import { openStores } from "@/stores/open";
 
 import { envShape, SOURCE } from "./env";
@@ -57,7 +58,8 @@ await run(async ({ env, stdout, signal }) => {
     enter: plans.enter,
     pass: plans.pass,
   });
-  const crew = joins({ book, url: `http://127.0.0.1:${port}`, own: name });
+  const diary = records({ book });
+  const crew = joins({ book, url: `http://127.0.0.1:${port}`, own: name, record: diary.write });
   const sends = models({
     providers: { claude: anthropic, codex: openai, chatgpt },
     wire: fetch,
@@ -82,6 +84,6 @@ await run(async ({ env, stdout, signal }) => {
   });
   return createScope({
     signal,
-    capsules: [door, ...stores, work, parts, program, plans, signIns, crew, sends, way],
+    capsules: [door, ...stores, work, parts, program, plans, signIns, diary, crew, sends, way],
   });
 });

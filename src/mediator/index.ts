@@ -7,6 +7,7 @@ import {
 import { capsule, operation, resource, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { usedSlot } from "@/records/shape";
 import type { Acted } from "@/thread/change";
 import type { Effect } from "@/thread/shapes";
 
@@ -142,8 +143,9 @@ const ruleOf = operation({
 const callTool = operation({
   label: "mediator.callTool",
   input: calledShape,
-  depends: { connect },
-  run: async ({ connect }, { input: { server, tool, args }, signal }) => {
+  depends: { connect, used: usedSlot.required },
+  run: async ({ connect, used }, { input: { project, server, tool, args }, signal }) => {
+    used.run({ input: { what: `${server} ${tool}`, by: `project ${project}` } });
     const until = AbortSignal.any([signal, AbortSignal.timeout(SLOW)]);
     const line = await connect.settle({ input: { name: server, until } });
     if (line.status !== "success") {
@@ -247,6 +249,7 @@ export const mediator = capsule({
     wire: wire.required,
     /** The sign-in for a server. */
     key: keySlot.required,
+    used: usedSlot.required,
   },
   exports: { offer, use, act, look, list },
 });

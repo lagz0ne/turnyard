@@ -1,6 +1,7 @@
 import { capsule, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { recordSlot } from "@/records/shape";
 import { changePaper } from "@/stores/book";
 import { bookSlot } from "@/stores/slots";
 
@@ -45,8 +46,8 @@ const all = operation({
 const add = operation({
   label: "programs.add",
   input: z.object({ name: z.string(), may: z.array(rightShape) }),
-  depends: { changePaper, hashOf },
-  run: async ({ changePaper, hashOf }, { input: { name, may }, clock }) => {
+  depends: { changePaper, hashOf, record: recordSlot.required },
+  run: async ({ changePaper, hashOf, record }, { input: { name, may }, clock }) => {
     const bytes = crypto.getRandomValues(new Uint8Array(32));
     const key = `turnyard_${Buffer.from(bytes).toString("base64url")}`;
     const one = { name, may, at: clock.currentTimeMillis(), hash: hashOf.run({ input: key }) };
@@ -59,6 +60,9 @@ const add = operation({
         },
       },
     });
+
+    const what = `"${name}" got a key: ${may.join(", ")}`;
+    await record.run({ input: { fact: { kind: "rule", what } } });
     return key;
   },
 });
@@ -73,8 +77,8 @@ const list = operation({
 const remove = operation({
   label: "programs.remove",
   input: z.object({ name: z.string() }),
-  depends: { all, changePaper },
-  run: async ({ all, changePaper }, { input: { name } }) => {
+  depends: { all, changePaper, record: recordSlot.required },
+  run: async ({ all, changePaper, record }, { input: { name } }) => {
     if (!(await all.run()).some((one) => one.name === name)) return false;
 
     await changePaper.run({
@@ -84,6 +88,8 @@ const remove = operation({
           JSON.stringify(keptShape.parse(JSON.parse(text)).filter((one) => one.name !== name)),
       },
     });
+    const what = `The key of "${name}" ended`;
+    await record.run({ input: { fact: { kind: "rule", what } } });
     return true;
   },
 });
@@ -101,6 +107,6 @@ const who = operation({
 
 export const programs = capsule({
   label: "programs",
-  config: { book: bookSlot.required },
+  config: { book: bookSlot.required, record: recordSlot.required },
   exports: { add, list, remove, who },
 });

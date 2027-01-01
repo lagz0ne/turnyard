@@ -10,6 +10,7 @@ import type { Sums } from "@/numbers/shape";
 import { board } from "@/page/contract";
 import { told } from "@/page/told";
 import { pauses } from "@/pauses";
+import { records } from "@/records";
 import { memory } from "@/stores/memory";
 import { harness } from "@/thread/harness";
 import type { Effect } from "@/thread/shapes";
@@ -67,9 +68,12 @@ const makeCore = async () => {
     }),
   });
   const counts = numbers({ keep: unkept });
-  const held = pauses({ book, live: store.live });
+  const written = records({ book });
+  const held = pauses({ book, live: store.live, record: written.write });
   const core = harness({
     pauses: held.now,
+    record: written.write,
+    used: written.use,
     ...store,
     queue,
     acts: [],
@@ -103,7 +107,15 @@ const makeCore = async () => {
   });
   const scope = await createScope({
     clock,
-    capsules: [exits({ file: process.env.TINKER_EXITS }), store, counts, held, core, wrong],
+    capsules: [
+      exits({ file: process.env.TINKER_EXITS }),
+      store,
+      counts,
+      written,
+      held,
+      core,
+      wrong,
+    ],
   }).ready;
   closers.push(() => scope.close());
 

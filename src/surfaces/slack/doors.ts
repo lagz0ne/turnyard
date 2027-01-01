@@ -1,6 +1,8 @@
 import { operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { recordSlot } from "@/records/shape";
+
 import { call, callWith, nameOf } from "./call";
 import { changeKept, readKept, writeKept } from "./kept";
 
@@ -137,8 +139,9 @@ const whoShape = z.object({ user_id: z.string(), team_id: z.string(), team: z.st
 const connect = operation({
   label: "slack.connect",
   input: z.object({ secret: z.string(), token: z.string() }),
-  depends: { callWith, askApp, writeKept, askPerson },
-  run: async ({ callWith, askApp, writeKept, askPerson }, { input: { secret, token }, signal }) => {
+  depends: { callWith, askApp, writeKept, askPerson, record: recordSlot.required },
+  run: async (deps, { input: { secret, token }, signal }) => {
+    const { callWith, askApp, writeKept, askPerson, record } = deps;
     const got = await callWith.run({ input: { token, method: "auth.test", fields: {} }, signal });
     if (got.kind === "no" || !secret) {
       return askApp.run({ input: { why: "Slack did not accept these. Copy them again." } });
@@ -147,6 +150,8 @@ const connect = operation({
     const { user_id: bot, team_id: team, team: place } = whoShape.parse(got.body);
     const app = { token, secret, bot, team, place };
     await writeKept.run({ input: { kept: { app } } });
+    const what = `Slack is connected: ${place}`;
+    await record.run({ input: { fact: { kind: "rule", what } } });
     return askPerson.run();
   },
 });
@@ -155,8 +160,16 @@ const connect = operation({
 export const door = operation({
   label: "slack.door",
   input: z.object({ request: z.instanceof(Request) }),
-  depends: { known: knownSlot.required, url: url.required, show, connect, writeKept },
-  run: async ({ known, url, show, connect, writeKept }, { input: { request }, signal }) => {
+  depends: {
+    known: knownSlot.required,
+    url: url.required,
+    show,
+    connect,
+    writeKept,
+    record: recordSlot.required,
+  },
+  run: async (deps, { input: { request }, signal }) => {
+    const { known, url, show, connect, writeKept, record } = deps;
     const who = await known.run({ input: { cookie: request.headers.get("cookie") } });
     if (who === undefined) {
       return new Response(null, { status: 303, headers: { location: new URL("/in", url).href } });
@@ -166,6 +179,7 @@ export const door = operation({
     const sent = new URLSearchParams(await request.text());
     if (sent.has("off")) {
       await writeKept.run({ input: { kept: {} } });
+      await record.run({ input: { fact: { kind: "rule", what: "Slack is off" } } });
       return show.run();
     }
 
@@ -178,9 +192,9 @@ export const door = operation({
 export const meet = operation({
   label: "slack.meet",
   input: z.object({ user: z.string(), channel: z.string(), text: z.string() }),
-  depends: { readKept, hashOf, nameOf, changeKept, call },
+  depends: { readKept, hashOf, nameOf, changeKept, call, record: recordSlot.required },
   run: async (deps, { input: { user, channel, text }, clock, signal }) => {
-    const { readKept, hashOf, nameOf, changeKept, call } = deps;
+    const { readKept, hashOf, nameOf, changeKept, call, record } = deps;
     const [, given] = /^me\s+([0-9a-f]{8})$/i.exec(text.trim()) ?? [];
     const { code } = await readKept.run();
     if (given === undefined || !code || code.until < clock.currentTimeMillis()) return false;
@@ -190,6 +204,8 @@ export const meet = operation({
     await changeKept.run({
       input: { change: ({ app }) => ({ app, person: { id: user, name } }) },
     });
+    const what = `"${name ?? user}" gives work in Slack`;
+    await record.run({ input: { fact: { kind: "rule", what } } });
     const fields = { channel, text: "Now I know you. Write me a task, here or in a channel." };
     await call.run({ input: { method: "chat.postMessage", fields }, signal });
     return true;

@@ -1,6 +1,7 @@
 import { capsule, operation, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { recordSlot } from "@/records/shape";
 import { changePaper } from "@/stores/book";
 import { bookSlot } from "@/stores/slots";
 import { HERE } from "@/thread/numbers";
@@ -133,8 +134,9 @@ const invite = operation({
 const join = operation({
   label: "joins.join",
   input: z.object({ code: z.string() }),
-  depends: { changeCodes, names, hashOf, write },
-  run: async ({ changeCodes, names, hashOf, write }, { input: { code }, clock }) => {
+  depends: { changeCodes, names, hashOf, write, record: recordSlot.required },
+  run: async (deps, { input: { code }, clock }) => {
+    const { changeCodes, names, hashOf, write, record } = deps;
     const used = hashOf.run({ input: code });
     let name: string | undefined;
     await changeCodes.run({
@@ -152,6 +154,8 @@ const join = operation({
     const key = `${crypto.randomUUID()}${crypto.randomUUID()}`;
     const one = { name, at: clock.currentTimeMillis(), hash: hashOf.run({ input: key }) };
     await write.run({ input: { change: (all) => [...all, one] } });
+    const what = `The machine "${name}" joined`;
+    await record.run({ input: { fact: { kind: "rule", what } } });
     return { name, key };
   },
 });
@@ -172,10 +176,12 @@ const known = operation({
 const remove = operation({
   label: "joins.remove",
   input: z.object({ name: z.string() }),
-  depends: { names, write },
-  run: async ({ names, write }, { input: { name } }) => {
+  depends: { names, write, record: recordSlot.required },
+  run: async ({ names, write, record }, { input: { name } }) => {
     if (!(await names.run()).includes(name)) return false;
     await write.run({ input: { change: (all) => all.filter((one) => one.name !== name) } });
+    const what = `The key of the machine "${name}" ended`;
+    await record.run({ input: { fact: { kind: "rule", what } } });
     return true;
   },
 });
@@ -225,6 +231,11 @@ const claim = operation({
 
 export const joins = capsule({
   label: "joins",
-  config: { book: bookSlot.required, url: url.required, own: own.required },
+  config: {
+    book: bookSlot.required,
+    url: url.required,
+    own: own.required,
+    record: recordSlot.required,
+  },
   exports: { invite, join, known, names, remove, claim },
 });

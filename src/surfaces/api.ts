@@ -5,6 +5,7 @@ import { z } from "zod/mini";
 import type { Alarm } from "@/alarms/shape";
 import { DAYS, type Sums } from "@/numbers/shape";
 import { type Paused, pausedShape } from "@/pauses";
+import { type Recorded, usedSlot } from "@/records/shape";
 import type { Row } from "@/stores/slots";
 import type { Phone } from "@/surfaces/phones";
 import { type Need, type Program, type Right, rightShape } from "@/surfaces/programs";
@@ -51,6 +52,10 @@ const findSlot = tag<Op<Promise<readonly Row[]>, { project?: string | undefined 
 });
 
 const alarmsSlot = tag<Op<Promise<readonly Alarm[]>, void>>({ label: "api.alarms" });
+
+const recordsSlot = tag<Op<Promise<readonly Recorded[]>, { days: number }>>({
+  label: "api.records",
+});
 
 const numbersSlot = tag<Op<Promise<Sums>, { days: number }>>({ label: "api.numbers" });
 
@@ -371,16 +376,36 @@ const resume = operation({
 });
 
 /** How well the last days went. */
+/** How many days a call asks for. None: it is no good number. */
+const daysOf = operation({
+  label: "api.daysOf",
+  input: asked,
+  run: (_, { input: { url } }) => {
+    const days = Number(url.searchParams.get("days") ?? 1);
+    return Number.isInteger(days) && days >= 1 && days <= DAYS ? days : undefined;
+  },
+});
+
 const numbers = operation({
   label: "api.numbersOf",
   input: asked,
-  depends: { last: numbersSlot.required, no },
-  run: async ({ last, no }, { input: { url } }) => {
-    const given = z
-      .object({ days: z.int().check(z.gte(1), z.lte(DAYS)) })
-      .safeParse({ days: Number(url.searchParams.get("days") ?? 1) });
-    if (!given.success) return no.run({ input: { status: 400, why: `1 to ${DAYS} days.` } });
-    return Response.json({ sums: await last.run({ input: given.data }) });
+  depends: { last: numbersSlot.required, daysOf, no },
+  run: async ({ last, daysOf, no }, { input }) => {
+    const days = daysOf.run({ input });
+    if (days === undefined) return no.run({ input: { status: 400, why: `1 to ${DAYS} days.` } });
+    return Response.json({ sums: await last.run({ input: { days } }) });
+  },
+});
+
+/** Who was allowed what. */
+const records = operation({
+  label: "api.recordList",
+  input: asked,
+  depends: { last: recordsSlot.required, daysOf, no },
+  run: async ({ last, daysOf, no }, { input }) => {
+    const days = daysOf.run({ input });
+    if (days === undefined) return no.run({ input: { status: 400, why: `1 to ${DAYS} days.` } });
+    return Response.json({ records: await last.run({ input: { days } }) });
   },
 });
 
@@ -607,6 +632,7 @@ const routes: readonly (readonly [need: Need, method: string, path: string, op: 
   ["own", "POST", "/threads/:thread/on", on],
   ["send", "POST", "/threads/:thread/go", go],
   ["read", "GET", "/numbers", numbers],
+  ["own", "GET", "/records", records],
   ["read", "GET", "/hosts", hosts],
   ["own", "POST", "/hosts/look", look],
   ["own", "POST", "/hosts", addHost],
@@ -664,15 +690,17 @@ const isOwn = operation({
 const allowed = operation({
   label: "api.allowed",
   input: z.object({ header: z.nullable(z.string()), need: z.custom<Need>() }),
-  depends: { isOwn, who: whoSlot.required },
-  run: async ({ isOwn, who }, { input: { header, need } }) => {
+  depends: { isOwn, who: whoSlot.required, used: usedSlot.required },
+  run: async ({ isOwn, who, used }, { input: { header, need } }) => {
     const text = header ?? "";
     if (isOwn.run({ input: { header: text } })) return { kind: "yes" } as const;
 
     const program = await who.run({ input: { key: text.replace(/^Bearer /, "") } });
     if (!program) return { kind: "no", status: 401, why: "The key is missing or wrong." } as const;
     const { name, may } = program;
-    if (need !== "own" && may.includes(need)) return { kind: "yes", program: name } as const;
+    const can = need !== "own" && may.includes(need);
+    used.run({ input: { what: can ? need : `refused: ${need}`, by: `the key "${name}"` } });
+    if (can) return { kind: "yes", program: name } as const;
     const why = `The key "${name}" may not do this. It may: ${may.join(", ")}.`;
     return { kind: "no", status: 403, why } as const;
   },
@@ -697,6 +725,9 @@ export const api = capsule({
     find: findSlot.required,
     alarms: alarmsSlot.required,
     numbers: numbersSlot.required,
+    /** Who was allowed what, and the use of each key. */
+    records: recordsSlot.required,
+    used: usedSlot.required,
     read: readSlot.required,
     follow: followSlot.required,
     why: whySlot.required,

@@ -1,6 +1,7 @@
 import { capsule, operation, resource, type Operation, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { recordSlot } from "@/records/shape";
 import { changePaper } from "@/stores/book";
 import { bookSlot, liveSlot } from "@/stores/slots";
 import { tellAll } from "@/thread/hint";
@@ -78,9 +79,15 @@ const accounts = operation({
 const turn = operation({
   label: "pauses.turn",
   input: z.extend(pausedShape, { by: z.string(), on: z.boolean() }),
-  depends: { changePaper, memory, tellAll, live: liveSlot.required },
+  depends: {
+    changePaper,
+    memory,
+    tellAll,
+    live: liveSlot.required,
+    record: recordSlot.required,
+  },
   run: async (deps, { input: { kind, name, by, on }, clock }) => {
-    const { changePaper, memory, tellAll, live } = deps;
+    const { changePaper, memory, tellAll, live, record } = deps;
     const at = clock.currentTimeMillis();
     await changePaper.run({
       input: {
@@ -100,11 +107,14 @@ const turn = operation({
     await tellAll.run({ input: { kind: "pauses" } });
     // Machines wait for this ring.
     if (!on) await live.say("work", "");
+
+    const what = `${on ? "Paused" : "Resumed"}: ${kind === "all" ? "all new work" : `${kind} ${name}`}`;
+    await record.run({ input: { fact: { kind: "rule", what, by } } });
   },
 });
 
 export const pauses = capsule({
   label: "pauses",
-  config: { book: bookSlot.required, live: liveSlot.required },
+  config: { book: bookSlot.required, live: liveSlot.required, record: recordSlot.required },
   exports: { list, now, accounts, turn },
 });

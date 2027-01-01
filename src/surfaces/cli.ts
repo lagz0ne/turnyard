@@ -9,6 +9,7 @@ import { z } from "zod/mini";
 import { alarmShape } from "@/alarms/shape";
 import { sumsShape } from "@/numbers/shape";
 import { upTo } from "@/numbers/sums";
+import { recordShape } from "@/records/shape";
 import { rowShape } from "@/stores/slots";
 import { factShape } from "@/thread/crew";
 import {
@@ -52,6 +53,7 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
   turnyard list [--project <name>]     all threads: which one needs you?
   turnyard why <thread>                why does it wait?
   turnyard numbers [--days 7]          how well did it go today, or in these days?
+  turnyard records [--days 7]          who said yes, used a key, or changed a rule? (UTC)
   turnyard hosts [--look]              what works on each machine, and what is missing?
       --look       look now, not at the last look
       --add <name>     a code for a new machine    --remove <name>  forget one
@@ -1101,6 +1103,39 @@ const use = operation({
   },
 });
 
+/** One fact on two lines at most: a phone shows it too. */
+const showRecord = operation({
+  label: "cli.showRecord",
+  input: z.object({ record: recordShape }),
+  run: (_, { input: { record } }) => {
+    const { kind, what, by, thread, last, times } = record;
+    const when = new Date(last).toISOString().slice(0, 16).replace("T", " ");
+    const who = [by && `by ${by}`, thread && `in ${thread}`, times > 1 && `${times} times`];
+    const rest = who.filter(Boolean).join(", ");
+    return `${when}  ${kind.padEnd(4)}  ${what}${rest ? `\n${" ".repeat(24)}${rest}` : ""}`;
+  },
+});
+
+/** Who was allowed what: each yes, each use of a key, and each changed rule. */
+const showRecords = operation({
+  label: "cli.records",
+  input: words,
+  depends: { call, print, showRecord },
+  run: async ({ call, print, showRecord }, { input: { flags } }) => {
+    const days = z.optional(z.string()).parse(flags.days) ?? "1";
+    const got = await call.run({ input: { path: `/records?days=${encodeURIComponent(days)}` } });
+    const { records } = z.object({ records: z.array(recordShape) }).parse(await got.json());
+    if (flags.json) {
+      print.run({ input: { text: JSON.stringify({ records }) } });
+      return 0;
+    }
+
+    const all = records.map((record) => showRecord.run({ input: { record } }));
+    print.run({ input: { text: all.join("\n") || "Nothing is written down yet." } });
+    return 0;
+  },
+});
+
 const TIMES = [
   ["start", "to start"],
   ["first", "first word"],
@@ -1246,6 +1281,7 @@ const commands = {
   list: { least: 0, options: { project: text, json } },
   why: { least: 1, options: { json } },
   numbers: { least: 0, options: { days: text, json } },
+  records: { least: 0, options: { days: text, json } },
   hosts: { least: 0, options: { look: yes, add: text, remove: text, json } },
   phone: { least: 1, options: { json } },
   phones: { least: 0, options: { forget: text, json } },
@@ -1273,6 +1309,7 @@ const names = z.enum([
   "list",
   "why",
   "numbers",
+  "records",
   "hosts",
   "phone",
   "phones",
@@ -1325,6 +1362,7 @@ const command = operation({
     list,
     why,
     numbers,
+    records: showRecords,
     hosts,
     phone,
     phones,

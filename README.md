@@ -746,6 +746,21 @@ tokens: 3.1M read, 94% from the cache,
   52K written
 ```
 
+**Who was allowed what?** `turnyard records` shows today, and `--days 7` the last week:
+
+```text
+2027-01-01 16:20  yes   yes: git push
+                        by you, in shop-1
+2027-01-01 16:04  key   read
+                        by the key "ci", 12 times
+2027-01-01 09:31  rule  "ci" got a key: read
+```
+
+- **yes:** each answer to a push, or to another call to the outside.
+- **key:** each use of a program key, an account or the key of an MCP server. Also a call that was refused.
+- **rule:** who signed in, which machine joined, what you paused, and what changed in `turnyard.json`.
+- It never has your words or a key in it. The times are in UTC.
+
 The numbers are about all runs together. They never say which thread it was, and they never have your words.
 
 ## Traces

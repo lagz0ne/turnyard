@@ -49,6 +49,7 @@ import { days } from "@/numbers/days";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
 import { pauses } from "@/pauses";
+import { records } from "@/records";
 import { acts } from "@/restore/acts";
 import { lastRestore } from "@/restore/last";
 import { memory } from "@/stores/memory";
@@ -117,12 +118,14 @@ const outsideOf = ({
   agent = claude ? "claude" : "script",
   maker = fetch,
   webhooks: places = [],
+  rules = {},
 }: {
   claude?: string;
   agent?: string;
   maker?: typeof fetch;
   webhooks?: string[];
-}) => ({ provider: claude ?? "http://127.0.0.1:9", usual: agent, maker, places });
+  rules?: Record<string, unknown>;
+}) => ({ provider: claude ?? "http://127.0.0.1:9", usual: agent, maker, places, rules });
 
 /** One server of more, on the same stores. */
 type Among = { name: string; postgres: string; nats: string; files?: string | undefined };
@@ -198,9 +201,13 @@ const makeChat = ({ url = "", wire = fetch, projects = ["home"] }: Partial<Chat>
 type Github = { person: string; hub: { url: string; wire: typeof fetch } };
 
 /** The ways to sign in to the page. */
-const makeDoors = (book: Resource.Handle<Book>, by?: Github) => {
+const makeDoors = (
+  book: Resource.Handle<Book>,
+  record: ReturnType<typeof records>["write"],
+  by?: Github,
+) => {
   const url = "http://127.0.0.1";
-  const doors = phones({ book, url, key: KEY, github: Boolean(by) });
+  const doors = phones({ book, url, key: KEY, github: Boolean(by), record });
   if (!by) return { doors, people: [] };
 
   const people = github({
@@ -274,10 +281,16 @@ export const makeGuests = (all: Record<string, unknown> = {}) =>
 /** The door to the MCP servers of other people. */
 const makeOthers = (
   home: string,
+  used: ReturnType<typeof records>["use"],
   { servers = {}, far = fetch }: { servers?: Record<string, unknown>; far?: typeof fetch },
 ) => {
   const sealed = keys({ dir: join(home, "servers") });
-  const others = mediator({ servers: serversShape.parse(servers), wire: far, key: sealed.read });
+  const others = mediator({
+    servers: serversShape.parse(servers),
+    wire: far,
+    key: sealed.read,
+    used,
+  });
   return { sealed, others };
 };
 
@@ -333,11 +346,13 @@ export const makeHouse = async (
     webhooks?: string[];
     /** The folder of a server that stopped. */
     home?: string | undefined;
+    /** What `turnyard.json` says. */
+    rules?: Record<string, unknown>;
     /** It is one of more servers. */
     among?: Among;
   } = {},
 ) => {
-  const { provider, usual, maker, places } = outsideOf(options);
+  const { provider, usual, maker, places, rules } = outsideOf(options);
   const {
     name,
     home,
@@ -391,16 +406,23 @@ export const makeHouse = async (
   });
   const plans = codexPlan({ program: second.load, env: { ...machine, ...options.codex } });
   const signIns = accounts({ dir: join(home, "accounts"), enter: plans.enter, pass: plans.pass });
-  const crew = joins({ book, url: "https://turnyard.example", own: name });
+  const written = records({ book });
+  const crew = joins({
+    book,
+    url: "https://turnyard.example",
+    own: name,
+    record: written.write,
+  });
   const back = lastRestore({ book });
   const first = createScope({
-    capsules: [exits({ file: process.env.TINKER_EXITS }), ...stores, crew, back],
+    capsules: [exits({ file: process.env.TINKER_EXITS }), ...stores, written, crew, back],
   });
   await first.run(crew.claim, { input: { place: seat } });
   const since = await first.run(back.since);
+  await first.run(written.compare, { input: { server: name, settings: rules } });
   await first.close();
   const outgoing = acts({ objects: notes, temp: join(home, "temp") });
-  const held = pauses({ book, live: here.live });
+  const held = pauses({ book, live: here.live, record: written.write });
   const payer = payers({
     paused: held.accounts,
     project: work.find,
@@ -410,7 +432,7 @@ export const makeHouse = async (
     guests: mine.list,
     signIn: signIns.read,
   });
-  const { sealed, others } = makeOthers(home, options);
+  const { sealed, others } = makeOthers(home, written.use, options);
   const diary = days({ book });
   const counts = numbers({ keep: diary.keep });
   const core = harness({
@@ -429,6 +451,8 @@ export const makeHouse = async (
     rule: work.rule,
     choose: payer.choose,
     pauses: held.now,
+    record: written.write,
+    used: written.use,
     server: name,
     count: counts.count,
   });
@@ -556,9 +580,10 @@ export const makeHouse = async (
     looked: core.hostLooked,
     pressed: core.pressed,
   });
-  const { doors, people } = makeDoors(book, options.github);
+  const { doors, people } = makeDoors(book, written.write, options.github);
   const { url: slackAt, wire: slackWire, projects: named } = makeChat(options.chat);
   const chat = slack({
+    record: written.write,
     book,
     url: "https://turnyard.example",
     site: "https://api.slack.com/apps",
@@ -672,8 +697,9 @@ export const makeHouse = async (
     ...bridges,
     chat,
   ];
-  const allies = programs({ book });
+  const allies = programs({ book, record: written.write });
   const hooks = webhooks({
+    record: written.write,
     book,
     places,
     wire: fetch,
@@ -699,6 +725,8 @@ export const makeHouse = async (
     find: core.find,
     alarms: wrong.all,
     numbers: diary.last,
+    records: written.last,
+    used: written.use,
     read: core.read,
     follow: core.follow,
     why: core.why,
@@ -776,6 +804,7 @@ export const makeHouse = async (
       "/threads",
       "/threads/*",
       "/numbers",
+      "/records",
       "/pauses",
       "/keys",
       "/keys/*",
@@ -816,6 +845,7 @@ export const makeHouse = async (
     payer,
     crew,
     held,
+    written,
     gitDoor,
     shown,
     machines,

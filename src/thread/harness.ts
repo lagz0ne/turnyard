@@ -3,6 +3,7 @@ import { z } from "zod/mini";
 
 import { countSlot } from "@/numbers/shape";
 import { type Pauses, pausesSlot } from "@/pauses";
+import { recordSlot, usedSlot } from "@/records/shape";
 import { serverName } from "@/stores/alone";
 import { openBell } from "@/stores/bell";
 import { limitsSlot, listSlot, liveSlot, queueSlot, threadsSlot, timersSlot } from "@/stores/slots";
@@ -791,6 +792,9 @@ export const harness = capsule({
     server: serverName.required,
     /** Counts how well it goes. */
     count: countSlot.required,
+    /** Each yes, and each account that paid. */
+    record: recordSlot.required,
+    used: usedSlot.required,
   },
   exports: {
     send,

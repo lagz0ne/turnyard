@@ -10,6 +10,7 @@ import { wishes } from "@/host/wishes";
 import { numbers } from "@/numbers";
 import type { Sums } from "@/numbers/shape";
 import { type Paused, pauses } from "@/pauses";
+import { records } from "@/records";
 import { restore } from "@/restore";
 import { lastRestore } from "@/restore/last";
 import { memory, type Yard } from "@/stores/memory";
@@ -400,9 +401,12 @@ export const makeWorld = async (
         write: (paper: Parameters<typeof to.write>[0]) => through(() => to.write(paper)),
       }),
     });
-    const held = pauses({ book, live });
+    const written = records({ book });
+    const held = pauses({ book, live, record: written.write });
     const core = harness({
       pauses: held.now,
+      record: written.write,
+      used: written.use,
       threads,
       queue,
       timers,
@@ -432,7 +436,7 @@ export const makeWorld = async (
       grow: core.grow,
       count: counts.count,
     });
-    const parts = [store, counts, held, core, box, ...own];
+    const parts = [store, counts, written, held, core, box, ...own];
     const scope = await createScope({
       clock: time.clock,
       random,

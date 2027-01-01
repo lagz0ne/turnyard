@@ -2,6 +2,7 @@ import type { Handler } from "@tinkered/bun";
 import { capsule, operation, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { recordSlot } from "@/records/shape";
 import { changePaper } from "@/stores/book";
 import { bookSlot } from "@/stores/slots";
 
@@ -105,10 +106,14 @@ const list = operation({
 const forget = operation({
   label: "phones.forget",
   input: z.object({ id: z.string() }),
-  depends: { read, write },
-  run: async ({ read, write }, { input: { id } }) => {
-    if (!(await read.run()).some((phone) => phone.id === id)) return false;
-    await write.run({ input: { change: (kept) => kept.filter((phone) => phone.id !== id) } });
+  depends: { read, write, record: recordSlot.required },
+  run: async ({ read, write, record }, { input: { id } }) => {
+    const phone = (await read.run()).find((one) => one.id === id);
+    if (!phone) return false;
+
+    await write.run({ input: { change: (kept) => kept.filter((one) => one.id !== id) } });
+    const what = `"${phone.name}" must sign in again`;
+    await record.run({ input: { fact: { kind: "rule", what } } });
     return true;
   },
 });
@@ -160,12 +165,13 @@ const who = operation({
 const admit = operation({
   label: "phones.admit",
   input: z.object({ name: z.string() }),
-  depends: { write, hashOf, url: url.required },
-  run: async ({ write, hashOf, url }, { input: { name }, clock }) => {
+  depends: { write, hashOf, url: url.required, record: recordSlot.required },
+  run: async ({ write, hashOf, url, record }, { input: { name }, clock }) => {
     const value = `${crypto.randomUUID()}${crypto.randomUUID()}`;
     const hash = hashOf.run({ input: value });
     const phone = { id: hash.slice(0, 8), name, at: clock.currentTimeMillis(), hash };
     await write.run({ input: { change: (kept) => [...kept, phone] } });
+    await record.run({ input: { fact: { kind: "rule", what: `"${name}" signed in` } } });
 
     const cookie = new Bun.Cookie({
       name: COOKIE,
@@ -264,6 +270,7 @@ export const phones = capsule({
     url: url.required,
     key: key.required,
     github: github.required,
+    record: recordSlot.required,
   },
   exports: { invite, list, forget, known, who, admit, paper },
   hooks: {

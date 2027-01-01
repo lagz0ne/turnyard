@@ -2,6 +2,7 @@ import { operation, resource, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { countSlot } from "@/numbers/shape";
+import { recordSlot, usedSlot } from "@/records/shape";
 import { ringNear } from "@/stores/bell";
 import { limitsSlot, liveSlot, threadsSlot } from "@/stores/slots";
 
@@ -41,6 +42,27 @@ export type Changed =
   | { readonly kind: "same"; readonly thread: Thread }
   | { readonly kind: "no"; readonly why: string; readonly thread?: Thread };
 
+/** Writes down who said yes or no to a call to the outside, and which account paid for a run. Not your
+ * words: a question of the agent is not in it. */
+const writeDown = operation({
+  label: "harness.writeDown",
+  input: z.object({ before: z.optional(z.custom<Thread>()), step: z.custom<Step>() }),
+  depends: { record: recordSlot.required, used: usedSlot.required },
+  run: async ({ record, used }, { input: { before, step } }) => {
+    const { id } = step.thread;
+    const { question } = before ?? {};
+    for (const { body } of step.lines) {
+      if (body.kind === "run" && body.account !== undefined) {
+        used.run({ input: { what: `account ${body.account}`, by: id } });
+      }
+
+      if (body.kind !== "answer" || !question || !("call" in question)) continue;
+      const what = `${body.value}: ${question.call.name}`;
+      await record.run({ input: { fact: { kind: "yes", what, by: body.by, thread: id } } });
+    }
+  },
+});
+
 /** After a step is written: what must happen soon. All of it can get lost. */
 const after = operation({
   label: "harness.after",
@@ -53,9 +75,10 @@ const after = operation({
     news,
     tellAll,
     ringNear,
+    writeDown,
   },
   run: async (deps, { input: { before, step } }) => {
-    const { live, limits, count, calls, news, tellAll, ringNear } = deps;
+    const { live, limits, count, calls, news, tellAll, ringNear, writeDown } = deps;
     const { thread, act, tell, lines } = step;
     const host = before?.lease.host;
     if (act) {
@@ -73,10 +96,12 @@ const after = operation({
     await live.say(`thread ${thread.id}`, "");
     const { id, last } = thread;
     await tellAll.run({ input: { kind: "step", thread: id, after: before?.last ?? 0, last } });
-    if (!tell) return;
-
-    news.add(id);
-    ringNear.run({ input: { topic: "outbox" } });
+    if (tell) {
+      news.add(id);
+      ringNear.run({ input: { topic: "outbox" } });
+    }
+    // Last: the work goes on also when it cannot be written down.
+    await writeDown.run({ input: { before, step } });
   },
 });
 
