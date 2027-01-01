@@ -131,7 +131,7 @@ type Github = { person: string; hub: { url: string; wire: typeof fetch } };
 /** The ways to sign in to the page. */
 const makeDoors = (home: string, by?: Github) => {
   const url = "http://127.0.0.1";
-  const doors = phones({ file: join(home, "phones.json"), url, github: Boolean(by) });
+  const doors = phones({ file: join(home, "phones.json"), url, key: KEY, github: Boolean(by) });
   if (!by) return { doors, people: [] };
 
   const people = github({
@@ -451,7 +451,7 @@ export const makeHouse = async (
     read: core.read,
     row: core.row,
     live: here.live,
-    known: doors.known,
+    known: doors.who,
     want: ringer.want,
     projects: { home: { accounts: ["work"], machines: options.machines ?? ["box"] } },
     usual,

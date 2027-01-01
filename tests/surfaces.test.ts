@@ -158,6 +158,14 @@ test("the words grow for someone who looks, and a terminal hears the state", asy
   expect(await traces()).not.toContain("three");
 });
 
+test("words with control characters can not play with your terminal", async () => {
+  const { line } = await house();
+  const bad = "say A\u001b]52:QQ==\u0007B\u009b2JC\rD\tE";
+  const got = await line(["send", "a", bad, "--wait"], { looks: true });
+  expect(got.out).toContain("\nA]52:QQ==B2JCD\tE\n");
+  expect(got.note).not.toContain("\u0007");
+});
+
 test("wrong words, a wrong key, and no server", async () => {
   const { line } = await house();
   expect(await line(["help"])).toMatchObject({

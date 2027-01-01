@@ -7,6 +7,8 @@ const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
 export default defineConfig({
   resolve: { alias: { "@": at("src") } },
+  // The tests run on Bun. Without this, half of OpenTUI would be its copy for Node.
+  ssr: { resolve: { conditions: ["bun"], externalConditions: ["bun"] } },
   test: { include: ["tests/**/*.test.ts"] },
   fmt: {
     ignorePatterns: ["docs/page/**", "model/**", "!model/rules.ts", "SPEC.md"],

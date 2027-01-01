@@ -13,6 +13,8 @@ import { z } from "zod/mini";
 const file = tag<string>({ label: "phones.file" });
 /** The address of the page, as your phone sees it. */
 const url = tag<string>({ label: "phones.url" });
+/** The key of the server. Who has it may do all. */
+const key = tag<string>({ label: "phones.key" });
 /** You can sign in with GitHub too. */
 const github = tag<boolean>({ label: "phones.github" });
 
@@ -101,6 +103,19 @@ const forget = operation({
   },
 });
 
+/** A terminal shows the key of the server, as the command line does. It is no phone. */
+const isKey = operation({
+  label: "phones.isKey",
+  input: z.object({ given: z.string() }),
+  depends: { key: key.required, hashOf },
+  run: ({ key, hashOf }, { input: { given } }) => {
+    const [one, other] = [given, `Bearer ${key}`].map((input) =>
+      Buffer.from(hashOf.run({ input })),
+    );
+    return one !== undefined && other !== undefined && crypto.timingSafeEqual(one, other);
+  },
+});
+
 /** The phone that sends this cookie. */
 const known = operation({
   label: "phones.known",
@@ -113,6 +128,22 @@ const known = operation({
     const phone = (await read.run()).find((one) => one.hash === hash);
     return phone && { id: phone.id, name: phone.name };
   },
+});
+
+/** Who opens the socket of the page: a phone with its cookie, or a person in a terminal. */
+const who = operation({
+  label: "phones.who",
+  input: z.object({
+    cookie: z.nullable(z.string()),
+    /** The `authorization` header, and the name that came with it, in base64url. */
+    key: z.nullable(z.string()),
+    by: z.nullable(z.string()),
+  }),
+  depends: { known, isKey },
+  run: async ({ known, isKey }, { input: { cookie, key, by } }) =>
+    key && isKey.run({ input: { given: key } })
+      ? { id: "terminal", name: Buffer.from(by ?? "", "base64url").toString() || "you" }
+      : known.run({ input: { cookie } }),
 });
 
 /** Signs in the phone that asks. Call it only when you know who that is. */
@@ -212,8 +243,8 @@ server:</p><p><code>turnyard phone</code></p>`;
 
 export const phones = capsule({
   label: "phones",
-  config: { file: file.required, url: url.required, github: github.required },
-  exports: { invite, list, forget, known, admit, paper },
+  config: { file: file.required, url: url.required, key: key.required, github: github.required },
+  exports: { invite, list, forget, known, who, admit, paper },
   hooks: {
     async start({ next }): Promise<Handler> {
       await next();

@@ -263,7 +263,12 @@ await run(async ({ env, stdout, signal }) => {
     needs: work.needs,
     works: signIns.works,
   });
-  const doors = phones({ file: join(home, "phones.json"), url: open, github: Boolean(person) });
+  const doors = phones({
+    file: join(home, "phones.json"),
+    url: open,
+    key,
+    github: Boolean(person),
+  });
   const hub = { api: "https://api.github.com", wire: fetch };
   const people = person
     ? [
@@ -310,7 +315,7 @@ await run(async ({ env, stdout, signal }) => {
     read: core.read,
     row: core.row,
     live: here.live,
-    known: doors.known,
+    known: doors.who,
     want: ringer.want,
     projects: settings.data.projects,
     usual: agent,

@@ -67,8 +67,11 @@ const liveSlot = tag<Resource.Handle<Live>>({ label: "desk.live" });
 /** A phone or computer that is signed in. */
 type Viewer = { readonly id: string; readonly name: string };
 
-/** The phone or computer with this cookie. None: nobody signed in there. */
-const knownSlot = tag<Op<Promise<Viewer | undefined>, { cookie: string | null }>>({
+/** What somebody shows: the cookie of a browser, or the key, as a terminal has it. */
+type Papers = { cookie: string | null; key: string | null; by: string | null };
+
+/** Who shows these. None: nobody signed in there. */
+const knownSlot = tag<Op<Promise<Viewer | undefined>, Papers>>({
   label: "desk.known",
 });
 
@@ -130,7 +133,11 @@ const signedIn = operation({
   input: transport.hook.start,
   depends: { request: transport.request.required, known: knownSlot.required, lookAgain },
   run: async ({ request, known, lookAgain }, { input }) => {
-    const who = await known.run({ input: { cookie: request.headers.get("cookie") } });
+    const { headers } = request;
+    const key = headers.get("authorization");
+    const papers = { cookie: headers.get("cookie"), key, by: headers.get("turnyard-by") };
+
+    const who = await known.run({ input: papers });
     if (who === undefined) return input.refuse({ signIn: true });
     await lookAgain.run();
     return { tags: [viewer(who)] };

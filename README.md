@@ -6,7 +6,7 @@ You write tasks. Coding agents do them, one at a time in each thread. What needs
 
 - The core, the API and the command line.
 - The real Claude Code, in a container for each thread. A gate keeps your sign-in outside it, and a Git push waits for your yes.
-- The page for your phone.
+- The page for your phone, and the same in a terminal.
 - Tasks from the issues of your GitHub repositories.
 - An agent gives parts of its work to other agents, in new threads or old ones, and gets their results.
 - More than one machine, with one queue.
@@ -359,6 +359,30 @@ turnyard host
 - The server and the machines need the same version of their link. If not, the machine says so and gets no work. Then update the older one.
 - A proxy in front of the server must let large files through. Some stop at 100 MB.
 
+## Use it in a terminal app
+
+The app shows what the page shows, in a terminal:
+
+```sh
+turnyard app          # all threads
+turnyard app shop-1   # one thread
+```
+
+| Key                | What it does                                                                      |
+| ------------------ | --------------------------------------------------------------------------------- |
+| Enter              | Opens a thread, sends your words, or picks an answer.                             |
+| Ctrl+J             | A new line in your words.                                                         |
+| Ctrl+P             | All that you can do here: stop, change a task that waits, who pays, a new thread. |
+| Esc                | One step back.                                                                    |
+| Page Up, Page Down | Moves through the thread.                                                         |
+| Ctrl+C             | Closes the app. The agents go on.                                                 |
+
+- What you mark with the mouse is copied, also over SSH, when your terminal allows it.
+- In a wide terminal, the list stays beside the thread.
+- What you wrote and did not send is there the next time.
+- It uses the colors of your terminal.
+- For a server in another place, set `TURNYARD_URL` and `TURNYARD_KEY`.
+
 ## Use it from your phone
 
 The server listens only on its own machine. So you need a way to it over HTTPS. [Tailscale](https://tailscale.com/kb/1242/tailscale-serve) gives you one that only your own devices can reach:
@@ -479,6 +503,7 @@ The server reads `turnyard.json` when it starts. It makes a key in `key`, in its
 - `src/agents/`: Claude Code, Codex, the agents that speak ACP, and the script.
 - `image/`: what an agent finds in its container.
 - `src/page/`: the page: what it shows, and what it can do.
+- `src/term/`: the terminal app. It uses the parts of the page, and draws them with [OpenTUI](https://opentui.com).
 - `src/surfaces/`: the API, the command line, the messages to phones, the tasks from GitHub issues, and the sign-in of phones and with GitHub.
 - `cmds/`: the start files. Only they name a store, an agent or a surface.
 - `model/`: runs `decide` in each order of events, with proofs.

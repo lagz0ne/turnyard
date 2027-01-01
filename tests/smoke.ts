@@ -93,6 +93,39 @@ const trySecond = async () => {
   }
 };
 
+/** The terminal app, in a real terminal: you open a thread, write, and read the answer. */
+const tryApp = async () => {
+  let seen = "";
+  const shows = async (words: string) => {
+    for (let i = 0; i < 100 && !seen.includes(words); i++) await Bun.sleep(100);
+    must(seen.includes(words), `the terminal app shows "${words}"`);
+    seen = "";
+  };
+  const one = Bun.spawn([join(process.cwd(), file), "app", "app"], {
+    cwd: home,
+    env: { ...env, TERM: "xterm-256color" },
+    terminal: {
+      cols: 90,
+      rows: 24,
+      data: (_, data) => void (seen += Buffer.from(data).toString()),
+    },
+  });
+  try {
+    await shows("blue");
+    one.terminal?.write("\r");
+    await shows("Fine");
+
+    one.terminal?.write("say More\r");
+    await shows("done");
+
+    one.terminal?.write("\x03");
+    must((await one.exited) === 0, "the end of the terminal app");
+  } finally {
+    one.kill();
+    await one.exited;
+  }
+};
+
 const server = Bun.spawn([join(process.cwd(), file), "serve"], {
   cwd: home,
   env,
@@ -118,6 +151,9 @@ try {
     must(other.out.includes("(codex ") && other.code === 0, "a task for Codex");
   }
   must((await readdir(home)).includes("turnyard.db"), "its data");
+
+  await call("", "send", "app", "--agent", "script", "ask Which one? | blue | red; say Fine");
+  await tryApp();
   await trySecond();
 } finally {
   server.kill();

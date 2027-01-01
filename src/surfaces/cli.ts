@@ -6,23 +6,18 @@ import { z } from "zod/mini";
 
 import { rowShape } from "@/stores/slots";
 import { factShape } from "@/thread/looks";
-import {
-  type Body,
-  type Line,
-  lineShape,
-  taskShape,
-  type Thread,
-  threadShape,
-  type Tokens,
-} from "@/thread/shapes";
+import { type Body, type Line, lineShape, type Thread, threadShape } from "@/thread/shapes";
 import { awaits } from "@/thread/view";
 import type { Why } from "@/thread/why";
+
+import { lineText, plain } from "./line-text";
 
 // The command line. It only calls the API, so it can do what each other surface can do.
 
 const help = `turnyard: a queue of tasks in each thread, done by coding agents
 
   turnyard serve                       start the server, with a host in it
+  turnyard app [<thread>]              all threads in this terminal, as on the page
   turnyard setup [codex]               get Claude Code and the image of the containers, or Codex
   turnyard login <account>             keep an API key or the token of a plan on this machine
   turnyard send <thread> <words>       put a task in a thread
@@ -85,9 +80,9 @@ class Refused extends Error {}
 const print = operation({
   label: "cli.print",
   input: z.object({ text: z.string() }),
-  depends: { stdout: stdout.required },
-  run: ({ stdout }, { input: { text } }) => {
-    stdout.write(`${text}\n`);
+  depends: { plain, stdout: stdout.required },
+  run: ({ plain, stdout }, { input }) => {
+    stdout.write(`${plain.run({ input })}\n`);
   },
 });
 
@@ -135,113 +130,6 @@ const pathOf = operation({
   label: "cli.pathOf",
   input: z.object({ parts: z.array(z.string()) }),
   run: (_, { input: { parts } }) => `/${parts.map((part) => encodeURIComponent(part)).join("/")}`,
-});
-
-/** What a run read and wrote. New text costs the most, and text from the cache very little. */
-const tokensOf = operation({
-  label: "cli.tokensOf",
-  input: z.object({ tokens: z.custom<Tokens>() }),
-  run: (_, { input: { tokens } }) => {
-    const { fresh, written, cached, out, size } = tokens;
-    return `tokens: ${fresh + written} new, ${cached} from the cache, ${out} written, context ${size}`;
-  },
-});
-
-/** A session that goes on has no words of ours to name: it keeps its old ones. */
-const startOf = operation({
-  label: "cli.startOf",
-  input: z.object({ prompt: z.optional(z.string()) }),
-  run: (_, { input: { prompt } }) =>
-    prompt === undefined ? "  (starts)" : `  (starts, with our words ${prompt})`,
-});
-
-/** What runs, and who pays. */
-const runOf = operation({
-  label: "cli.runOf",
-  input: z.object({ body: z.custom<Extract<Body, { kind: "run" }>>() }),
-  run: (_, { input: { body } }) => {
-    const { agent, version, model, host, account, instead } = body;
-    const pays = account === undefined ? "" : `, ${account} pays`;
-    const runs = `  (${agent} ${version}, ${model}, on ${host}${pays})`;
-    if (!instead) return runs;
-
-    const why = { ended: "does not take calls any more", full: "is full" }[instead.why];
-    return `! The account "${instead.account}" ${why}. Now "${account}" pays.\n${runs}`;
-  },
-});
-
-/** A task of a person, or one that brings results. */
-const taskOf = operation({
-  label: "cli.taskOf",
-  input: z.object({ task: taskShape }),
-  run: (_, { input: { task } }) =>
-    task.results ? `> The results of ${task.results.join(", ")}` : `> ${task.text}`,
-});
-
-const movedOf = operation({
-  label: "cli.movedOf",
-  input: z.object({ body: z.custom<Extract<Body, { kind: "moved" }>>() }),
-  run: (_, { input: { body } }) => {
-    const more = body.lost ? ". The work after it is only on the old machine" : "";
-    return `  (from ${body.from} to ${body.to}, with its last save${more})`;
-  },
-});
-
-/** One line of a thread, for a person. */
-const show = operation({
-  label: "cli.show",
-  input: z.object({ thread: z.string(), body: z.custom<Body>() }),
-  depends: { taskOf, tokensOf, startOf, runOf, movedOf },
-  run: ({ taskOf, tokensOf, startOf, runOf, movedOf }, { input: { thread, body } }): string => {
-    switch (body.kind) {
-      case "task":
-        return taskOf.run({ input: { task: body.task } });
-      case "run":
-        return runOf.run({ input: { body } });
-      case "session":
-        return startOf.run({ input: { prompt: body.prompt } });
-      case "text":
-        return body.text;
-      case "did":
-        return `  ${body.by ? `[${body.by}] ` : ""}${body.name} ${body.input}: ${body.end}`;
-      case "work":
-        return `  ${body.name} ${body.what} ${body.state === "started" ? "..." : body.state}`;
-      case "used":
-        return `  (${tokensOf.run({ input: { tokens: body } })})`;
-      case "summary":
-        return "  (its context got too long: it goes on with a summary)";
-      case "saved":
-        return `  (saved ${body.commit.slice(0, 8)}${body.left.length ? `, without ${body.left.join(", ")}` : ""})`;
-      case "unsaved":
-        return `  (not saved, so another thread cannot take it: ${body.why})`;
-      case "joined":
-        return body.both.length
-          ? `  Both threads changed: ${body.both.join(", ")}`
-          : `  From ${body.from}: ${body.files.join(", ") || "nothing new"}`;
-      case "moved":
-        return movedOf.run({ input: { body } });
-      case "shared":
-        return body.threads.map(({ id, agent, text }) => `+ ${id} (${agent}) ${text}`).join("\n");
-      case "back":
-        return `  ${body.thread}: ${body.end.how}`;
-      case "wanted":
-        return `  ${body.name} ${body.input} ...`;
-      case "outcome":
-        return `  ${body.end}. ${body.text}`.trimEnd();
-      case "question": {
-        const { ask, choices } = body.question;
-        const picks = choices.map((choice, i) => `  ${i + 1}  ${choice}`);
-        const how = `  turnyard answer ${thread} ${choices.length ? "1" : "<words>"}`;
-        return [`? ${ask}`, ...picks, how].join("\n");
-      }
-      case "answer":
-        return `= ${body.value} (${body.by})`;
-      case "fault":
-        return `! ${body.why} (try ${body.tries})`;
-      case "close":
-        return `- ${body.end}. ${body.text}`.trimEnd();
-    }
-  },
 });
 
 /** The events of a stream, one after the other. */
@@ -327,17 +215,17 @@ const meaning = operation({
 const printer = operation({
   label: "cli.printer",
   input: z.object({ thread: z.string() }),
-  depends: { show, print, note: stderr.required, terminal },
-  run: ({ show, print, note, terminal }, { input: { thread } }) => {
+  depends: { lineText, plain, print, note: stderr.required, terminal },
+  run: ({ lineText, plain, print, note, terminal }, { input: { thread } }) => {
     let grew = false;
     return (seen: Seen) => {
       if ("line" in seen) {
         // The whole text comes in place of the text that grew.
         if (grew) note.write("\r\u001b[K");
         grew = false;
-        print.run({ input: { text: show.run({ input: { thread, body: seen.line.body } }) } });
+        print.run({ input: { text: lineText.run({ input: { thread, body: seen.line.body } }) } });
       } else if (terminal) {
-        note.write(seen.grow);
+        note.write(plain.run({ input: { text: seen.grow } }));
         grew = true;
       }
     };
@@ -840,9 +728,9 @@ const afterOf = operation({
 const read = operation({
   label: "cli.read",
   input: words,
-  depends: { call, pathOf, afterOf, waitFor, show, print },
+  depends: { call, pathOf, afterOf, waitFor, lineText, print },
   run: async (deps, { input }) => {
-    const { call, pathOf, afterOf, waitFor, show, print } = deps;
+    const { call, pathOf, afterOf, waitFor, lineText, print } = deps;
     const [thread = ""] = input.args;
     const path = pathOf.run({ input: { parts: ["threads", thread, "lines"] } });
     let after = afterOf.run({ input });
@@ -854,7 +742,7 @@ const read = operation({
       if (!lines.length) return 0;
 
       for (const line of lines) {
-        const text = show.run({ input: { thread, body: line.body } });
+        const text = lineText.run({ input: { thread, body: line.body } });
         print.run({ input: { text: input.flags.json ? JSON.stringify(line) : text } });
         after = line.n;
       }

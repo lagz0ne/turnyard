@@ -1,0 +1,567 @@
+import { capsule, data, operation, resource, tag } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import { api, board, type Start, type ThreadView } from "@/page/contract";
+import { blocks, hand, pages } from "@/page/hand";
+import { told } from "@/page/told";
+import { lineText } from "@/surfaces/line-text";
+import { type Tap, tapShape } from "@/thread/said";
+import type { Body } from "@/thread/shapes";
+import { type Way, wayShape } from "@/ways";
+
+// Where you are in the terminal app, and what you can do there. What you wrote and what you saw is in
+// `hand`, as on the page. The views read this and call it. They keep nothing.
+
+/** The thread that you look at. "" is a new one, and null is the list. */
+const at = data<string | null>({ label: "seat.at", initial: null });
+
+/** The line of the list with the mark. */
+const pick = data<string | null>({ label: "seat.pick", initial: null });
+
+/** The list of what you can do is open. */
+const menu = data<boolean>({ label: "seat.menu", initial: false });
+
+/** You answer in your own words, and not with a choice. */
+const own = data<boolean>({ label: "seat.own", initial: false });
+
+/** How a new thread starts. */
+const start = data<Start | null>({ label: "seat.start", initial: null });
+const way = data<Way | null>({ label: "seat.way", initial: null });
+
+/** Why the last thing did not happen. */
+const why = data<string>({ label: "seat.why", initial: "" });
+
+/** One more for each time that other words belong in the box. */
+const round = data<number>({ label: "seat.round", initial: 0 });
+
+/** What the words in the box are for. */
+export type Target = {
+  /** The name of the words in `hand`. */
+  readonly for: string;
+  readonly kind: "send" | "answer" | "edit";
+  readonly label: string;
+  /** The question, or the task. */
+  readonly id: string;
+};
+
+type Act =
+  | { readonly kind: "tap"; readonly tap: Tap }
+  | { readonly kind: "open"; readonly thread: string }
+  | { readonly kind: "edit"; readonly task: string; readonly text: string }
+  | { readonly kind: "how"; readonly how: "next" | "now" }
+  | { readonly kind: "start"; readonly start: Start }
+  | { readonly kind: "way"; readonly way: Way | null }
+  | { readonly kind: "earlier" };
+
+type Asked = NonNullable<ThreadView["question"]>;
+
+/** One thing that you can do, and what it means. */
+export type Choice = { readonly name: string; readonly note: string; readonly act: Act };
+
+const NO_ANSWER = "No answer from the server. Try again: it counts once.";
+
+/** Goes to a thread, to a new one, or to the list. You saw the one that you leave. */
+const open = operation({
+  label: "seat.open",
+  input: z.object({ thread: z.nullable(z.string()) }),
+  depends: {
+    at: at.controller,
+    menu: menu.controller,
+    own: own.controller,
+    why: why.controller,
+    look: hand.look,
+    edit: hand.edit,
+    arrive: told.arrive,
+  },
+  run: async ({ at, menu, own, why, look, edit, arrive }, { input: { thread } }) => {
+    const left = at.get();
+    if (left) look.run({ input: { thread: left } });
+    if (thread) look.run({ input: { thread } });
+
+    at.set(thread);
+    menu.set(false);
+    own.set(false);
+    why.set("");
+    edit.run({ input: { task: null } });
+
+    // With no link, the server hears it at the next key.
+    await arrive.settle({ input: { thread: thread || undefined } });
+  },
+});
+
+/** Says something to the thread. True: the server did it. */
+const say = operation({
+  label: "seat.say",
+  input: z.object({ thread: z.string(), tap: tapShape }),
+  depends: { tell: api["thread.tell"], why: why.controller },
+  run: async ({ tell, why }, { input }) => {
+    const got = await tell.settle({ input });
+    if (got.status !== "success") why.set(NO_ANSWER);
+    else why.set(got.value.kind === "no" ? got.value.why : "");
+    return got.status === "success" && got.value.kind === "done";
+  },
+});
+
+/** What you picked for a new thread. No pick: the usual one. */
+const freshOf = operation({
+  label: "seat.freshOf",
+  depends: { start, starts: board.starts, way },
+  run: ({ start, starts, way }) => {
+    const one = start ?? starts.get()[0];
+    return one && { ...one, way: way ?? undefined };
+  },
+});
+
+/** Sends a task. A new thread opens when the server has it. */
+const send = operation({
+  label: "seat.sendTask",
+  input: z.object({ for: z.string() }),
+  depends: {
+    send: hand.send,
+    freshOf,
+    way: way.controller,
+    why: why.controller,
+    round: round.controller,
+    open,
+  },
+  run: async ({ send, freshOf, way, why, round, open }, { input }) => {
+    const start = input.for === "" ? freshOf.run() : undefined;
+    const got = await send.settle({ input: { for: input.for, start } });
+    if (got.status !== "success") return why.set(NO_ANSWER);
+    if (got.value.kind === "no") return why.set(got.value.why);
+
+    why.set("");
+    way.set(null);
+    round.update((n) => n + 1);
+    if (input.for === "" && got.value.thread) {
+      await open.run({ input: { thread: got.value.thread } });
+    }
+  },
+});
+
+/** Gives an answer, or other words for a task that waits. */
+const reply = operation({
+  label: "seat.reply",
+  input: z.object({ thread: z.string(), to: z.custom<Target>() }),
+  depends: {
+    drafts: hand.drafts,
+    say,
+    clear: hand.clear,
+    edit: hand.edit,
+    own: own.controller,
+    round: round.controller,
+  },
+  run: async ({ drafts, say, clear, edit, own, round }, { input: { thread, to } }) => {
+    const text = drafts
+      .get()
+      .find((one) => one.for === to.for)
+      ?.text.trim();
+    if (!text) return;
+
+    const tap: Tap =
+      to.kind === "edit"
+        ? { kind: "edit", task: to.id, text }
+        : { kind: "answer", question: to.id, value: text };
+    if (!(await say.run({ input: { thread, tap } }))) return;
+
+    clear.run({ input: { for: to.for } });
+    edit.run({ input: { task: null } });
+    own.set(false);
+    round.update((n) => n + 1);
+  },
+});
+
+/** You are ready with the words in the box. */
+const submit = operation({
+  label: "seat.submit",
+  input: z.object({ thread: z.string(), to: z.custom<Target>() }),
+  depends: { send, reply },
+  run: ({ send, reply }, { input }) =>
+    input.to.kind === "send" ? send.run({ input: { for: input.thread } }) : reply.run({ input }),
+});
+
+const act = operation({
+  label: "seat.act",
+  input: z.object({ thread: z.string(), act: z.custom<Act>() }),
+  depends: {
+    menu: menu.controller,
+    start: start.controller,
+    way: way.controller,
+    round: round.controller,
+    say,
+    open,
+    change: hand.change,
+    edit: hand.edit,
+    earlier: hand.earlier,
+  },
+  run: async (deps, { input: { thread, act } }) => {
+    deps.menu.set(false);
+    switch (act.kind) {
+      case "tap":
+        await deps.say.run({ input: { thread, tap: act.tap } });
+        return;
+      case "open":
+        await deps.open.run({ input: { thread: act.thread } });
+        return;
+      case "edit":
+        deps.change.run({ input: { for: `edit ${act.task}`, text: act.text } });
+        deps.edit.run({ input: { task: act.task } });
+        deps.round.update((n) => n + 1);
+        return;
+      case "how":
+        deps.change.run({ input: { for: thread, how: act.how } });
+        return;
+      case "start":
+        deps.start.set(act.start);
+        return;
+      case "way":
+        deps.way.set(act.way);
+        return;
+      case "earlier":
+        deps.earlier.run({ input: { thread } });
+    }
+  },
+});
+
+/** One step back: from the menu, from your own words, from a change, then to the list. */
+const back = operation({
+  label: "seat.back",
+  depends: {
+    menu: menu.controller,
+    own: own.controller,
+    editing: hand.editing,
+    edit: hand.edit,
+    round: round.controller,
+    open,
+  },
+  run: async ({ menu, own, editing, edit, round, open }) => {
+    if (menu.get()) return menu.set(false);
+    if (own.get()) return own.set(false);
+    if (editing.get() === null) return open.run({ input: { thread: null } });
+
+    edit.run({ input: { task: null } });
+    round.update((n) => n + 1);
+  },
+});
+
+const toggle = operation({
+  label: "seat.toggle",
+  depends: { menu: menu.controller },
+  run: ({ menu }) => menu.update((open) => !open),
+});
+
+const mark = operation({
+  label: "seat.mark",
+  input: z.object({ thread: z.nullable(z.string()) }),
+  depends: { pick: pick.controller },
+  run: ({ pick }, { input: { thread } }) => pick.set(thread),
+});
+
+const speak = operation({
+  label: "seat.speak",
+  depends: { own: own.controller, round: round.controller },
+  run: ({ own, round }) => {
+    own.set(true);
+    round.update((n) => n + 1);
+  },
+});
+
+const WAYS = [
+  { name: "One task", note: "It does what you write", way: null },
+  { name: "Project chat", note: "It gives the work to other threads", way: "project-chat" },
+  { name: "Mission", note: "One goal, and a command that proves the end", way: "mission" },
+] as const satisfies readonly {
+  way: z.infer<typeof wayShape> | null;
+  name: string;
+  note: string;
+}[];
+
+/** How a new thread can start. */
+const startsOf = operation({
+  label: "seat.startsOf",
+  input: z.object({ starts: z.custom<readonly Start[]>() }),
+  run: (_, { input: { starts } }): Choice[] => [
+    ...WAYS.map(({ name, note, way }) => ({ name, note, act: { kind: "way", way } as const })),
+    ...starts.map((start) => ({
+      name: `${start.project} · ${start.agent}`,
+      note: "The project and the agent",
+      act: { kind: "start", start } as const,
+    })),
+  ],
+});
+
+/** Stop, go on, and if your next words go to the agent at once. */
+const runsOf = operation({
+  label: "seat.runsOf",
+  input: z.object({ state: z.custom<ThreadView>(), how: z.enum(["next", "now"]) }),
+  run: (_, { input: { state, how } }): Choice[] => {
+    const all: Choice[] = [];
+    const tap = (name: string, note: string, tap: Tap) =>
+      all.push({ name, note, act: { kind: "tap", tap } });
+    if (["runs", "waits"].includes(state.state)) tap("Stop", "Ends this task", { kind: "stop" });
+    if (state.children) {
+      const note = "This thread, and those that it started";
+      tap(`Stop all ${state.children + 1}`, note, { kind: "stop", all: true });
+    }
+    if (state.state === "stopped") tap("Go on", "With the tasks that wait", { kind: "go" });
+    if (state.state !== "runs") return all;
+
+    const next = how === "now" ? "next" : "now";
+    const name = next === "now" ? "Tell it now" : "Tell it after this task";
+    return [...all, { name, note: "Where your next words go", act: { kind: "how", how: next } }];
+  },
+});
+
+/** Who pays, and which machine works. */
+const placesOf = operation({
+  label: "seat.placesOf",
+  input: z.object({ state: z.custom<ThreadView>(), starts: z.custom<readonly Start[]>() }),
+  run: (_, { input: { state, starts } }): Choice[] => {
+    const mine = starts.find(
+      ({ project, agent }) => project === state.project && agent === state.agent,
+    );
+    const { accounts = [], machines = [] } = mine ?? {};
+    const pays = state.account ?? accounts[0];
+    return [
+      ...accounts
+        .filter((account) => account !== pays)
+        .map((account) => ({
+          name: `Let ${account} pay`,
+          note: "It reads all again",
+          act: { kind: "tap", tap: { kind: "use", account } } as const,
+        })),
+      ...machines
+        .filter((host) => machines.length > 1 && host !== state.place)
+        .map((host) => ({
+          name: `Work on ${host}`,
+          note: "Files that Git ignores stay behind",
+          act: { kind: "tap", tap: { kind: "on", host } } as const,
+        })),
+    ];
+  },
+});
+
+/** The tasks that wait. */
+const waitingOf = operation({
+  label: "seat.waitingOf",
+  input: z.object({ state: z.custom<ThreadView>() }),
+  run: (_, { input: { state } }): Choice[] =>
+    state.waiting.flatMap(({ id: task, text }, i) => {
+      const before = state.waiting[i - 1]?.id;
+      const drop: Choice = {
+        name: "Drop a task",
+        note: text,
+        act: { kind: "tap", tap: { kind: "drop", task } },
+      };
+
+      const all: Choice[] = [
+        { name: "Change a task", note: text, act: { kind: "edit", task, text } },
+        drop,
+      ];
+      if (before === undefined) return all;
+      const tap: Tap = { kind: "move", task, before };
+      return [...all, { name: "Move a task up", note: text, act: { kind: "tap", tap } }];
+    }),
+});
+
+const thread = tag<string>({ label: "seat.thread" });
+
+/** All that you can do in a thread. */
+export const choices = resource({
+  label: "seat.choices",
+  config: { thread: thread.required },
+  depends: ({ thread }) => ({
+    state: board.threads.of({ id: thread }),
+    draft: hand.drafts.of({ for: thread }),
+    pages: pages({ thread }),
+    starts: board.starts,
+    startsOf,
+    runsOf,
+    placesOf,
+    waitingOf,
+  }),
+  factory: (deps, { config }): readonly Choice[] => {
+    const starts = deps.starts.get();
+    if (config.thread === "") return deps.startsOf.run({ input: { starts } });
+    const fresh: Choice = {
+      name: "New thread",
+      note: "For other work",
+      act: { kind: "open", thread: "" },
+    };
+    const state = deps.state.get();
+    if (!state) return [fresh];
+
+    const how = deps.draft.get()?.how ?? "next";
+    const { parent } = state;
+    const up: Choice[] =
+      parent === undefined
+        ? []
+        : [
+            {
+              name: `Open ${parent}`,
+              note: "It started this",
+              act: { kind: "open", thread: parent },
+            },
+          ];
+    const earlier: Choice[] = deps.pages.get().more
+      ? [{ name: "Earlier lines", note: "", act: { kind: "earlier" } }]
+      : [];
+    return [
+      ...deps.runsOf.run({ input: { state, how } }),
+      ...deps.waitingOf.run({ input: { state } }),
+      ...deps.placesOf.run({ input: { state, starts } }),
+      ...up,
+      ...earlier,
+      fresh,
+    ];
+  },
+});
+
+/** A question takes your own words only when it comes from the agent. */
+const answerOf = operation({
+  label: "seat.answerOf",
+  input: z.object({ thread: z.string(), question: z.custom<Asked>(), own: z.boolean() }),
+  run: (_, { input: { thread, question, own } }) => {
+    const { id, about, choices } = question;
+    const open = about === "agent" && (own || !choices.length);
+    if (!open) return undefined;
+    return { for: `${thread} ${id}`, kind: "answer", label: "Your answer", id } as const;
+  },
+});
+
+/** What the box is for now. None: only a choice counts. */
+export const target = resource({
+  label: "seat.target",
+  config: { thread: thread.required },
+  depends: ({ thread }) => ({
+    state: board.threads.of({ id: thread }),
+    draft: hand.drafts.of({ for: thread }),
+    editing: hand.editing,
+    own,
+    answerOf,
+  }),
+  factory: (
+    { state, draft, editing, own, answerOf },
+    { config: { thread } },
+  ): Target | undefined => {
+    const send = { for: thread, kind: "send", id: "" } as const;
+    if (thread === "") return { ...send, label: "What do you want done?" };
+
+    const task = editing.get();
+    if (task !== null) {
+      return { for: `edit ${task}`, kind: "edit", label: "The words of this task", id: task };
+    }
+
+    const { question, state: does } = state.get() ?? {};
+    if (question) return answerOf.run({ input: { thread, question, own } });
+    const now = does === "runs" && draft.get()?.how === "now";
+    return { ...send, label: now ? "Tell it now" : "The next task" };
+  },
+});
+
+/** The first lines of a thread: its name, and what it does. */
+export const head = resource({
+  label: "seat.head",
+  config: { thread: thread.required },
+  depends: ({ thread }) => ({ state: board.threads.of({ id: thread }) }),
+  factory: ({ state }, { config: { thread } }) => {
+    const now = state.get();
+    if (!now) return { title: thread || "New thread", note: "" };
+
+    const { title, agent, account, place, parent, waiting } = now;
+    const waits = waiting.length ? `${waiting.length} wait: ${waiting[0]?.text}` : undefined;
+    const parts = [now.state, agent, account, place, parent && `for ${parent}`, waits];
+    return { title, note: parts.filter(Boolean).join(" · ") };
+  },
+});
+
+/** What you see of a line, and how it looks. */
+export type Row = {
+  readonly n: number;
+  readonly look: "words" | "mine" | "note" | "bad";
+  readonly text: string;
+  /** What comes after the words, such as how a task ended. */
+  readonly end?: string;
+};
+
+const rowOf = operation({
+  label: "seat.rowOf",
+  input: z.object({ thread: z.string(), n: z.number(), body: z.custom<Body>() }),
+  depends: { lineText },
+  run: ({ lineText }, { input: { thread, n, body } }): Row => {
+    const note = { n, look: "note", text: lineText.run({ input: { thread, body } }) } as const;
+    switch (body.kind) {
+      case "task":
+        return body.task.results ? note : { n, look: "mine", text: body.task.text };
+      case "answer":
+        return { n, look: "mine", text: body.value };
+      case "question":
+        return { n, look: "words", text: body.question.ask };
+      case "text":
+        return { n, look: "words", text: body.text };
+      case "close":
+        return { n, look: "words", text: body.text, end: body.end };
+      case "fault":
+      case "unsaved":
+        return { ...note, look: "bad" };
+      case "run":
+        return body.instead ? { ...note, look: "bad" } : note;
+      case "session":
+      case "did":
+      case "work":
+      case "used":
+      case "summary":
+      case "saved":
+      case "joined":
+      case "moved":
+      case "shared":
+      case "back":
+      case "wanted":
+      case "outcome":
+        return note;
+    }
+  },
+});
+
+const page = tag<number>({ label: "seat.page" });
+
+/** One page of a thread. Steps in a row are one line. */
+export const rows = resource({
+  label: "seat.rows",
+  config: { thread: thread.required, page: page.required },
+  depends: ({ thread, page }) => ({ all: blocks({ thread, page }), rowOf }),
+  factory: ({ all, rowOf }, { config: { thread } }): readonly Row[] =>
+    all.get().map((block) => {
+      const { n } = block;
+      if (block.kind === "line") {
+        return rowOf.run({ input: { thread, n, body: block.line.body } });
+      }
+
+      const { length } = block.steps;
+      const last = block.steps.at(-1);
+      const count = length === 1 ? "1 step" : `${length} steps`;
+      return { n, look: "note", text: `${count} · ${last?.name} ${last?.input}` };
+    }),
+});
+
+export const seat = capsule({
+  label: "seat",
+  exports: {
+    at,
+    pick,
+    menu,
+    own,
+    start,
+    way,
+    why,
+    round,
+    open,
+    say,
+    submit,
+    act,
+    back,
+    toggle,
+    mark,
+    speak,
+  },
+});
