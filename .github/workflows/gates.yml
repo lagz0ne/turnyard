@@ -82,16 +82,15 @@ jobs:
   # Bun makes machine code only for the system that it runs on. So each system makes its own file.
   file:
     needs: version
-    if: needs.version.outputs.new == 'yes' && (!github.event.repository.private || github.event_name == 'workflow_dispatch')
+    if: &new needs.version.outputs.new == 'yes' && (!github.event.repository.private || github.event_name == 'workflow_dispatch')
     strategy:
       matrix:
         include:
           - { on: ubuntu-latest, name: turnyard-linux-x64, agent: claude }
           - { on: ubuntu-24.04-arm, name: turnyard-linux-arm64, agent: claude }
-          - { on: macos-15, name: turnyard-darwin-arm64, agent: script }
     runs-on: ${{ matrix.on }}
     timeout-minutes: 15
-    steps:
+    steps: &make
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Bun 1.5.0
         run: npm install --global --allow-scripts=bun bun@1.5.0
@@ -105,6 +104,18 @@ jobs:
           name: ${{ matrix.name }}
           path: dist/${{ matrix.name }}
           retention-days: 3
+
+  # GitHub has few of these computers, and some days none is free. So the release does not wait for it.
+  mac:
+    needs: version
+    if: *new
+    strategy:
+      matrix:
+        include:
+          - { on: macos-15, name: turnyard-darwin-arm64, agent: script }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    steps: *make
 
   release:
     needs: [check, bwrap, version, file]
@@ -128,3 +139,25 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "Turnyard $VERSION" \
             --notes-file "docs/releases/$VERSION.md"
+
+  # The file for a Mac joins the release when it is made.
+  mac-release:
+    needs: [version, mac, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: turnyard-darwin-arm64
+          path: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.version.outputs.version }}
+        run: |
+          cd dist
+          gh release download "$TAG" --pattern SHA256SUMS
+          sha256sum turnyard-darwin-arm64 >> SHA256SUMS
+          gh release upload "$TAG" turnyard-darwin-arm64 SHA256SUMS --clobber
