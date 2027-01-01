@@ -25,12 +25,30 @@ afterEach(closeAll);
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
-const flush = async () => {
-  for (let i = 0; i < 20; i += 1) await new Promise((go) => setTimeout(go, 1));
+/** A clock that knows how often somebody went to sleep. */
+const makeNaps = () => {
+  const clock = makeTestClock({ now: Date.parse("2027-01-01T10:00:00Z") });
+  let naps = 0;
+  return {
+    clock: {
+      currentTimeMillis: () => clock.currentTimeMillis(),
+      currentTimeNanos: () => clock.currentTimeNanos(),
+      sleep: (ms: number, signal?: AbortSignal) => {
+        naps += 1;
+        return clock.sleep(ms, signal);
+      },
+    },
+    /** Time goes on, and the work that it wakes is done. */
+    pass: async (ms: number) => {
+      const before = naps;
+      clock.setTime(clock.currentTimeMillis() + ms);
+      await expect.poll(() => naps).toBeGreaterThan(before);
+    },
+  };
 };
 
 const makeDiary = async () => {
-  const clock = makeTestClock({ now: Date.parse("2027-01-01T10:00:00Z") });
+  const { clock, pass } = makeNaps();
   const dir = await mkdtemp(join(tmpdir(), "turnyard-numbers-"));
   const book = papers({ dir });
   const diary = days({ book: book.book });
@@ -56,10 +74,7 @@ const makeDiary = async () => {
     scope,
     counts,
     broken,
-    pass: async (ms: number) => {
-      clock.setTime(clock.currentTimeMillis() + ms);
-      await flush();
-    },
+    pass,
     last: (days: number) => scope.run(diary.last, { input: { days } }),
   };
 };
