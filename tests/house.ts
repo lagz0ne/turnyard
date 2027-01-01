@@ -9,6 +9,7 @@ import { type Clock, createScope } from "@tinkered/core";
 import { claude } from "@/agents/claude";
 import { kit } from "@/agents/claude/kit";
 import { codex } from "@/agents/codex";
+import { codexPlan } from "@/agents/codex/plan";
 import { codexProgram } from "@/agents/codex/program";
 import { npm } from "@/agents/npm";
 import { push } from "@/agents/push";
@@ -142,6 +143,8 @@ export const makeHouse = async (
     slowWords?: number;
     /** What the command `docker` gets, in place of the real one. */
     docker?: Record<string, string>;
+    /** What the official Codex gets, when it renews a plan. */
+    codex?: Record<string, string>;
     github?: Github;
     /** The maker of the phones, which takes our messages for them. */
     maker?: typeof fetch;
@@ -165,11 +168,19 @@ export const makeHouse = async (
     store: place.store,
     wish: wanted.tell,
   });
-  const signIns = accounts({ dir: join(home, "accounts") });
+  const parts = npm({ lock: await readFile("bun.lock", "utf8"), wire: fetch });
+  const from = { parts: parts.find, get: parts.get, there: parts.isThere };
+  const second = codexProgram({
+    dir: join(home, "codex"),
+    source: resolve("node_modules"),
+    ...from,
+  });
+  const plans = codexPlan({ program: second.load, env: { ...machine, ...options.codex } });
+  const signIns = accounts({ dir: join(home, "accounts"), enter: plans.enter, pass: plans.pass });
   const way = join(home, "gate");
   const watched = gate({
     dir: way,
-    providers: { claude: provider, codex: provider },
+    providers: { claude: provider, codex: provider, chatgpt: `${provider}/plan` },
     wire: fetch,
     signIn: signIns.read,
     git: origin.serve,
@@ -202,16 +213,9 @@ export const makeHouse = async (
     gate: watched.open,
     fit: signIns.fit,
   });
-  const parts = npm({ lock: await readFile("bun.lock", "utf8"), wire: fetch });
-  const from = { parts: parts.find, get: parts.get, there: parts.isThere };
   const program = kit(from);
   const slowly = lateKit({ load: program.load, by: options.slowWords });
   const coder = claude({ box: inside.open, kit: slowly.load, linger: options.linger });
-  const second = codexProgram({
-    dir: join(home, "codex"),
-    source: resolve("node_modules"),
-    ...from,
-  });
   const other = codex({ box: inside.open, program: second.load });
   const core = harness({
     threads: store.threads,
@@ -372,6 +376,7 @@ export const makeHouse = async (
     ground,
     wanted,
     origin,
+    plans,
     signIns,
     watched,
     inside,

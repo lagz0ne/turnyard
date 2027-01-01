@@ -49,7 +49,7 @@ const pressedSlot = tag<
 /** A part that does not answer in this time does not work. */
 const SLOW = 10_000;
 
-const kinds = { key: "an API key", plan: "the token of a plan" };
+const kinds = { key: "an API key", plan: "the token of a plan", chatgpt: "a ChatGPT plan" };
 
 const lookAccount = operation({
   label: "probe.lookAccount",

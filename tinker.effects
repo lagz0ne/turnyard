@@ -1,6 +1,12 @@
 # tinker.effects 1
+accounts.enterPlan bad name writes{}
+accounts.enterPlan not in writes{}
+accounts.enterPlan saved writes{}
 accounts.fileOf value writes{}
 accounts.fit value writes{}
+accounts.isFolder value writes{}
+accounts.put value writes{}
+accounts.read chatgpt writes{}
 accounts.read key writes{}
 accounts.read plan writes{}
 accounts.read proxy writes{}
@@ -178,6 +184,12 @@ codex.stepOf value writes{}
 codex.wordId value writes{}
 codex.wordsIn value writes{}
 codex.work value writes{}
+codexPlan.enter in writes{}
+codexPlan.enter out writes{}
+codexPlan.pass value writes{}
+codexPlan.readPass value writes{}
+codexPlan.ready value writes{}
+codexPlan.renew value writes{}
 codexProgram.install new writes{}
 codexProgram.install source writes{}
 codexProgram.install there writes{}

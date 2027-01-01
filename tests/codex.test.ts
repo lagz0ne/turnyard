@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { readdir, rm, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { afterEach, expect, test } from "vite-plus/test";
 
+import { signIn } from "./chatgpt";
 import {
   begin as beginWith,
   closeAll,
@@ -50,6 +51,23 @@ test("it works on the files of its thread, and the thread shows each step", slow
   expect([...model.keys]).toEqual([`Bearer ${KEY}`]);
   expect([...model.paths]).toEqual(["/v1/responses"]);
   expect(containers(house.home)).toBe("");
+});
+
+test("it works on a ChatGPT plan, and its container has no sign-in", slow, async () => {
+  const { model, house, folder, send } = await begin();
+  const account = join(house.home, "accounts", "work");
+  await rm(account);
+  const pass = await signIn(account, 864_000);
+
+  const { code, out } = await send("a", "run env > seen; run cat ~/.codex/* >> seen; say Bye");
+  expect(out).toContain("- done. Bye");
+  expect(code).toBe(0);
+  expect([...model.keys]).toEqual([`Bearer ${pass}`]);
+  expect([...model.paths]).toEqual(["/plan/responses"]);
+  const seen = await readFile(join(folder("a"), "seen"), "utf8");
+  expect(seen).toContain("TURNYARD_PASS");
+  expect(seen).not.toContain(pass);
+  expect(seen).not.toContain("acct-1");
 });
 
 test("a question holds no program, and the answer goes on in the same session", slow, async () => {

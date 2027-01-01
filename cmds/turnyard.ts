@@ -14,8 +14,10 @@ import { envShape } from "./env";
 // agents need, and each other one only calls the server.
 
 if (process.argv[2] === "serve") await import("./serve");
-else if (process.argv[2] === "login") await import("./login");
-else if (process.argv[2] === "setup") await import("./setup");
+else if (process.argv[2] === "login") {
+  const isPlan = process.argv.includes("--chatgpt");
+  await (isPlan ? import("./login-chatgpt") : import("./login"));
+} else if (process.argv[2] === "setup") await import("./setup");
 else if (process.argv[2] === "--version") process.stdout.write(`${version}\n`);
 else {
   await run(async ({ env, args, stdout, stderr, exit, signal }) => {

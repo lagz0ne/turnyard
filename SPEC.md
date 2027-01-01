@@ -611,9 +611,10 @@ $ turnyard join --code 7KQ2-M9 \
 ```text
 $ turnyard login work
 $ turnyard login work-openai
+$ turnyard login my-plan --chatgpt
 ```
 
-An API key says itself which agent it is for.
+An API key says itself which agent it is for. For a ChatGPT plan you get an address and a code, and you can open the address on your phone.
 
 You do not set up Docker. For each run, the host starts the container and gives it only the address of our gate and a pass. No sign-in goes in.
 
@@ -639,14 +640,15 @@ use({ thread: "shop-1",
 - A Claude or ChatGPT plan stays on the machine where you signed in. Our server never gets it.
 - All model calls go through one door, the **gate**. It picks the account, counts tokens, knows the limits, and can stop everything.
 - Claude gives a token that is good for one year. The gate keeps it, and puts it in the place of the pass.
-- A plan whose sign-in must renew, such as ChatGPT, needs more. There a known program does the hard part behind the gate: **CLIProxyAPI**. It signs in, renews, and sends the call.
+- A ChatGPT plan must renew its sign-in. The **official Codex** does that, in a folder of its own on the machine. The gate reads the pass of the moment there.
+- A proxy of yours, such as **CLIProxyAPI**, can have the sign-in instead.
 
 ```text
 containers (only a pass)
   |
 gate (picks the account)
   |      \
-  |     CLIProxyAPI (renews)
+  |     your proxy (if you have one)
   |      /
 model
 ```
@@ -672,7 +674,7 @@ model
 | Part | What it does |
 |---|---|
 | Our `gate` | Checks the pass, picks the account, counts, uses the backup, stops. |
-| CLIProxyAPI | Only for a sign-in that must renew: signs in, renews, sends the call to the provider. |
+| The official Codex | Only for a ChatGPT plan: signs in, and renews. |
 
 - `turnyard login` keeps an API key, the token of `claude setup-token`, or the address and key of a proxy with the name of the account there. The files stay on this machine, readable only for the host program.
 - The container has no network at all. The gate is a socket file in it, and a small forwarder makes it an address.
@@ -688,7 +690,9 @@ docker run --rm \
 ```
 
 - Codex gets the same address and pass in its settings.
-- CLIProxyAPI runs with these settings:
+- **A ChatGPT plan** is a folder, the home of a Codex that only signs in and renews. Ten minutes before the pass ends, the gate lets it renew: one at a time, because an old sign-in counts only once. The call goes to the place of the plan, with the id of the account.
+- If it cannot renew, the run fails and says which command signs you in again.
+- CLIProxyAPI, if you use it, runs with these settings:
 
 ```yaml
 routing:
@@ -715,7 +719,7 @@ requests:
 ```ts
 // server: it adds the API key
 gate({ adds: "key", accounts })
-// host: CLIProxyAPI has the plans
+// host: a proxy has the plans
 gate({ with: cliProxy({ url }) })
 ```
 
@@ -808,7 +812,7 @@ With many servers, a collector keeps all faults, all slow runs, and one of ten o
 - One switch stops a host, an account, or all new work.
 - We note each yes, each use of a key and each changed rule.
 - The container also has no sign-in of a plan. It has only a pass, and the pass ends with the turn.
-- Where we use CLIProxyAPI, it signs in to your plan in place of the agent. The provider may not accept this, and can close the account. An API key does not have this risk.
+- The gate sends the sign-in of your plan in place of the agent. CLIProxyAPI also signs in in its place. The provider may not accept this, and can close the account. An API key does not have this risk.
 
 <details><summary>Exact</summary>
 
@@ -915,7 +919,7 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | 2 | One repository, one host, a container for each thread, base, layer, save, take, the gate for models and Git, an account behind a proxy, the probe, subagents, branches, one program file with `setup`. | A kill at any time loses nothing. |
 | 3 | List, thread, waiting tasks, links and copies, parts, sign-in. | You use it from your phone. |
 | 4 | Phone messages, then one bridge: Slack or GitHub. | You close the page and wait. |
-| 5 | Codex with CLIProxyAPI, ACP, child threads, a project chat and a mission as surfaces, a second host, files between hosts, moving a thread, the account switch, other MCP servers, the terminal app. | One day of work on two hosts. |
+| 5 | Codex, also with a ChatGPT plan, ACP, child threads, a project chat and a mission as surfaces, a second host, files between hosts, moving a thread, the account switch, other MCP servers, the terminal app. | One day of work on two hosts. |
 | 6 | Postgres, NATS, object store, three zones, a collector, updates with no stop. | A server, a copy and the main database go away, and no task is lost. |
 | 7 | The gate alone, limits for each account, load. | 1,000 turns and 5,000 pages for one hour, with one zone gone. |
 

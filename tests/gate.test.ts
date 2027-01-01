@@ -2,7 +2,7 @@ import { mkdtemp, readdir, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { text } from "node:stream/consumers";
 
 import { exits } from "@tinkered/cli/test";
@@ -10,9 +10,12 @@ import { capsule, createScope, operation } from "@tinkered/core";
 import { afterEach, expect, test } from "vite-plus/test";
 import { z } from "zod/mini";
 
+import { codexPlan } from "@/agents/codex/plan";
 import { accounts, type Coder } from "@/host/accounts";
 import { gate } from "@/host/gate";
 import type { Caller } from "@/host/wishes";
+
+import { makeRenewer, signIn } from "./chatgpt";
 
 // The gate by itself, with a provider that does what no real one should do.
 
@@ -37,10 +40,25 @@ const makeProvider = (answer: (request: Request) => Response | Promise<Response>
   return { url: `http://127.0.0.1:${server.port}`, got, stop: () => server.stop(true) };
 };
 
-const begin = async (provider: string) => {
+/** `plan` is what the official Codex gets, when it renews a ChatGPT plan. */
+const begin = async (
+  provider: string,
+  plan: Record<string, string> = {},
+  file = resolve("node_modules/.bin/codex"),
+) => {
   const home = await mkdtemp(join(tmpdir(), "turnyard-gate-"));
   const dir = join(home, "gate");
-  const signIns = accounts({ dir: join(home, "accounts") });
+  const official = capsule({
+    label: "gate.official",
+    exports: {
+      load: operation({
+        label: "gate.load",
+        run: () => Promise.resolve({ file }),
+      }),
+    },
+  });
+  const plans = codexPlan({ program: official.load, env: plan });
+  const signIns = accounts({ dir: join(home, "accounts"), enter: plans.enter, pass: plans.pass });
   const broken = capsule({
     label: "gate.broken",
     exports: {
@@ -56,13 +74,13 @@ const begin = async (provider: string) => {
   });
   const door = gate({
     dir,
-    providers: { claude: provider, codex: provider },
+    providers: { claude: provider, codex: provider, chatgpt: `${provider}/plan/` },
     wire: fetch,
     signIn: signIns.read,
     git: broken.git,
   });
   const scope = await createScope({
-    capsules: [exits({ file: process.env.TINKER_EXITS }), signIns, broken, door],
+    capsules: [exits({ file: process.env.TINKER_EXITS }), official, plans, signIns, broken, door],
   }).ready;
   closers.push(() => scope.close());
 
@@ -90,7 +108,9 @@ const begin = async (provider: string) => {
       headers: { authorization: as, "x-api-key": key, "anthropic-beta": "b" },
     });
   const bare = (hosts: string[]) => scope.run(door.openWay, { input: { hosts } });
-  return { home, save, open, call, bare };
+  const read = (name: string) => scope.run(signIns.read, { input: { name } });
+  const enter = (name: string) => scope.run(signIns.enter, { input: { name } });
+  return { home, save, open, call, bare, read, enter };
 };
 
 test("an account has a name, and a key or the token of a plan", async () => {
@@ -330,4 +350,74 @@ test("a proxy is for one agent", async () => {
   const { pass } = await open("work", "a", "codex");
   expect((await call(pass, "/v1/responses")).status).toBe(200);
   expect(got[0]?.headers.get("authorization")).toBe("Bearer door-key");
+});
+
+test("a ChatGPT plan has its own place, and the call names it there", async () => {
+  const { url, got } = makeProvider(() => Response.json({}));
+  const { home, open, call } = await begin(url);
+  const pass = await signIn(join(home, "accounts", "mine"), 864_000);
+
+  const { pass: own } = await open("mine", "a", "codex");
+  expect((await call(own, "/v1/responses")).status).toBe(200);
+  const [one] = got;
+  expect(one?.path).toBe("/plan/responses");
+  expect(one?.headers.get("authorization")).toBe(`Bearer ${pass}`);
+  expect(one?.headers.get("chatgpt-account-id")).toBe("acct-1");
+});
+
+test("the official Codex renews a plan, once for all calls", { timeout: 20_000 }, async () => {
+  const renewer = makeRenewer();
+  closers.push(renewer.close);
+  const { home, read } = await begin("http://127.0.0.1:9", renewer.env);
+  const old = await signIn(join(home, "accounts", "mine"), 30);
+
+  const all = await Promise.all([read("mine"), read("mine"), read("mine")]);
+  const passes = all.map((one) => (one.kind === "chatgpt" ? one.token : one.kind));
+  expect(new Set(passes).size).toBe(1);
+  expect(passes).not.toContain(old);
+  const asked = renewer.asked.length;
+  await read("mine");
+  expect(renewer.asked).toHaveLength(asked);
+});
+
+test("a plan that ended says how to sign in again", { timeout: 20_000 }, async () => {
+  const renewer = makeRenewer();
+  closers.push(renewer.close);
+  renewer.end();
+  const { home, open } = await begin("http://127.0.0.1:9", renewer.env);
+  await signIn(join(home, "accounts", "mine"), -30);
+
+  await expect(open("mine", "a", "codex")).rejects.toThrow("run: turnyard login mine --chatgpt");
+});
+
+test("who does not sign in to a plan has no account", { timeout: 20_000 }, async () => {
+  const { home, save, enter } = await begin("http://127.0.0.1:9", {
+    HTTPS_PROXY: "http://127.0.0.1:9",
+  });
+  await save("mine", "sk-proj-a");
+  expect(await enter("../mine")).toEqual({ kind: "bad name" });
+  expect(await enter("mine")).toEqual({ kind: "not in" });
+  expect(await readdir(join(home, "accounts"))).toEqual(["mine"]);
+});
+
+test("a new plan takes the place of the old account of that name", async () => {
+  const given = await mkdtemp(join(tmpdir(), "turnyard-plan-"));
+  const pass = await signIn(given, 864_000);
+  // You cannot sign in to the real one in a test, so this program only leaves what it leaves.
+  const file = join(given, "codex");
+  const lines = ["#!/bin/sh", '[ "$1 $2" = "login --device-auth" ] || exit 1'];
+  const copy = `exec cp "${given}/auth.json" "$CODEX_HOME/"`;
+  await writeFile(file, [...lines, copy, ""].join("\n"), { mode: 0o755 });
+
+  const env = { PATH: process.env.PATH ?? "" };
+  const { home, save, enter, read } = await begin("http://127.0.0.1:9", env, file);
+  await save("mine", "sk-proj-a");
+  expect(await enter("mine")).toEqual({ kind: "saved" });
+  const plan = { kind: "chatgpt", token: pass, id: "acct-1", agent: "codex" };
+  expect(await read("mine")).toEqual(plan);
+  expect(await enter("mine")).toEqual({ kind: "saved" });
+  expect(await readdir(join(home, "accounts"))).toEqual(["mine"]);
+
+  await save("mine", "sk-proj-b");
+  expect(await read("mine")).toEqual({ kind: "key", token: "sk-proj-b", agent: "codex" });
 });

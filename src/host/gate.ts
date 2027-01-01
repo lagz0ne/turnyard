@@ -23,8 +23,8 @@ const dir = tag<string>({ label: "gate.dir" });
 
 const FILE = "gate.sock";
 
-/** Where the model calls of each agent go. */
-const providers = tag<Readonly<Record<Coder, string>>>({ label: "gate.providers" });
+/** Where the model calls of each agent go. A ChatGPT plan has a place of its own. */
+const providers = tag<Readonly<Record<Coder | "chatgpt", string>>>({ label: "gate.providers" });
 
 /** How it calls the provider. Only a start file has the network. */
 const wire = tag<typeof fetch>({ label: "gate.wire" });
@@ -135,24 +135,43 @@ const nameAccount = operation({
   },
 });
 
+type Signed = {
+  readonly to: string;
+  readonly path: string;
+  /** None: the call names an account, and it must not. */
+  readonly body: Uint8Array<ArrayBuffer> | undefined;
+  readonly header: Readonly<Record<string, string>>;
+};
+
 /** What the sign-in changes in a call. */
 const signed = operation({
   label: "gate.signed",
-  input: z.object({ signIn: z.custom<SignIn>(), body: z.instanceof(Uint8Array) }),
+  input: z.object({
+    signIn: z.custom<SignIn>(),
+    body: z.custom<Uint8Array<ArrayBuffer>>(),
+    path: z.string(),
+  }),
   depends: { providers: providers.required, nameAccount },
-  run: ({ providers, nameAccount }, { input: { signIn, body } }) => {
+  run: ({ providers, nameAccount }, { input: { signIn, body, path } }): Signed => {
     switch (signIn.kind) {
       case "key":
       case "plan": {
         const { kind, agent, token } = signIn;
         const own = kind === "key" && agent === "claude";
-        const header = own ? ["x-api-key", token] : ["authorization", `Bearer ${token}`];
-        return { to: providers[agent], body, header };
+        const header: Signed["header"] = own
+          ? { "x-api-key": token }
+          : { authorization: `Bearer ${token}` };
+        return { to: providers[agent], path, body, header };
+      }
+      case "chatgpt": {
+        const { token, id } = signIn;
+        const header = { authorization: `Bearer ${token}`, "chatgpt-account-id": id };
+        return { to: providers.chatgpt, path: path.replace("/v1", ""), body, header };
       }
       case "proxy": {
         const { url: to, key, as } = signIn;
         const named = as === undefined ? body : nameAccount.run({ input: { body, as } });
-        return { to, body: named, header: ["authorization", `Bearer ${key}`] };
+        return { to, path, body: named, header: { authorization: `Bearer ${key}` } };
       }
     }
   },
@@ -272,7 +291,7 @@ const headersOf = operation({
   label: "gate.headersOf",
   input: z.object({
     headers: z.custom<IncomingMessage["headers"]>(),
-    header: z.custom<readonly string[]>(),
+    header: z.custom<Readonly<Record<string, string>>>(),
   }),
   run: (_, { input: { headers, header } }) => {
     const out = new Headers();
@@ -280,8 +299,7 @@ const headersOf = operation({
       if (typeof value === "string" && !own.includes(name)) out.set(name, value);
     }
 
-    const [field = "", value = ""] = header;
-    out.set(field, value);
+    for (const [name, value] of Object.entries(header)) out.set(name, value);
     return out;
   },
 });
@@ -309,7 +327,8 @@ const sendOn = operation({
     const { wire, signIn, signed, headersOf, counted, hearFull, refuse } = deps;
     const words = await buffer(ask);
     const known = await signIn.run({ input: { name: account } });
-    const { to, body, header } = signed.run({ input: { signIn: known, body: words } });
+    const call = signed.run({ input: { signIn: known, body: words, path } });
+    const { body, header } = call;
     if (!body) {
       const why = "A call cannot name an account.";
       return refuse.run({ input: { answer, status: 403, why } });
@@ -320,7 +339,7 @@ const sendOn = operation({
     answer.once("close", () => gone.abort());
     // The sign-in goes to the provider only, never to an address that an answer names.
     const redirect = "manual";
-    const url = to.replace(/\/$/, "") + path;
+    const url = call.to.replace(/\/$/, "") + call.path;
     const got = await wire(url, { method: "POST", headers, body, redirect, signal: gone.signal });
     if (got.status === 429) await hearFull.settle({ input: { got, run } });
 

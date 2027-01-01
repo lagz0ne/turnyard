@@ -1,13 +1,24 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { capsule, operation, tag } from "@tinkered/core";
+import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 // The sign-ins of this machine: one file for each account, that only you can read. Only the gate
-// reads them, and only for a call that it lets through.
+// reads them, and only for a call that it lets through. A ChatGPT plan is a folder: it has to renew,
+// and the official Codex does that in it.
 
 const dir = tag<string>({ label: "accounts.dir" });
+
+/** A ChatGPT plan, in a folder of its own. */
+const planSlots = {
+  enter: tag<Operation.Handle<Promise<{ kind: "in" | "out" }>, { home: string }>>({
+    label: "accounts.enter",
+  }),
+  pass: tag<Operation.Handle<Promise<{ token: string; id: string } | undefined>, { home: string }>>(
+    { label: "accounts.pass" },
+  ),
+};
 
 /** A name is a file name too, so it can be no path. */
 const nameShape = z.string().check(z.regex(/^[a-z0-9][a-z0-9-]*$/i));
@@ -33,6 +44,13 @@ const proxyShape = z.strictObject({
 
 export type SignIn =
   | { readonly kind: "key" | "plan"; readonly token: string; readonly agent: Coder }
+  | {
+      readonly kind: "chatgpt";
+      readonly token: string;
+      /** Its name at OpenAI. */
+      readonly id: string;
+      readonly agent: "codex";
+    }
   | ({ readonly kind: "proxy" } & z.infer<typeof proxyShape>);
 
 /** A proxy, as the command line names it. */
@@ -55,11 +73,36 @@ const fileOf = operation({
   },
 });
 
+const isFolder = operation({
+  label: "accounts.isFolder",
+  input: z.object({ path: z.string() }),
+  run: async (_, { input: { path } }) => {
+    const known = await stat(path).catch(() => undefined);
+    return known?.isDirectory() ?? false;
+  },
+});
+
+/** The new sign-in takes the place of the old one. */
+const put = operation({
+  label: "accounts.put",
+  input: z.object({ half: z.string(), name: z.string() }),
+  depends: { dir: dir.required, isFolder },
+  run: async ({ dir, isFolder }, { input: { half, name } }) => {
+    const path = join(dir, name);
+    // A file takes the place of a file at once. A folder must go first.
+    const folders = await Promise.all(
+      [half, path].map((one) => isFolder.run({ input: { path: one } })),
+    );
+    if (folders.includes(true)) await rm(path, { recursive: true, force: true });
+    await rename(half, path);
+  },
+});
+
 const save = operation({
   label: "accounts.save",
   input: z.object({ name: z.string(), token: z.string(), proxy: proxyIn }),
-  depends: { dir: dir.required, fileOf },
-  run: async ({ dir, fileOf }, { input: { name, token, proxy }, random }) => {
+  depends: { dir: dir.required, fileOf, put },
+  run: async ({ dir, fileOf, put }, { input: { name, token, proxy }, random }) => {
     if (!nameShape.safeParse(name).success) return { kind: "bad name" } as const;
     const file = fileOf.run({ input: { token: token.trim(), proxy } });
     if (file === undefined) return { kind: "bad token" } as const;
@@ -67,8 +110,27 @@ const save = operation({
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const half = join(dir, `.${random.uuid()}`);
     await writeFile(half, file, { mode: 0o600 });
-    await rename(half, join(dir, name));
+    await put.run({ input: { half, name } });
     return { kind: "saved" } as const;
+  },
+});
+
+/** You sign in to a ChatGPT plan, and it stays here under this name. */
+const enter = operation({
+  label: "accounts.enterPlan",
+  input: z.object({ name: z.string() }),
+  depends: { dir: dir.required, enter: planSlots.enter.required, put },
+  run: async ({ dir, enter, put }, { input: { name }, random, signal }) => {
+    if (!nameShape.safeParse(name).success) return { kind: "bad name" } as const;
+    const half = join(dir, `.${random.uuid()}`);
+    const { kind } = await enter.run({ input: { home: half }, signal });
+    if (kind === "in") {
+      await put.run({ input: { half, name } });
+      return { kind: "saved" } as const;
+    }
+
+    await rm(half, { recursive: true, force: true });
+    return { kind: "not in" } as const;
   },
 });
 
@@ -76,9 +138,17 @@ const save = operation({
 const read = operation({
   label: "accounts.read",
   input: z.object({ name: nameShape }),
-  depends: { dir: dir.required },
-  run: async ({ dir }, { input: { name } }): Promise<SignIn> => {
-    const file = await readFile(join(dir, name), "utf8").catch(() => {
+  depends: { dir: dir.required, isFolder, pass: planSlots.pass.required },
+  run: async ({ dir, isFolder, pass }, { input: { name } }): Promise<SignIn> => {
+    const home = join(dir, name);
+    if (await isFolder.run({ input: { path: home } })) {
+      const known = await pass.run({ input: { home } });
+      if (known) return { kind: "chatgpt", token: known.token, id: known.id, agent: "codex" };
+      const way = `turnyard login ${name} --chatgpt`;
+      throw new Error(`ChatGPT did not renew the sign-in "${name}". If it stays so, run: ${way}`);
+    }
+
+    const file = await readFile(home, "utf8").catch(() => {
       throw new Error(`Nobody signed in to "${name}" here. Run: turnyard login ${name}`);
     });
     if (file.startsWith("{")) return { kind: "proxy", ...proxyShape.parse(JSON.parse(file)) };
@@ -115,6 +185,11 @@ const works = operation({
 
 export const accounts = capsule({
   label: "accounts",
-  config: { dir: dir.required },
-  exports: { save, read, fit, works },
+  config: {
+    dir: dir.required,
+    // How a ChatGPT plan signs in, and how it gets a pass.
+    enter: planSlots.enter.required,
+    pass: planSlots.pass.required,
+  },
+  exports: { save, enter, read, fit, works },
 });

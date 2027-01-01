@@ -37,5 +37,7 @@ export const envShape = z.object({
   /** Where the gate sends the model calls. */
   ANTHROPIC_BASE_URL: z._default(z.string(), "https://api.anthropic.com"),
   OPENAI_BASE_URL: z._default(z.string(), "https://api.openai.com"),
+  /** The same for a ChatGPT plan. */
+  CHATGPT_BASE_URL: z._default(z.string(), "https://chatgpt.com/backend-api/codex"),
   USER: z._default(z.string(), "you"),
 });

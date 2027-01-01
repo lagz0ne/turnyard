@@ -9,6 +9,7 @@ import { z } from "zod/mini";
 import { claude } from "@/agents/claude";
 import { kit } from "@/agents/claude/kit";
 import { codex } from "@/agents/codex";
+import { codexPlan } from "@/agents/codex/plan";
 import { codexProgram } from "@/agents/codex/program";
 import { npm } from "@/agents/npm";
 import { push } from "@/agents/push";
@@ -59,6 +60,7 @@ await run(async ({ env, stdout, signal }) => {
     TURNYARD_CODEX_MODEL: codexModel,
     ANTHROPIC_BASE_URL: anthropic,
     OPENAI_BASE_URL: openai,
+    CHATGPT_BASE_URL: chatgpt,
     PATH,
     HOME,
     DOCKER_HOST,
@@ -89,11 +91,19 @@ await run(async ({ env, stdout, signal }) => {
     store: place.store,
     wish: wanted.tell,
   });
-  const signIns = accounts({ dir: join(home, "accounts") });
+  const parts = npm({ lock: packages, wire: fetch });
+  const from = { parts: parts.find, get: parts.get, there: parts.isThere };
+  const second = codexProgram({ dir: join(home, "codex"), source: SOURCE, ...from });
+  const plans = codexPlan({ program: second.load, env });
+  const signIns = accounts({
+    dir: join(home, "accounts"),
+    enter: plans.enter,
+    pass: plans.pass,
+  });
   const way = join(home, "gate");
   const watched = gate({
     dir: way,
-    providers: { claude: anthropic, codex: openai },
+    providers: { claude: anthropic, codex: openai, chatgpt },
     wire: fetch,
     signIn: signIns.read,
     git: origin.serve,
@@ -126,8 +136,6 @@ await run(async ({ env, stdout, signal }) => {
     gate: watched.open,
     fit: signIns.fit,
   });
-  const parts = npm({ lock: packages, wire: fetch });
-  const from = { parts: parts.find, get: parts.get, there: parts.isThere };
   const packed = {
     // Only the program file needs a place for it: `bun install` has it in the source.
     dir: Bun.isStandaloneExecutable ? join(home, "claude-code") : undefined,
@@ -139,11 +147,6 @@ await run(async ({ env, stdout, signal }) => {
   });
   const program = kit({ ...packed, given: code && (await import(code)) });
   const coder = claude({ model, box: inside.open, kit: program.load });
-  const second = codexProgram({
-    dir: join(home, "codex"),
-    source: SOURCE,
-    ...from,
-  });
   const other = codex({ model: codexModel, box: inside.open, program: second.load });
   const core = harness({
     threads: store.threads,
@@ -329,13 +332,14 @@ await run(async ({ env, stdout, signal }) => {
       ground,
       wanted,
       origin,
+      parts,
+      second,
+      plans,
       signIns,
       watched,
       inside,
-      parts,
       program,
       coder,
-      second,
       other,
       box,
       looker,

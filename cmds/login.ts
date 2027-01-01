@@ -6,10 +6,14 @@ import { parseArgs } from "node:util";
 
 import { run } from "@tinkered/bun";
 import { createScope } from "@tinkered/core";
+import packages from "root/bun.lock" with { type: "text" };
 
+import { codexPlan } from "@/agents/codex/plan";
+import { codexProgram } from "@/agents/codex/program";
+import { npm } from "@/agents/npm";
 import { accounts } from "@/host/accounts";
 
-import { envShape } from "./env";
+import { envShape, SOURCE } from "./env";
 
 // `turnyard login <account>`: takes an API key or the token of a plan, and keeps it here. With
 // `--proxy <address> [--as <name>] [--agent codex]` it takes the key of your proxy, which has the real sign-in.
@@ -25,8 +29,17 @@ await run(async ({ env, args, stdout, stderr, exit, signal }) => {
   const [, name = ""] = positionals;
   const { proxy: url, as, agent } = values;
   const proxy = url === undefined ? undefined : { url, as, agent };
-  const mine = accounts({ dir: join(envShape.parse(env).TURNYARD_HOME, "accounts") });
-  const scope = createScope({ signal, capsules: [mine] });
+  const { TURNYARD_HOME: home } = envShape.parse(env);
+  const parts = npm({ lock: packages, wire: fetch });
+  const from = { parts: parts.find, get: parts.get, there: parts.isThere };
+  const program = codexProgram({ dir: join(home, "codex"), source: SOURCE, ...from });
+  const plans = codexPlan({ program: program.load, env });
+  const signIns = accounts({
+    dir: join(home, "accounts"),
+    enter: plans.enter,
+    pass: plans.pass,
+  });
+  const scope = createScope({ signal, capsules: [parts, program, plans, signIns] });
 
   let token: string;
   if (process.stdin.isTTY) {
@@ -42,7 +55,7 @@ await run(async ({ env, args, stdout, stderr, exit, signal }) => {
     line.close();
   } else token = await text(process.stdin);
 
-  const saved = await scope.run(mine.save, { input: { name, token, proxy }, signal });
+  const saved = await scope.run(signIns.save, { input: { name, token, proxy }, signal });
   switch (saved.kind) {
     case "saved":
       stdout.write(`"${name}" is signed in on this machine.\n`);

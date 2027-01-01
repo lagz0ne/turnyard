@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -223,4 +223,17 @@ test("Ctrl+C ends a command that follows", async () => {
   while (!seen.includes("- done.")) seen += (await text.read()).value ?? "";
   follows.kill("SIGINT");
   expect(await follows.exited).toBe(130);
+});
+
+test("login to a ChatGPT plan needs the code, and a name", { timeout: 20_000 }, async () => {
+  const { home, callWith } = await program({ HTTPS_PROXY: "http://127.0.0.1:9" });
+  const bad = await callWith("", "login", "../key", "--chatgpt");
+  expect(bad).toMatchObject({ code: 2 });
+  expect(bad.note).toContain("Give the account a name of letters and numbers");
+
+  // No network: the official Codex cannot get a code.
+  const got = await callWith("", "login", "mine", "--chatgpt");
+  expect(got).toMatchObject({ code: 2 });
+  expect(got.note).toContain("You are not signed in. Try it again.");
+  expect(await readdir(join(home, "accounts"))).toEqual([]);
 });

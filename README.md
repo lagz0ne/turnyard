@@ -67,6 +67,14 @@ turnyard login work
 
 It takes the token of `claude setup-token` too, for your own plan on your own machine. Our gate sends that token in place of Claude Code. [Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance) allow a plan only in its own programs, and it can close an account. So this is your own risk.
 
+For your own ChatGPT plan, Codex signs in by itself. It shows an address and a code, and you can open the address on your phone:
+
+```sh
+turnyard login mine --chatgpt
+```
+
+The sign-in stays in a folder on this machine. The official Codex renews it there, and no container gets it. Our gate sends your calls on with it, to the place where Codex sends them too. OpenAI does not say if a gate may do this, so this is your own risk too. Never share a plan with other people: [its terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) forbid that.
+
 A proxy of your own can have the sign-in instead, such as [LiteLLM](https://docs.litellm.ai/) or [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI). Then you paste the key of the proxy:
 
 ```sh
@@ -74,7 +82,7 @@ turnyard login work --as work \
   --proxy http://127.0.0.1:8317
 ```
 
-- A proxy account is for Claude Code. For Codex, add `--agent codex`. This is also the way to use a ChatGPT plan: CLIProxyAPI signs in to it, and we cannot do that.
+- A proxy account is for Claude Code. For Codex, add `--agent codex`.
 
 - With `--as`, our gate writes this name before the model, as in `work/claude-opus-5-6`. So each account of ours uses one account of the proxy, and a container cannot choose another one.
 - In CLIProxyAPI, set `force-model-prefix: true`, and give each account its own `prefix`. If two accounts have the same one, it moves to the second when the first is full.
