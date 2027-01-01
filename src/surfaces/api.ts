@@ -3,9 +3,11 @@ import { capsule, operation, tag, type Operation, type Scope } from "@tinkered/c
 import { z } from "zod/mini";
 
 import type { Row } from "@/stores/slots";
+import type { Phone } from "@/surfaces/phones";
 import type { Changed } from "@/thread/change";
-import { type News, type Said, saidShape } from "@/thread/harness";
+import type { News } from "@/thread/harness";
 import type { Machines } from "@/thread/looks";
+import { type Said, saidShape } from "@/thread/said";
 import type { Line, Thread } from "@/thread/shapes";
 import type { Why } from "@/thread/why";
 
@@ -51,6 +53,14 @@ const whySlot = tag<Op<Promise<Why | undefined>, { thread: string }>>({ label: "
 const hostsSlot = tag<Op<Promise<Machines>, void>>({ label: "api.hosts" });
 
 const pressSlot = tag<Op<Promise<Machines>, void>>({ label: "api.press" });
+
+const inviteSlot = tag<Op<{ link: string; until: number }, { name: string }>>({
+  label: "api.invite",
+});
+
+const phonesSlot = tag<Op<Promise<readonly Phone[]>, void>>({ label: "api.phones" });
+
+const forgetSlot = tag<Op<Promise<boolean>, { id: string }>>({ label: "api.forget" });
 
 /** An open page hears something at least this often, so that nobody closes the line. */
 const PULSE = 15_000;
@@ -221,6 +231,36 @@ const look = operation({
   run: async ({ press }) => Response.json(await press.run()),
 });
 
+/** A link that signs in one phone or computer. */
+const invite = operation({
+  label: "api.inviteOne",
+  input: asked,
+  depends: { invite: inviteSlot.required, no },
+  run: ({ invite, no }, { input: { body } }) => {
+    const given = z.object({ name: z.string().check(z.minLength(1)) }).safeParse(body);
+    if (!given.success) return no.run({ input: { status: 400, why: "It needs a name." } });
+    return Response.json(invite.run({ input: given.data }));
+  },
+});
+
+const phones = operation({
+  label: "api.phoneList",
+  input: asked,
+  depends: { phones: phonesSlot.required },
+  run: async ({ phones }) => Response.json({ phones: await phones.run() }),
+});
+
+const forget = operation({
+  label: "api.forgetOne",
+  input: asked,
+  depends: { forget: forgetSlot.required, no },
+  run: async ({ forget, no }, { input: { at } }) => {
+    const { phone: id = "" } = at;
+    if (await forget.run({ input: { id } })) return Response.json({ id });
+    return no.run({ input: { status: 404, why: `There is no "${id}".` } });
+  },
+});
+
 /** Each line as an event, with its number. A client that comes back says the last one it has. */
 const events = operation({
   label: "api.events",
@@ -299,6 +339,9 @@ const routes: readonly (readonly [method: string, path: string, op: Route])[] = 
   ["POST", "/threads/:thread/go", go],
   ["GET", "/hosts", hosts],
   ["POST", "/hosts/look", look],
+  ["GET", "/phones", phones],
+  ["POST", "/phones", invite],
+  ["DELETE", "/phones/:phone", forget],
 ];
 
 /** The parts of a path that fit a route. */
@@ -350,6 +393,9 @@ export const api = capsule({
     why: whySlot.required,
     hosts: hostsSlot.required,
     press: pressSlot.required,
+    invite: inviteSlot.required,
+    phones: phonesSlot.required,
+    forget: forgetSlot.required,
   },
   hooks: {
     async start({ next, closing, log }): Promise<Handler> {

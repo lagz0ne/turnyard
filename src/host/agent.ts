@@ -6,7 +6,7 @@ import type { Call, Line, Task, Thread, Work } from "@/thread/shapes";
 
 /** What an agent says, one after the other. */
 export type Said =
-  /** What really runs. */
+  /** What really runs. From here on it hears words. Nothing comes back for what it says before. */
   | {
       readonly kind: "run";
       readonly agent: string;

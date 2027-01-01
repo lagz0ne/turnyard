@@ -5,9 +5,11 @@ import { openBell } from "@/stores/bell";
 import { limitsSlot, listSlot, liveSlot, queueSlot, threadsSlot, timersSlot } from "@/stores/slots";
 
 import { type Acted, actSlot, calls, change, type Changed, hosts } from "./change";
+import { tellAll } from "./hint";
 import { hostLooked, machines, press, pressed } from "./looks";
 import { LEASE, REPAIR, SAVED } from "./numbers";
 import { relayRound } from "./relay";
+import { saidShape } from "./said";
 import type {
   Body,
   Effect,
@@ -21,6 +23,7 @@ import type {
   Thread,
   Word,
 } from "./shapes";
+import { rowOf } from "./view";
 import { why } from "./why";
 
 // What the surfaces and the hosts can call.
@@ -220,26 +223,6 @@ export const send = operation({
   },
 });
 
-export const saidShape = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("answer"),
-    question: z.string(),
-    value: z.string(),
-    by: z.string(),
-  }),
-  z.object({ kind: z.literal("stop") }),
-  z.object({ kind: z.literal("go") }),
-  z.object({
-    kind: z.literal("edit"),
-    task: z.string(),
-    text: z.string().check(z.minLength(1)),
-  }),
-  z.object({ kind: z.literal("move"), task: z.string(), before: z.optional(z.string()) }),
-  z.object({ kind: z.literal("drop"), task: z.string() }),
-]);
-
-export type Said = z.infer<typeof saidShape>;
-
 /** What a person says to a thread that is there. */
 export const tell = operation({
   label: "harness.tell",
@@ -329,8 +312,11 @@ export type HostSays =
 export const grow = operation({
   label: "harness.grow",
   input: z.object({ thread: z.string(), text: z.string() }),
-  depends: { live: liveSlot.required },
-  run: ({ live }, { input: { thread, text } }) => live.say(`thread ${thread}`, text),
+  depends: { live: liveSlot.required, tellAll },
+  run: async ({ live, tellAll }, { input: { thread, text } }) => {
+    await live.say(`thread ${thread}`, text);
+    if (text) await tellAll.run({ input: { kind: "grow", thread, text } });
+  },
 });
 
 /** The rule for a word. Only a call to the outside has one. */
@@ -515,6 +501,7 @@ export const harness = capsule({
     next,
     wait,
     grow,
+    row: rowOf,
     hostSays,
     hostStarts,
     hostLooked,

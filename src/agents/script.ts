@@ -100,7 +100,9 @@ const play = operation({
       .filter((body) => body.kind === "task")
       .flatMap(({ task }) => steps.run({ input: { text: task.text } }));
     const { count, last } = doneBefore.run({ input: { lines } });
-    yield { kind: "run", agent: thread.agent, version: "1", model: "none" };
+    const first = yield { kind: "run", agent: thread.agent, version: "1", model: "none" };
+    const more = first.words.flatMap((task) => steps.run({ input: { text: task.text } }));
+    all.push(...more);
 
     for (let at = count; at < all.length; at += 1) {
       const one = all[at];

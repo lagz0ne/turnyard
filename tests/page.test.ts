@@ -1,0 +1,289 @@
+import { afterEach, expect, test } from "vite-plus/test";
+
+import { page } from "@/page";
+import { blocks, groups, hand, link, pages } from "@/page/hand";
+import { WAITING } from "@/thread/numbers";
+import type { Tap } from "@/thread/said";
+
+import { makeHouse } from "./house";
+import { enter, makePhone, makeShelf } from "./phone";
+
+// The page on a phone and the server, over a real port. Only the drawing is not here.
+
+const closers: (() => Promise<unknown>)[] = [];
+
+afterEach(async () => {
+  for (const close of closers.splice(0).toReversed()) await close();
+});
+
+type Phone = Awaited<ReturnType<typeof makePhone>>;
+
+/** A server, and a phone that is signed in. */
+const makeBoth = async (options: Parameters<typeof makeHouse>[0] = {}) => {
+  const house = await makeHouse(options);
+  closers.push(house.close);
+
+  const { out } = await house.line(["phone", "my", "phone", "--json"]);
+  const { cookie } = await enter(house.url, JSON.parse(out).link);
+
+  const open = async (shelf = makeShelf()) => {
+    const phone = await makePhone({ url: house.url, cookie, shelf });
+    closers.push(phone.close);
+    return phone;
+  };
+
+  return { ...house, open, cookie };
+};
+
+/** Keeps a part open, as a view does, until the end of the test. */
+const hold = <T>(read: { get: () => T; watch: (hear: () => void) => () => void }) => {
+  const end = read.watch(() => undefined);
+  closers.push(async () => end());
+  return () => read.get();
+};
+
+/** What the first screen shows. */
+const openList = ({ scope }: Phone) => {
+  const get = hold(scope.resolve(groups));
+  return {
+    shows: () => get()?.map(({ name, rows }) => [name, ...rows.map((row) => row.id)]),
+    rows: () => get()?.flatMap((group) => group.rows) ?? [],
+  };
+};
+
+/** What the screen of a thread shows. */
+const openThread = ({ scope }: Phone, thread: string, at = 0) => {
+  const state = hold(scope.resolve(page.board.threads.of({ id: thread })));
+  const all = hold(scope.resolve(blocks({ thread, page: at })));
+  return {
+    state,
+    grows: hold(scope.resolve(page.board.grows.of({ thread }))),
+    pages: hold(scope.resolve(pages({ thread }))),
+    lines: () =>
+      all().flatMap((block) =>
+        block.kind === "steps" ? [`${block.steps.length} steps`] : [block.line.body.kind],
+      ),
+    texts: () =>
+      all().flatMap(({ kind, ...of }) =>
+        kind === "line" && "line" in of && of.line.body.kind === "text" ? [of.line.body.text] : [],
+      ),
+  };
+};
+
+const write = ({ scope }: Phone, thread: string, text: string) => {
+  scope.run(hand.change, { input: { for: thread, text } });
+  return scope.run(hand.send, { input: { for: thread } });
+};
+
+const tap = ({ scope }: Phone, thread: string, input: Tap) =>
+  scope.run(page.api["thread.tell"], { input: { thread, tap: input } });
+
+test("a phone sees a question, answers it, and sees the rest as it comes", async () => {
+  const { line, open } = await makeBoth();
+  const phone = await open();
+  const list = openList(phone);
+  await expect.poll(list.shows).toEqual([]);
+
+  const text = "ask Which? | red | blue; say Bye";
+  await line(["send", "shop", text]);
+  await expect.poll(list.shows).toEqual([["needs you", "shop"]]);
+  expect(list.rows()[0]).toMatchObject({ ask: "Which?", title: text });
+
+  const shop = openThread(phone, "shop");
+  await expect.poll(() => shop.state()?.question?.choices).toEqual(["red", "blue"]);
+  const question = shop.state()?.question?.id ?? "";
+  expect(await tap(phone, "shop", { kind: "answer", question, value: "2" })).toEqual({
+    kind: "done",
+  });
+  await expect.poll(shop.texts).toEqual(["Bye"]);
+  expect((await line(["read", "shop"])).out).toContain("= blue (my phone)");
+  await expect.poll(() => shop.state()?.state).toBe("rests");
+  expect(await tap(phone, "shop", { kind: "answer", question, value: "1" })).toMatchObject({
+    kind: "no",
+  });
+
+  // You did not see the end yet. After a look it is not new.
+  await expect.poll(list.shows).toEqual([["new", "shop"]]);
+  phone.scope.run(hand.look, { input: { thread: "shop" } });
+  phone.scope.run(hand.look, { input: { thread: "none" } });
+  await expect.poll(list.shows).toEqual([["rests", "shop"]]);
+  await phone.close();
+  const again = openList(await open(phone.shelf));
+  await expect.poll(again.shows).toEqual([["rests", "shop"]]);
+});
+
+test("words that were sent, but got no answer, count once", async () => {
+  const { open } = await makeBoth();
+  const phone = await open();
+  const list = openList(phone);
+  await expect.poll(list.shows).toEqual([]);
+  expect(await phone.scope.run(hand.send, { input: { for: "" } })).toMatchObject({ kind: "no" });
+
+  const text = "say Một đường; say two";
+  phone.scope.run(hand.change, { input: { for: "", text } });
+  const sent = phone.scope.run(hand.send, { input: { for: "" } });
+  phone.cut();
+  await expect(sent).rejects.toThrow();
+
+  // The phone was closed. Its words are still here, and go out again with the same id.
+  await phone.close();
+  const later = await open(phone.shelf);
+  const got = await later.scope.run(hand.send, { input: { for: "", project: "home" } });
+  expect(got).toMatchObject({
+    kind: "done",
+    thread: expect.stringMatching(/^say-mot-duong-say-\w{4}$/),
+  });
+  expect(later.scope.resolve(hand.drafts).get()).toEqual([]);
+
+  const { thread = "" } = got;
+  const mine = openThread(later, thread);
+  await expect.poll(() => mine.state()?.state).toBe("rests");
+  expect(mine.texts()).toEqual(["Một đường", "two"]);
+});
+
+test("a phone without a network shows it, and comes back with what it missed", async () => {
+  const { line, open } = await makeBoth();
+  const phone = await open();
+  const list = openList(phone);
+  const state = hold(phone.scope.resolve(link));
+  await expect.poll(list.shows).toEqual([]);
+  expect(state()).toBe("up");
+
+  const shows: string[] = [];
+  closers.push(async () => stop());
+  const stop = phone.scope.resolve(link).watch((now) => void shows.push(now));
+  phone.cut();
+  await line(["send", "a", "say one"]);
+  await expect.poll(list.shows).toEqual([["new", "a"]]);
+  await expect.poll(state).toBe("up");
+  expect(shows).toEqual(["down", "up"]);
+});
+
+test("only a phone that signed in sees something, until you forget it", async () => {
+  const { line, url, open, cookie } = await makeBoth();
+  await line(["send", "a", "say one"]);
+  const stranger = await makePhone({ url });
+  closers.push(stranger.close);
+  const nothing = openList(stranger);
+  const state = hold(stranger.scope.resolve(link));
+  await expect.poll(state).toBe("signed out");
+  expect(nothing.shows()).toBeUndefined();
+  await expect(write(stranger, "a", "say two")).rejects.toMatchObject({ fault: "refused" });
+
+  const phone = await open();
+  const list = openList(phone);
+  await expect.poll(list.shows).toEqual([["new", "a"]]);
+  const mine = hold(phone.scope.resolve(link));
+  const { out } = await line(["phones"]);
+  expect(out).toMatch(/^\w{8} .* my phone\n$/);
+  expect((await line(["phones", "--forget", out.slice(0, 8)])).out).toBe(
+    "It must sign in again.\n",
+  );
+  expect((await line(["phones", "--forget", "nobody"])).note).toBe('There is no "nobody".\n');
+  await expect(write(phone, "a", "say two")).rejects.toMatchObject({ fault: "refused" });
+  await line(["send", "a", "say three"]);
+  await expect.poll(mine).toBe("signed out");
+  expect((await line(["phones"])).out).toContain("Nobody is signed in.");
+  expect(cookie).toContain("HttpOnly");
+});
+
+test("a link works once, and only for a tap", async () => {
+  const { line, url, ask } = await makeBoth();
+  const { out } = await line(["phone", "desk"], { looks: true });
+  expect(out).toContain("█");
+  const where = out.split("\n").find((row) => row.startsWith("http")) ?? "";
+  const seen = await fetch(new URL(new URL(where).pathname + new URL(where).search, url));
+  expect(await seen.text()).toContain("<button>Sign in</button>");
+
+  const first = await enter(url, where);
+  expect(first).toMatchObject({ status: 303, cookie: expect.stringContaining("turnyard=") });
+  const second = await enter(url, where);
+  expect(second).toMatchObject({ status: 403, cookie: "" });
+  expect(second.text).toContain("turnyard phone");
+  const bare = await fetch(new URL("/in?code=%22%3E%3Cscript%3E", url));
+  expect(await bare.text()).toContain('value="script"');
+  expect((await ask("POST", "/phones", "{}")).status).toBe(400);
+});
+
+test("tasks that wait: change, move, drop, stop, go on", async () => {
+  const { line, open } = await makeBoth();
+  await line(["send", "a", "wait 60s", "--id", "a1"]);
+  for (const name of ["two", "three", "four"]) {
+    await line(["send", "a", `say ${name}`, "--id", name]);
+  }
+  const phone = await open();
+  const a = openThread(phone, "a");
+  const waiting = () => a.state()?.waiting.map((task) => task.text);
+  await expect.poll(waiting).toEqual(["say two", "say three", "say four"]);
+  expect(a.state()).toMatchObject({ state: "runs", task: "a1" });
+
+  phone.scope.run(hand.edit, { input: { task: "two" } });
+  expect(phone.scope.resolve(hand.editing).get()).toBe("two");
+  await tap(phone, "a", { kind: "edit", task: "two", text: "say zwei" });
+  await tap(phone, "a", { kind: "move", task: "three", before: "two" });
+  await tap(phone, "a", { kind: "drop", task: "four" });
+  await expect.poll(waiting).toEqual(["say three", "say zwei"]);
+  expect(await tap(phone, "a", { kind: "drop", task: "four" })).toMatchObject({ kind: "no" });
+
+  await tap(phone, "a", { kind: "stop" });
+  await expect.poll(() => a.state()?.state).toBe("stopped");
+  await tap(phone, "a", { kind: "go" });
+  await expect.poll(a.texts).toEqual(["three", "zwei"]);
+});
+
+test("a list that is full takes no more, and your words stay", async () => {
+  const { line, open } = await makeBoth();
+  await line(["send", "a", "wait 60s"]);
+  const phone = await open();
+
+  const more = Array.from({ length: WAITING }, (_, at) => `say ${at}`);
+  const got = await Promise.all(
+    more.map((text) =>
+      phone.scope.run(page.api["thread.send"], {
+        input: { thread: "a", id: text, text, how: "next" },
+      }),
+    ),
+  );
+
+  expect(got.every(({ kind }) => kind === "done")).toBe(true);
+  expect(await write(phone, "a", "say too much")).toMatchObject({
+    kind: "no",
+    why: `This thread has ${WAITING} waiting tasks. That is the limit.`,
+  });
+  const { text } = phone.scope.resolve(hand.drafts).get()[0] ?? {};
+  expect(text).toBe("say too much");
+});
+
+test("a long thread comes in pages, and text shows while it grows", async () => {
+  const { line, open } = await makeBoth({ pace: 10 });
+  const many = Array.from({ length: 160 }, () => "say x; wait 0s; wait 0s").join("; ");
+  await line(["send", "a", many, "--wait"]);
+  const phone = await open();
+  const last = openThread(phone, "a", 2);
+  await expect.poll(last.pages).toEqual({ more: true, all: [1, 2] });
+  await expect.poll(last.lines).toContain("2 steps");
+  expect(openThread(phone, "a", 0).texts()).toEqual([]);
+  phone.scope.run(hand.earlier, { input: { thread: "a" } });
+  expect(last.pages()).toEqual({ more: false, all: [0, 1, 2] });
+  await expect.poll(openThread(phone, "a", 0).lines).toContain("2 steps");
+
+  const words = Array.from({ length: 50 }, (_, at) => `word-${at}`).join(" ");
+  await line(["send", "a", `say ${words}`]);
+  const grown: string[] = [];
+  await expect
+    .poll(
+      () => {
+        const { text } = last.grows() ?? {};
+        if (text) grown.push(text);
+        return last.texts().at(-1);
+      },
+      { interval: 15, timeout: 3000 },
+    )
+    .toBe(words);
+  expect(last.grows()).toBeUndefined();
+  expect(grown.length).toBeGreaterThan(1);
+  expect(grown.every((text) => words.startsWith(text))).toBe(true);
+
+  await phone.scope.run(hand.copy, { input: { text: "these" } });
+  expect(phone.pasted).toEqual(["these"]);
+});

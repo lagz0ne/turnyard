@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { run, serve } from "@tinkered/bun";
+import { run, serve, ws } from "@tinkered/bun";
 import { createScope } from "@tinkered/core";
 import packages from "root/bun.lock" with { type: "text" };
 import { z } from "zod/mini";
@@ -22,10 +22,14 @@ import { projects, settingsShape } from "@/host/projects";
 import { remote } from "@/host/remote";
 import { saves } from "@/host/saves";
 import { wishes } from "@/host/wishes";
+import { page } from "@/page";
+import { desk } from "@/page/desk";
 import { lock } from "@/stores/lock";
 import { memory } from "@/stores/memory";
 import { sqlite } from "@/stores/sqlite";
 import { api } from "@/surfaces/api";
+import { pageDoor } from "@/surfaces/page-door";
+import { phones } from "@/surfaces/phones";
 import { harness } from "@/thread/harness";
 import { traces } from "@/traces";
 
@@ -37,6 +41,7 @@ await run(async ({ env, stdout, signal }) => {
   const {
     TURNYARD_HOME: home,
     TURNYARD_PORT: port,
+    TURNYARD_PUBLIC: publicUrl,
     TURNYARD_PLACES: places,
     TURNYARD_AGENT: agent,
     TURNYARD_CLAUDE_MODEL: model,
@@ -152,6 +157,40 @@ await run(async ({ env, stdout, signal }) => {
     looked: core.hostLooked,
     pressed: core.pressed,
   });
+  const open = publicUrl ?? `http://127.0.0.1:${port}`;
+  const doors = phones({ file: join(home, "phones.json"), url: open });
+  const table = desk({
+    send: core.send,
+    tell: core.tell,
+    state: core.state,
+    find: core.find,
+    read: core.read,
+    row: core.row,
+    live: here.live,
+    known: doors.known,
+    projects: Object.keys(settings.data.projects),
+  });
+  const socket = ws.server({
+    path: "/rpc",
+    services: [page.board, page.api],
+    origin: publicUrl ?? null,
+  });
+  const front = pageDoor({ path: "/rpc", socket });
+  const both = [
+    page.board({
+      serve: true,
+      onStart: [table.signedIn],
+      load: { rows: table.loadRows, threads: table.loadThreads, lines: table.loadLines },
+    }),
+    page.api({
+      implement: { "thread.send": table.send, "thread.tell": table.tell },
+      onStart: [table.signedIn],
+    }),
+    front,
+    socket,
+    table,
+    doors,
+  ];
   const calls = api({
     key,
     send: core.send,
@@ -163,13 +202,17 @@ await run(async ({ env, stdout, signal }) => {
     why: core.why,
     hosts: core.machines,
     press: core.press,
+    invite: doors.invite,
+    phones: doors.list,
+    forget: doors.forget,
   });
   const door = serve({
     port,
     // Only this machine. A page or a phone comes in through your own proxy.
     hostname: "127.0.0.1",
-    handlers: [calls],
-    paths: ["/threads", "/threads/*", "/hosts", "/hosts/*"],
+    websocket: front,
+    handlers: [doors, calls],
+    paths: ["/in", "/threads", "/threads/*", "/hosts", "/hosts/*", "/phones", "/phones/*"],
     stdout,
   });
   return createScope({
@@ -197,6 +240,7 @@ await run(async ({ env, stdout, signal }) => {
       coder,
       box,
       looker,
+      ...both,
       calls,
     ],
   });

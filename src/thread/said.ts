@@ -1,0 +1,30 @@
+import { z } from "zod/mini";
+
+// What a person says to a thread that is there.
+
+/** An answer without who gave it. The server knows that from the sign-in of a page. */
+const given = { kind: z.literal("answer"), question: z.string(), value: z.string() };
+
+const orders = [
+  z.object({ kind: z.literal("stop") }),
+  z.object({ kind: z.literal("go") }),
+  z.object({
+    kind: z.literal("edit"),
+    task: z.string(),
+    text: z.string().check(z.minLength(1)),
+  }),
+  z.object({ kind: z.literal("move"), task: z.string(), before: z.optional(z.string()) }),
+  z.object({ kind: z.literal("drop"), task: z.string() }),
+] as const;
+
+export const saidShape = z.discriminatedUnion("kind", [
+  z.object({ ...given, by: z.string() }),
+  ...orders,
+]);
+
+export type Said = z.infer<typeof saidShape>;
+
+/** The same from a page. */
+export const tapShape = z.discriminatedUnion("kind", [z.object(given), ...orders]);
+
+export type Tap = z.infer<typeof tapShape>;

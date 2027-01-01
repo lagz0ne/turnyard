@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 import { limitsSlot, liveSlot, threadsSlot } from "@/stores/slots";
 
 import { decide } from "./decide";
+import { tellAll } from "./hint";
 import type { Effect, Input, Step, Thread } from "./shapes";
 import { atRest } from "./view";
 
@@ -36,8 +37,8 @@ export type Changed =
 const after = operation({
   label: "harness.after",
   input: z.object({ before: z.optional(z.custom<Thread>()), step: z.custom<Step>() }),
-  depends: { live: liveSlot.required, limits: limitsSlot.required, calls },
-  run: async ({ live, limits, calls }, { input: { before, step } }) => {
+  depends: { live: liveSlot.required, limits: limitsSlot.required, calls, tellAll },
+  run: async ({ live, limits, calls, tellAll }, { input: { before, step } }) => {
     const { thread, act, tell } = step;
     const host = before?.lease.host;
     if (act) {
@@ -50,6 +51,8 @@ const after = operation({
     }
 
     await live.say(`thread ${thread.id}`, "");
+    const { id, last } = thread;
+    await tellAll.run({ input: { kind: "step", thread: id, after: before?.last ?? 0, last } });
     if (tell) await live.say("outbox", "");
   },
 });

@@ -2,7 +2,7 @@ import { mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { serve } from "@tinkered/bun";
+import { serve, ws } from "@tinkered/bun";
 import { exits } from "@tinkered/cli/test";
 import { type Clock, createScope } from "@tinkered/core";
 
@@ -22,9 +22,13 @@ import { type Project, projects, projectShape } from "@/host/projects";
 import { remote } from "@/host/remote";
 import { saves } from "@/host/saves";
 import { wishes } from "@/host/wishes";
+import { page } from "@/page";
+import { desk } from "@/page/desk";
 import { memory } from "@/stores/memory";
 import { api } from "@/surfaces/api";
 import { cli } from "@/surfaces/cli";
+import { pageDoor } from "@/surfaces/page-door";
+import { phones } from "@/surfaces/phones";
 import { harness } from "@/thread/harness";
 import type { Rule } from "@/thread/shapes";
 import { traces } from "@/traces";
@@ -174,6 +178,38 @@ export const makeHouse = async (
     looked: core.hostLooked,
     pressed: core.pressed,
   });
+  const doors = phones({ file: join(home, "phones.json"), url: "http://127.0.0.1" });
+  const table = desk({
+    send: core.send,
+    tell: core.tell,
+    state: core.state,
+    find: core.find,
+    read: core.read,
+    row: core.row,
+    live: store.live,
+    known: doors.known,
+    projects: ["home"],
+  });
+  const socket = ws.server({
+    path: "/rpc",
+    services: [page.board, page.api],
+  });
+  const front = pageDoor({ path: "/rpc", socket });
+  const both = [
+    page.board({
+      serve: true,
+      onStart: [table.signedIn],
+      load: { rows: table.loadRows, threads: table.loadThreads, lines: table.loadLines },
+    }),
+    page.api({
+      implement: { "thread.send": table.send, "thread.tell": table.tell },
+      onStart: [table.signedIn],
+    }),
+    front,
+    socket,
+    table,
+    doors,
+  ];
   const calls = api({
     key: KEY,
     send: core.send,
@@ -185,12 +221,16 @@ export const makeHouse = async (
     why: core.why,
     hosts: core.machines,
     press: core.press,
+    invite: doors.invite,
+    phones: doors.list,
+    forget: doors.forget,
   });
   const door = serve({
     port: 0,
     hostname: "127.0.0.1",
-    handlers: [calls],
-    paths: ["/threads", "/threads/*", "/hosts", "/hosts/*"],
+    websocket: front,
+    handlers: [doors, calls],
+    paths: ["/in", "/threads", "/threads/*", "/hosts", "/hosts/*", "/phones", "/phones/*"],
     stdout: { write: () => true },
   });
   const seen = exits({ file: process.env.TINKER_EXITS });
@@ -217,6 +257,7 @@ export const makeHouse = async (
     coder,
     box,
     looker,
+    ...both,
     calls,
   ];
   const { clock } = options;

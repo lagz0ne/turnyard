@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 
 import { capsule, operation, tag } from "@tinkered/core";
+import { renderUnicodeCompact } from "uqr";
 import { z } from "zod/mini";
 
 import { rowShape } from "@/stores/slots";
@@ -33,6 +34,8 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
   turnyard why <thread>                why does it wait?
   turnyard hosts [--look]              what works on each machine, and what is missing?
       --look       look now, not at the last look
+  turnyard phone <name>                a link that signs in a phone or a computer, once
+  turnyard phones [--forget <id>]      who is signed in to the page?
   turnyard read <thread> [--after <n>] all lines after line n
       --follow     and then each new line
   turnyard stop <thread>               end the turn; the list waits
@@ -591,6 +594,51 @@ const hosts = operation({
   },
 });
 
+/** A link for one phone. A terminal shows it as a picture too, for the camera. */
+const phone = operation({
+  label: "cli.phone",
+  input: words,
+  depends: { call, print, terminal },
+  run: async ({ call, print, terminal }, { input: { args, flags } }) => {
+    const body = { name: args.join(" ") };
+    const got = await call.run({ input: { method: "POST", path: "/phones", body } });
+    const sent = z.object({ link: z.string(), until: z.number() }).parse(await got.json());
+
+    const picture = terminal ? `${renderUnicodeCompact(sent.link)}\n` : "";
+    const until = new Date(sent.until).toLocaleTimeString();
+    const text = `${picture}${sent.link}\nIt works once, until ${until}.`;
+    print.run({ input: { text: flags.json ? JSON.stringify(sent) : text } });
+    return 0;
+  },
+});
+
+const phonesShape = z.object({
+  phones: z.array(z.object({ id: z.string(), name: z.string(), at: z.number() })),
+});
+
+const phones = operation({
+  label: "cli.phones",
+  input: words,
+  depends: { call, pathOf, print },
+  run: async ({ call, pathOf, print }, { input: { flags } }) => {
+    if (typeof flags.forget === "string") {
+      const path = pathOf.run({ input: { parts: ["phones", flags.forget] } });
+      await call.run({ input: { method: "DELETE", path } });
+      if (!flags.json) print.run({ input: { text: "It must sign in again." } });
+      return 0;
+    }
+
+    const got = await call.run({ input: { path: "/phones" } });
+    const { phones } = phonesShape.parse(await got.json());
+    const rows = phones.map(
+      ({ id, name, at }) => `${id}  ${new Date(at).toLocaleDateString()}  ${name}`,
+    );
+    const text = rows.join("\n") || "Nobody is signed in. Run: turnyard phone <name>";
+    print.run({ input: { text: flags.json ? JSON.stringify(phones) : text } });
+    return 0;
+  },
+});
+
 const afterOf = operation({
   label: "cli.afterOf",
   input: words,
@@ -718,6 +766,8 @@ const commands = {
   list: { least: 0, options: { project: text, json } },
   why: { least: 1, options: { json } },
   hosts: { least: 0, options: { look: yes, json } },
+  phone: { least: 1, options: { json } },
+  phones: { least: 0, options: { forget: text, json } },
   read: { least: 1, options: { after: text, follow: yes, json } },
   stop: { least: 1, options: { json } },
   go: { least: 1, options: { json } },
@@ -734,6 +784,8 @@ const names = z.enum([
   "list",
   "why",
   "hosts",
+  "phone",
+  "phones",
   "read",
   "stop",
   "go",
@@ -778,6 +830,8 @@ const command = operation({
     list,
     why,
     hosts,
+    phone,
+    phones,
     read,
     stop,
     go,

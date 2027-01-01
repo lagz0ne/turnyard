@@ -9,6 +9,8 @@ export const envShape = z.object({
   /** The folder with the data and the key. */
   TURNYARD_HOME: z._default(z.string(), join(homedir(), ".turnyard")),
   TURNYARD_PORT: z._default(z.coerce.number(), 4717),
+  /** The address of the page as your phone sees it, such as `https://box.tail1234.ts.net`. */
+  TURNYARD_PUBLIC: z.optional(z.url({ protocol: /^https?$/ })),
   /** How many agents can work at the same time. */
   TURNYARD_PLACES: z._default(z.coerce.number(), PLACES),
   /** The agent of a thread, when the task does not name one: `claude` or `script`. */

@@ -92,6 +92,7 @@ const talkWith = operation({
   run: async ({ hear, grow }, { input: { lease, talk, trace } }): Promise<Last | undefined> => {
     let { last: after } = lease.thread();
     let heard: Heard = { words: [] };
+    let hears = false;
     const { id } = lease.thread();
     for (;;) {
       const { done, value: said } = await talk.next(heard);
@@ -109,6 +110,7 @@ const talkWith = operation({
           continue;
         case "run":
           await lease.say({ ...said, trace });
+          hears = true;
           break;
         case "session":
         case "text":
@@ -118,7 +120,8 @@ const talkWith = operation({
           await lease.say(said);
           break;
       }
-      ({ heard, after } = await hear.run({ input: { lease, after } }));
+      // A word that is taken and not heard is lost. So they wait until the program is there.
+      if (hears) ({ heard, after } = await hear.run({ input: { lease, after } }));
       if (lease.over.aborted) return undefined;
     }
   },

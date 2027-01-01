@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "vite-plus/test";
 
 import type { Acted } from "@/thread/change";
-import type { Said } from "@/thread/harness";
+import type { Said } from "@/thread/said";
 
 import { makeWorld } from "./world";
 
@@ -112,6 +112,19 @@ test("a host that lost its thread hears no", async () => {
   const says = { kind: "beat", lease: 9 } as const;
   const input = { thread: "a", host: "box", says };
   expect(await scope.run(core.hostSays, { input })).toMatchObject({ kind: "no" });
+});
+
+test('"now" words that come while a question waits reach the next run', async () => {
+  const { world, send, tell, reason, bodies } = await calm();
+  await send("a", "a1", "ask Which? | red | blue; say one");
+  await world.settle();
+  const asked = (await bodies("a")).findLast((body) => body.kind === "question");
+  await send("a", "a2", "say two", { how: "now" });
+
+  await tell("a", { kind: "answer", question: asked?.question.id ?? "", value: "red", by: "duke" });
+  expect(await world.until(async () => (await reason("a"))?.kind === "nothing")).toBe(true);
+  const texts = (await bodies("a")).flatMap((body) => (body.kind === "text" ? [body.text] : []));
+  expect(texts).toEqual(["one", "two"]);
 });
 
 test("an agent that nobody has is a fault, and it waits longer each time", async () => {

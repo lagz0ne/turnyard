@@ -1,0 +1,105 @@
+import { data, remoteData, rpc } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import { rowShape } from "@/stores/slots";
+import { tapShape } from "@/thread/said";
+import { lineShape, questionShape, taskShape } from "@/thread/shapes";
+
+// What a page can read, and what it can ask. Both sides import this.
+//
+// The server keeps none of it: it reads each part from the stores when a page asks. So a page shows
+// the truth, and a page that was away asks again.
+
+/** A thread has its lines in pages of this many, so a long one does not load at once. */
+export const PAGE = 200;
+
+/** A thread in the list. */
+export const rowView = z.object({
+  ...rowShape.shape,
+  /** What it asks you. */
+  ask: z.optional(z.string()),
+});
+
+export type RowView = z.infer<typeof rowView>;
+
+/** The state of one thread. */
+export const threadView = z.object({
+  id: z.string(),
+  rev: z.number(),
+  title: z.string(),
+  project: z.string(),
+  agent: z.string(),
+  state: rowShape.shape.state,
+  /** The task that the agent works on. */
+  task: z.optional(z.string()),
+  waiting: z.array(taskShape),
+  question: z.optional(questionShape),
+  /** The number of the last line. */
+  last: z.number(),
+});
+
+export type ThreadView = z.infer<typeof threadView>;
+
+export const lineView = z.object({ ...lineShape.shape, thread: z.string(), page: z.number() });
+
+export type LineView = z.infer<typeof lineView>;
+
+const rows = data({
+  label: "page.rows",
+  mode: "keyed",
+  parse: rowView,
+  key: ({ id }) => ({ id }),
+});
+
+const threads = data({
+  label: "page.threads",
+  mode: "keyed",
+  parse: threadView,
+  key: ({ id }) => ({ id }),
+});
+
+const lines = data({
+  label: "page.lines",
+  mode: "keyed",
+  parse: lineView,
+  key: ({ thread, page, n }) => ({ thread, page, n }),
+});
+
+/** The words after the last line. They still grow. */
+export const grows = data({
+  label: "page.grows",
+  mode: "keyed",
+  parse: z.object({ thread: z.string(), text: z.string() }),
+  key: ({ thread }) => ({ thread }),
+});
+
+/** The names of the projects, for a new thread. */
+export const projects = data<readonly string[]>({ label: "page.projects", initial: [] });
+
+export const board = remoteData({ rows, threads, lines, grows, projects });
+
+const said = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("done") }),
+  z.object({ kind: z.literal("no"), why: z.string() }),
+]);
+
+export type Said = z.infer<typeof said>;
+
+export const api = rpc({
+  /** A task. The same id twice is one task, so a page can send it again. */
+  "thread.send": {
+    input: z.object({
+      thread: z.string().check(z.minLength(1)),
+      id: z.string().check(z.minLength(1)),
+      text: z.string().check(z.trim(), z.minLength(1)),
+      how: z.enum(["next", "now"]),
+      project: z.optional(z.string()),
+    }),
+    output: said,
+  },
+  /** An answer, stop, go on, or a change of the tasks that wait. */
+  "thread.tell": {
+    input: z.object({ thread: z.string(), tap: tapShape }),
+    output: said,
+  },
+});

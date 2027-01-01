@@ -178,6 +178,15 @@ test("words for the agent that works come into its turn", slow, async () => {
   expect(await readdir(folder("a"))).toContain("now.txt");
 });
 
+test("words that come while a question waits are in its next start", slow, async () => {
+  const { house, folder, send, answer } = await begin();
+  expect(await send("a", "ask Which? | red | blue; say Bye")).toMatchObject({ code: 10 });
+  await house.line(["send", "a", "script: write now.txt x; say Now", "--now"]);
+
+  expect(await answer("a", "1")).toMatchObject({ code: 0 });
+  expect(await readdir(folder("a"))).toContain("now.txt");
+});
+
 test("stop ends the program and its command", slow, async () => {
   const { house, folder, send } = await begin();
   const works = send("a", "run touch begins && sleep 2 && touch never; say Bye");
