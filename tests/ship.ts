@@ -18,6 +18,7 @@ import { bases } from "@/host/bases";
 import { boxes } from "@/host/boxes";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
+import { models } from "@/host/models";
 import { payers } from "@/host/payers";
 import { probe } from "@/host/probe";
 import { projects } from "@/host/projects";
@@ -28,6 +29,8 @@ import { wishes } from "@/host/wishes";
 import { linkClient } from "@/link/client";
 import { enter } from "@/link/enter";
 import { hub, hubGit } from "@/link/hub";
+import { linkKeys } from "@/link/keys";
+import { memory } from "@/stores/memory";
 import { traces } from "@/traces";
 
 import { makeGuests, makeRunner, signInAll } from "./house";
@@ -56,6 +59,8 @@ export const makeShip = async (options: {
   /** Its accounts, each with its sign-in. */
   secrets?: Record<string, string>;
   places?: number;
+  /** The limits of its own accounts. */
+  accounts?: Record<string, { calls: number }>;
   /** The agents that you bring to it. */
   guests?: Record<string, unknown>;
   /** The way to the server, with its cuts. */
@@ -94,7 +99,13 @@ export const makeShip = async (options: {
     ...from,
   });
   const plans = codexPlan({ program: second.load, env: { PATH: process.env.PATH } });
-  const signIns = accounts({ dir: join(home, "accounts"), enter: plans.enter, pass: plans.pass });
+  const far = linkKeys({ url, key, wire });
+  const signIns = accounts({
+    dir: join(home, "accounts"),
+    enter: plans.enter,
+    pass: plans.pass,
+    far: far.read,
+  });
   const payer = payers({
     project: work.find,
     list: work.list,
@@ -124,12 +135,19 @@ export const makeShip = async (options: {
     wish: wanted.tell,
     carry: between.carry,
   });
-  const watched = gate({
-    dir: gateDir,
+  const here = memory();
+  const sends = models({
     providers: { claude: provider, codex: provider, chatgpt: `${provider}/plan` },
     wire: fetch,
     signIn: signIns.read,
     news: payer.heard,
+    accounts: options.accounts,
+    limits: here.limits,
+  });
+  const watched = gate({
+    dir: gateDir,
+    signIn: signIns.read,
+    send: sends.send,
     git: origin.serve,
     tools: own.serve,
   });
@@ -211,7 +229,7 @@ export const makeShip = async (options: {
   });
 
   await signInAll(
-    await createScope({ capsules: [parts, second, plans, signIns] }).ready,
+    await createScope({ capsules: [parts, second, plans, far, signIns] }).ready,
     signIns,
     secrets,
   );
@@ -227,7 +245,10 @@ export const makeShip = async (options: {
       parts,
       second,
       plans,
+      far,
       signIns,
+      here,
+      sends,
       payer,
       wanted,
       own,

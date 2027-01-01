@@ -13,8 +13,10 @@ import { z } from "zod/mini";
 import { codexPlan } from "@/agents/codex/plan";
 import { accounts, type Coder, type SignIn } from "@/host/accounts";
 import { gate } from "@/host/gate";
+import { models } from "@/host/models";
 import type { Word } from "@/host/payers";
 import type { Caller } from "@/host/wishes";
+import { memory } from "@/stores/memory";
 
 import { makeRenewer, signIn } from "./chatgpt";
 
@@ -92,17 +94,33 @@ const begin = async (
       }),
     },
   });
-  const door = gate({
-    dir,
+  const stores = memory();
+  const sends = models({
     providers: { claude: provider, codex: provider, chatgpt: `${provider}/plan/` },
     wire: fetch,
     signIn: signIns.read,
     news: broken.news,
+    accounts: { small: { calls: 2 } },
+    limits: stores.limits,
+  });
+  const door = gate({
+    dir,
+    signIn: signIns.read,
+    send: sends.send,
     git: broken.git,
     tools: broken.tools,
   });
   const scope = await createScope({
-    capsules: [exits({ file: process.env.TINKER_EXITS }), official, plans, signIns, broken, door],
+    capsules: [
+      exits({ file: process.env.TINKER_EXITS }),
+      official,
+      plans,
+      signIns,
+      broken,
+      stores,
+      sends,
+      door,
+    ],
   }).ready;
   closers.push(() => scope.close());
 

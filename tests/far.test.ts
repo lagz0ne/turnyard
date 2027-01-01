@@ -16,6 +16,8 @@ import { makeTracker } from "./tracker";
 
 afterEach(closeAll);
 
+const OWN = "sk-ant-api03-own";
+
 const makeOrigin = async () => {
   const repo = await makeRepo();
   const origin = `${repo}.git`;
@@ -65,6 +67,19 @@ test(
     await send("a2", "say More");
   },
 );
+
+test("an agent there works with an API key that stays at the server", slow, async () => {
+  const { house, model, ship, on } = await both({ token: OWN }, { secrets: {} });
+  const { code, out } = await on("ship", "a", "run env; say Hello");
+  expect(code).toBe(0);
+  expect(out).toContain("work pays");
+  expect(out).toContain("- done. Hello");
+  expect([...model.keys]).toEqual([OWN]);
+
+  const all = await house.line(["read", "a", "--json"]);
+  expect(all.out).not.toContain(OWN);
+  expect(await readdir(join(ship.home, "accounts")).catch(() => [])).toEqual([]);
+});
 
 test("an agent there uses the MCP servers of ours, and has no key for them", slow, async () => {
   const tracker = makeTracker();

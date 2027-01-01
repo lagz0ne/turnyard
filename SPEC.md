@@ -754,7 +754,10 @@ requests:
 - The gate refuses a call that already names an account. A container cannot reach CLIProxyAPI directly.
 - We fix its version, and update it only after our tests pass.
 
-- With an API key, the gate on our server adds the key.
+- With an API key, the gate on our server adds the key. A machine sends the call to that gate with its own key and the name of the account. It gets only the accounts of its projects, and only model calls.
+- The machine asks each minute which API keys the server has for it. It hears the names, never the keys.
+- An answer from that gate goes in pieces, and an empty piece each 15 seconds says "still here". So a model can be silent for minutes. Without the last piece, the answer broke, and the agent asks again.
+- **A limit for each account** is the number of model calls at once, for all machines together. The next calls wait in a line. It counts at the gate that has the key.
 - A container sees no account. A switch changes the account in the gate, from the next run on. Session, folder and tasks stay.
 - Codex cannot read the thoughts that another account paid for. So after a switch it starts a new session, with the words of the thread.
 - Before a switch, the page says the cost: the next call has no cache.
@@ -769,7 +772,8 @@ requests:
 
 ```ts
 // server: it adds the API key
-gate({ adds: "key", accounts })
+gate({ adds: "key", accounts,
+  calls: { "work-key": 20 } })
 // host: a proxy has the plans
 gate({ with: cliProxy({ url }) })
 ```
@@ -912,7 +916,7 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | Host machine | "Host is gone". | It comes back, or you move the thread. |
 | Provider | "Waits until 14:20". | New tries, then a question. |
 
-- Four roles in one program: page, work, gate, relay. The gate is the first one that can run alone.
+- Four roles in one program: page, work, gate, relay. The gate is the first one that can run alone: `turnyard gate`. Then only it has the API keys, and it knows the machines from the same database.
 - Postgres has one main and two copies. A write is good when one copy has it.
 - A server that stops takes no new work, and its links move within 20 seconds.
 - A new version reads the old and the new form. It works with the last two versions of the host program.
@@ -945,6 +949,8 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | Places on a host | 3, if you do not say another number |
 | Repair | each 5 seconds; also the threads with an agent each 60 seconds |
 | Threads that a host gets with one question | 8 |
+| A call that waits for its account | 4 minutes, and then the agent comes back later |
+| A place of a gate that died | free after 20 seconds |
 | "You are here" | touched in the last 3 minutes, and not put away |
 | A message for a phone that is off | waits 1 day |
 | A message that did not go out | again after 30 seconds |

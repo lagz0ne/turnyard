@@ -6,6 +6,7 @@ import { HERE } from "@/thread/numbers";
 import type { Rule } from "@/thread/shapes";
 
 import { guestsShape } from "./guests";
+import { accountShape } from "./models";
 
 // What you decide for each project. A project that is not in the list gets no agent: so the work of
 // one never uses the account of another.
@@ -48,6 +49,8 @@ export type Project = z.infer<typeof projectShape>;
 /** The file `turnyard.json`. */
 export const settingsShape = z.strictObject({
   projects: z._default(z.record(z.string(), projectShape), {}),
+  /** The limits of an account on this machine, or at the gate that has its key. */
+  accounts: z._default(z.record(z.string(), accountShape), {}),
   /** The agents that you bring to this machine. */
   agents: z._default(guestsShape, {}),
   /** The MCP servers of other people. Only the server reads this. */

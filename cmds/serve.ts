@@ -25,6 +25,7 @@ import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
 import { guests } from "@/host/guests";
+import { models } from "@/host/models";
 import { payers } from "@/host/payers";
 import { probe } from "@/host/probe";
 import { projects, settingsShape } from "@/host/projects";
@@ -34,9 +35,11 @@ import { tools } from "@/host/tools";
 import { vault } from "@/host/vault";
 import { warm } from "@/host/warm";
 import { wishes } from "@/host/wishes";
+import { linkGate } from "@/link/gate";
 import { linkGit } from "@/link/git";
 import { hub } from "@/link/hub";
 import { joins } from "@/link/joins";
+import { linkKeys } from "@/link/keys";
 import { linkServer } from "@/link/server";
 import { mediator } from "@/mediator";
 import { keys } from "@/mediator/keys";
@@ -75,6 +78,7 @@ await run(async ({ env, stdout, signal }) => {
     S3_REGION: region,
     S3_ACCESS_KEY_ID: accessKeyId,
     S3_SECRET_ACCESS_KEY: secretAccessKey,
+    TURNYARD_GATE: gateUrl,
     TURNYARD_PUBLIC: publicUrl,
     TURNYARD_GITHUB: person,
     TURNYARD_PLACES: places,
@@ -151,16 +155,19 @@ await run(async ({ env, stdout, signal }) => {
   const from = { parts: parts.find, get: parts.get, there: parts.isThere };
   const second = codexProgram({ dir: join(home, "codex"), source: SOURCE, ...from });
   const plans = codexPlan({ program: second.load, env });
+  const open = publicUrl ?? `http://127.0.0.1:${port}`;
+  const crew = joins({ book, url: open, own: name });
+  const first = createScope({ signal, capsules: [...stores, crew] });
+  const pass = await first.run(crew.claim, { input: { place: seat }, signal });
+  await first.close();
+  // When the gate runs alone, this server is a machine for it, as each other one.
+  const far = linkKeys({ url: gateUrl, key: pass, wire: fetch });
   const signIns = accounts({
     dir: join(home, "accounts"),
     enter: plans.enter,
     pass: plans.pass,
+    far: far.read,
   });
-  const open = publicUrl ?? `http://127.0.0.1:${port}`;
-  const crew = joins({ book, url: open, own: name });
-  const first = createScope({ signal, capsules: [...stores, crew] });
-  await first.run(crew.claim, { input: { place: seat }, signal });
-  await first.close();
   const payer = payers({
     project: work.find,
     list: work.list,
@@ -197,12 +204,18 @@ await run(async ({ env, stdout, signal }) => {
     use: others.use,
   });
   const way = join(home, "gate");
-  const watched = gate({
-    dir: way,
+  const sends = models({
     providers: { claude: anthropic, codex: openai, chatgpt },
     wire: fetch,
     signIn: signIns.read,
     news: payer.heard,
+    accounts: settings.data.accounts,
+    limits: store.limits,
+  });
+  const watched = gate({
+    dir: way,
+    signIn: signIns.read,
+    send: sends.send,
     git: origin.serve,
     tools: own.serve,
   });
@@ -438,6 +451,13 @@ await run(async ({ env, stdout, signal }) => {
     use: others.use,
     git: gitDoor.serve,
   });
+  const keyGate = linkGate({
+    known: crew.known,
+    projects: work.list,
+    signIn: signIns.read,
+    send: sends.send,
+    alone: gateUrl,
+  });
   const files = assets({
     files: {
       "/sw.js": { type: "text/javascript", body: worker },
@@ -449,7 +469,7 @@ await run(async ({ env, stdout, signal }) => {
     // Only this machine. A page or a phone comes in through your own proxy.
     hostname: "127.0.0.1",
     websocket: front,
-    handlers: [doors, ...people, files, machines, calls],
+    handlers: [doors, ...people, files, machines, keyGate, calls],
     pages: { "/*": index },
     paths: [
       "/in",
@@ -459,6 +479,7 @@ await run(async ({ env, stdout, signal }) => {
       "/threads",
       "/threads/*",
       "/link/*",
+      "/gate/*",
       "/hosts",
       "/hosts/*",
       "/phones",
@@ -492,7 +513,9 @@ await run(async ({ env, stdout, signal }) => {
       parts,
       second,
       plans,
+      far,
       signIns,
+      sends,
       payer,
       crew,
       own,
@@ -510,6 +533,7 @@ await run(async ({ env, stdout, signal }) => {
       files,
       gitDoor,
       machines,
+      keyGate,
       calls,
     ],
   });

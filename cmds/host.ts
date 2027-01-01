@@ -24,6 +24,7 @@ import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
 import { guests } from "@/host/guests";
+import { models } from "@/host/models";
 import { payers } from "@/host/payers";
 import { probe } from "@/host/probe";
 import { projects, settingsShape } from "@/host/projects";
@@ -35,7 +36,9 @@ import { wishes } from "@/host/wishes";
 import { linkClient } from "@/link/client";
 import { enter } from "@/link/enter";
 import { hub, hubGit } from "@/link/hub";
+import { linkKeys } from "@/link/keys";
 import { lock } from "@/stores/lock";
+import { memory } from "@/stores/memory";
 import { traces } from "@/traces";
 import { collector } from "@/traces/collector";
 
@@ -67,7 +70,7 @@ await run(async ({ env, stdout, signal }) => {
     throw new Error("This machine joined no server. Run: turnyard join <address> <code>");
   }
 
-  // Only the agents that you brought to this machine are from its own file.
+  // Only its own agents, and the limits of its own accounts, are in the file of this machine.
   const kept = await readFile(join(home, "turnyard.json"), "utf8").catch(() => "{}");
   const settings = settingsShape.safeParse(JSON.parse(kept));
   if (!settings.success) throw new Error(`turnyard.json: ${z.prettifyError(settings.error)}`);
@@ -113,10 +116,12 @@ await run(async ({ env, stdout, signal }) => {
   const from = { parts: parts.find, get: parts.get, there: parts.isThere };
   const second = codexProgram({ dir: join(home, "codex"), source: SOURCE, ...from });
   const plans = codexPlan({ program: second.load, env });
+  const far = linkKeys({ url, key, wire: fetch });
   const signIns = accounts({
     dir: join(home, "accounts"),
     enter: plans.enter,
     pass: plans.pass,
+    far: far.read,
   });
   const payer = payers({
     project: work.find,
@@ -147,12 +152,20 @@ await run(async ({ env, stdout, signal }) => {
     wish: wanted.tell,
     carry: between.carry,
   });
-  const watched = gate({
-    dir: gateDir,
+  // A limit of an account on this machine counts only here.
+  const here = memory();
+  const sends = models({
     providers: { claude: anthropic, codex: openai, chatgpt },
     wire: fetch,
     signIn: signIns.read,
     news: payer.heard,
+    accounts: settings.data.accounts,
+    limits: here.limits,
+  });
+  const watched = gate({
+    dir: gateDir,
+    signIn: signIns.read,
+    send: sends.send,
     git: origin.serve,
     tools: own.serve,
   });
@@ -263,7 +276,10 @@ await run(async ({ env, stdout, signal }) => {
       parts,
       second,
       plans,
+      far,
       signIns,
+      here,
+      sends,
       payer,
       wanted,
       own,

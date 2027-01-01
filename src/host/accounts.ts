@@ -57,7 +57,27 @@ export type SignIn =
       readonly id: string;
       readonly agent: "codex";
     }
-  | ({ readonly kind: "proxy" } & z.infer<typeof proxyShape>);
+  | ({ readonly kind: "proxy" } & z.infer<typeof proxyShape>)
+  | {
+      /** An API key that stays at the server. The gate there adds it to a call. */
+      readonly kind: "gate";
+      readonly url: string;
+      /** What lets this machine in there. */
+      readonly key: string;
+      /** The name of the account there. */
+      readonly as: string;
+      /** Another one when the API key is a new one. */
+      readonly mark: string;
+      readonly agent: Coder;
+    };
+
+/** An API key that stays at the server. */
+export type FarSignIn = Extract<SignIn, { kind: "gate" }>;
+
+/** The API keys that the server has for this machine. */
+const farSlot = tag<Operation.Handle<Promise<FarSignIn | undefined>, { name: string }>>({
+  label: "accounts.far",
+});
 
 /** A proxy, as the command line names it. */
 const proxyIn = z.optional(
@@ -140,6 +160,25 @@ const enter = operation({
   },
 });
 
+/** What `login` kept in a file, or the API key at the server. */
+const readKey = operation({
+  label: "accounts.readKey",
+  input: z.object({ name: nameShape }),
+  depends: { dir: dir.required, far: farSlot.optional },
+  run: async ({ dir, far }, { input: { name } }): Promise<Exclude<SignIn, { kind: "chatgpt" }>> => {
+    const file = await readFile(join(dir, name), "utf8").catch(() => undefined);
+    if (file === undefined) {
+      const there = far.present ? await far.value.run({ input: { name } }) : undefined;
+      if (there) return there;
+      throw new Error(`Nobody signed in to "${name}" here. Run: turnyard login ${name}`);
+    }
+
+    if (file.startsWith("{")) return { kind: "proxy", ...proxyShape.parse(JSON.parse(file)) };
+    const agent = file.startsWith("sk-ant-") ? "claude" : "codex";
+    return { kind: file.startsWith("sk-ant-oat") ? "plan" : "key", token: file, agent };
+  },
+});
+
 /** Read for each call, so a new sign-in works at once. */
 const read = operation({
   label: "accounts.read",
@@ -148,8 +187,8 @@ const read = operation({
     /** The provider did not take this pass. A plan renews it. */
     refused: z.optional(z.string()),
   }),
-  depends: { dir: dir.required, isFolder, pass: planSlots.pass.required },
-  run: async ({ dir, isFolder, pass }, { input: { name, refused } }): Promise<SignIn> => {
+  depends: { dir: dir.required, isFolder, pass: planSlots.pass.required, readKey },
+  run: async ({ dir, isFolder, pass, readKey }, { input: { name, refused } }): Promise<SignIn> => {
     const home = join(dir, name);
     if (await isFolder.run({ input: { path: home } })) {
       const known = await pass.run({ input: { home, refused } });
@@ -158,12 +197,7 @@ const read = operation({
       throw new Ended(`ChatGPT did not renew the sign-in "${name}". If it stays so, run: ${way}`);
     }
 
-    const file = await readFile(home, "utf8").catch(() => {
-      throw new Error(`Nobody signed in to "${name}" here. Run: turnyard login ${name}`);
-    });
-    if (file.startsWith("{")) return { kind: "proxy", ...proxyShape.parse(JSON.parse(file)) };
-    const agent = file.startsWith("sk-ant-") ? "claude" : "codex";
-    return { kind: file.startsWith("sk-ant-oat") ? "plan" : "key", token: file, agent };
+    return readKey.run({ input: { name } });
   },
 });
 
@@ -186,6 +220,7 @@ export const accounts = capsule({
     // How a ChatGPT plan signs in, and how it gets a pass.
     enter: planSlots.enter.required,
     pass: planSlots.pass.required,
+    far: farSlot.optional,
   },
   exports: { save, enter, read, works },
 });

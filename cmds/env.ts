@@ -11,7 +11,7 @@ export const SOURCE = Bun.isStandaloneExecutable
   ? undefined
   : fileURLToPath(new URL("../node_modules", import.meta.url));
 
-export const envShape = z.object({
+const fields = z.object({
   /** The folder with the data and the key. */
   TURNYARD_HOME: z._default(z.string(), join(homedir(), ".turnyard")),
   TURNYARD_PORT: z._default(z.coerce.number(), 4717),
@@ -32,6 +32,8 @@ export const envShape = z.object({
    * `name=value,name=value`. None: only the files in the folder. */
   OTEL_EXPORTER_OTLP_ENDPOINT: z.optional(z.url({ protocol: /^https?$/ })),
   OTEL_EXPORTER_OTLP_HEADERS: z._default(z.string(), ""),
+  /** The address of the gate, when it runs alone: `turnyard gate`. None: each server has one. */
+  TURNYARD_GATE: z.optional(z.url({ protocol: /^https?$/ })),
   /** The address of the page as your phone sees it, such as `https://box.tail1234.ts.net`. */
   TURNYARD_PUBLIC: z.optional(z.url({ protocol: /^https?$/ })),
   /** The only GitHub account that can sign in to the page. None: only links of `turnyard phone`. */
@@ -61,3 +63,9 @@ export const envShape = z.object({
   CHATGPT_BASE_URL: z._default(z.string(), "https://chatgpt.com/backend-api/codex"),
   USER: z._default(z.string(), "you"),
 });
+
+export const envShape = fields.check(
+  z.refine(({ TURNYARD_GATE: gate, TURNYARD_POSTGRES: store }) => !gate || store !== undefined, {
+    error: "TURNYARD_GATE needs TURNYARD_POSTGRES: the gate knows your machines from there.",
+  }),
+);

@@ -25,7 +25,8 @@ const keptShape = z.array(
   z.object({
     name: z.string(),
     at: z.number(),
-    /** None: it is a server. It has its name as long as it comes from the same `folder`. */
+    /** None: a server with a version before 0.27. A server has its name as long as it comes from the
+     * same `folder`, and a new key each time it starts. */
     hash: z.optional(z.string()),
     folder: z.optional(z.string()),
     /** It has NATS and an object store. */
@@ -202,19 +203,23 @@ const withMe = operation({
   },
 });
 
-/** This server takes its name, and keeps it as long as it starts from the same folder. */
+/** This server takes its name, and keeps it as long as it starts from the same folder. It gets a key:
+ * it is a machine for a gate that runs alone. Empty: there is only this server. */
 const claim = operation({
   label: "joins.claim",
   input: z.object({
     /** None: its store is a file in its folder, so there is no other server. */
     place: z.optional(z.object({ folder: z.string(), shares: z.boolean() })),
   }),
-  depends: { own: own.required, withMe, write },
-  run: async ({ own, withMe, write }, { input: { place }, clock }) => {
-    if (!place) return;
+  depends: { own: own.required, withMe, write, hashOf },
+  run: async ({ own, withMe, write, hashOf }, { input: { place }, clock }) => {
+    if (!place) return "";
 
-    const me = { name: own, at: clock.currentTimeMillis(), ...place };
+    const key = `${crypto.randomUUID()}${crypto.randomUUID()}`;
+    const hash = hashOf.run({ input: key });
+    const me = { name: own, at: clock.currentTimeMillis(), hash, ...place };
     await write.run({ input: { change: (all) => withMe.run({ input: { all, me } }) } });
+    return key;
   },
 });
 

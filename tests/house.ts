@@ -24,6 +24,7 @@ import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
 import { guests, guestsShape } from "@/host/guests";
+import { models } from "@/host/models";
 import { payers } from "@/host/payers";
 import { probe } from "@/host/probe";
 import { type Project, projects, projectShape } from "@/host/projects";
@@ -32,6 +33,7 @@ import { saves } from "@/host/saves";
 import { tools } from "@/host/tools";
 import { vault } from "@/host/vault";
 import { wishes } from "@/host/wishes";
+import { linkGate } from "@/link/gate";
 import { linkGit } from "@/link/git";
 import { hub } from "@/link/hub";
 import { joins } from "@/link/joins";
@@ -271,6 +273,8 @@ export const makeHouse = async (
     /** Its other accounts, each with its sign-in. */
     more?: Record<string, string>;
     backup?: Project["backup"];
+    /** The limits of its accounts. */
+    accounts?: Record<string, { calls: number }>;
     /** May an agent start threads? */
     children?: Rule;
     /** The machines of its project. `box` is the one in the server. */
@@ -395,12 +399,18 @@ export const makeHouse = async (
     use: others.use,
   });
   const way = join(home, "gate");
-  const watched = gate({
-    dir: way,
+  const sends = models({
     providers: { claude: provider, codex: provider, chatgpt: `${provider}/plan` },
     wire: fetch,
     signIn: signIns.read,
     news: payer.heard,
+    accounts: options.accounts,
+    limits: store.limits,
+  });
+  const watched = gate({
+    dir: way,
+    signIn: signIns.read,
+    send: sends.send,
     git: origin.serve,
     tools: own.serve,
   });
@@ -610,16 +620,23 @@ export const makeHouse = async (
     use: others.use,
     git: gitDoor.serve,
   });
+  const keyGate = linkGate({
+    known: crew.known,
+    projects: work.list,
+    signIn: signIns.read,
+    send: sends.send,
+  });
   const door = serve({
     port: 0,
     hostname: "127.0.0.1",
     websocket: front,
-    handlers: [doors, ...people, machines, calls],
+    handlers: [doors, ...people, machines, keyGate, calls],
     paths: [
       "/in",
       "/github",
       "/github/*",
       "/link/*",
+      "/gate/*",
       "/threads",
       "/threads/*",
       "/hosts",
@@ -653,10 +670,12 @@ export const makeHouse = async (
     origin,
     plans,
     signIns,
+    sends,
     payer,
     crew,
     gitDoor,
     machines,
+    keyGate,
     own,
     watched,
     inside,

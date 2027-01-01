@@ -12,7 +12,6 @@ import { z } from "zod/mini";
 import type { Tokens } from "@/thread/shapes";
 
 import type { Coder, SignIn } from "./accounts";
-import type { Word } from "./payers";
 import type { Caller } from "./wishes";
 
 // The one door of a container. It is a file, so a container needs no network at all. A run gets a
@@ -24,20 +23,24 @@ const dir = tag<string>({ label: "gate.dir" });
 
 const FILE = "gate.sock";
 
-/** Where the model calls of each agent go. A ChatGPT plan has a place of its own. */
-const providers = tag<Readonly<Record<Coder | "chatgpt", string>>>({ label: "gate.providers" });
-
-/** How it calls the provider. Only a start file has the network. */
-const wire = tag<typeof fetch>({ label: "gate.wire" });
-
 const signInSlot = tag<Operation.Handle<Promise<SignIn>, { name: string }>>({
   label: "gate.signIn",
 });
 
-/** Hears what the provider says about an account. */
-const newsSlot = tag<
-  Operation.Handle<Promise<void>, { account: string; signIn: SignIn; word: Word }>
->({ label: "gate.news" });
+const sendSlot = tag<
+  Operation.Handle<
+    Promise<{ got: Response; resets?: number | undefined }>,
+    {
+      account: string;
+      agent: Coder;
+      method: string;
+      path: string;
+      headers: Readonly<Record<string, string | string[] | undefined>>;
+      body: Uint8Array<ArrayBuffer>;
+      until: AbortSignal;
+    }
+  >
+>({ label: "gate.send" });
 
 type Serve = Operation.Handle<
   Promise<void>,
@@ -70,27 +73,6 @@ type Known = { readonly hosts: readonly string[]; readonly run?: Counted };
 
 type Passes = Map<string, Known>;
 
-/** An agent needs only these. With them it cannot read or change the account. */
-const paths = {
-  claude: ["/v1/messages", "/v1/messages/count_tokens"],
-  codex: ["/v1/responses"],
-};
-
-/** These are about one connection, or they are the sign-in, so they do not go on. */
-const own = [
-  "accept-encoding",
-  "authorization",
-  "connection",
-  "content-length",
-  "cookie",
-  "host",
-  "keep-alive",
-  "proxy-authorization",
-  "proxy-connection",
-  "transfer-encoding",
-  "x-api-key",
-];
-
 const refuse = operation({
   label: "gate.refuse",
   input: z.object({ answer: z.custom<ServerResponse>(), status: z.number(), why: z.string() }),
@@ -115,77 +97,6 @@ const grantOf = operation({
     if (kind === "Bearer") return passes.get(value);
     const [, pass = ""] = Buffer.from(value, "base64").toString().split(":");
     return passes.get(pass);
-  },
-});
-
-/** Where a model call goes. None: it is something else, and the gate has only model calls. */
-const placeOf = operation({
-  label: "gate.placeOf",
-  input: z.object({
-    method: z.optional(z.string()),
-    path: z.optional(z.string()),
-    agent: z.custom<Coder>(),
-  }),
-  run: (_, { input: { method, path = "", agent } }) => {
-    // With a base, a full address in the call cannot send the sign-in to another place.
-    const { pathname, search } = new URL(path, "http://gate");
-    if (method !== "POST" || !paths[agent].includes(pathname)) return undefined;
-    return pathname + search;
-  },
-});
-
-/** Names the account before the model: a proxy then uses only that one. Nothing else changes. None:
- * the call names an account itself, and a container cannot choose one. */
-const nameAccount = operation({
-  label: "gate.nameAccount",
-  input: z.object({ body: z.instanceof(Uint8Array), as: z.string() }),
-  run: (_, { input: { body, as } }) => {
-    const call: unknown = JSON.parse(Buffer.from(body).toString());
-    const { model } = z.looseObject({ model: z.string() }).parse(call);
-    if (model.includes("/")) return undefined;
-    return Buffer.from(JSON.stringify(Object.assign({}, call, { model: `${as}/${model}` })));
-  },
-});
-
-type Signed = {
-  readonly to: string;
-  readonly path: string;
-  /** None: the call names an account, and it must not. */
-  readonly body: Uint8Array<ArrayBuffer> | undefined;
-  readonly header: Readonly<Record<string, string>>;
-};
-
-/** What the sign-in changes in a call. */
-const signed = operation({
-  label: "gate.signed",
-  input: z.object({
-    signIn: z.custom<SignIn>(),
-    body: z.custom<Uint8Array<ArrayBuffer>>(),
-    path: z.string(),
-  }),
-  depends: { providers: providers.required, nameAccount },
-  run: ({ providers, nameAccount }, { input: { signIn, body, path } }): Signed => {
-    switch (signIn.kind) {
-      case "key":
-      case "plan": {
-        const { kind, agent, token } = signIn;
-        const own = kind === "key" && agent === "claude";
-        const header: Signed["header"] = own
-          ? { "x-api-key": token }
-          : { authorization: `Bearer ${token}` };
-        return { to: providers[agent], path, body, header };
-      }
-      case "chatgpt": {
-        const { token, id } = signIn;
-        const header = { authorization: `Bearer ${token}`, "chatgpt-account-id": id };
-        return { to: providers.chatgpt, path: path.replace("/v1", ""), body, header };
-      }
-      case "proxy": {
-        const { url: to, key, as } = signIn;
-        const named = as === undefined ? body : nameAccount.run({ input: { body, as } });
-        return { to, path, body: named, header: { authorization: `Bearer ${key}` } };
-      }
-    }
   },
 });
 
@@ -283,130 +194,27 @@ const counted = operation({
   },
 });
 
-const fullShape = z.object({ error: z.object({ resets_at: z.number() }) });
-
-/** Until when a plan is full. Claude says it beside its words, and ChatGPT in them. None: it is
- * only too many calls at once. */
-const fullUntil = operation({
-  label: "gate.fullUntil",
-  input: z.object({ got: z.instanceof(Response) }),
-  run: async (_, { input: { got } }) => {
-    const { headers } = got;
-    if (headers.get("anthropic-ratelimit-unified-status") === "rejected") {
-      return Number(headers.get("anthropic-ratelimit-unified-reset") ?? 0) * 1000;
-    }
-    const words = await got.clone().text();
-    const known = fullShape.safeParse(words.startsWith("{") ? JSON.parse(words) : words).data;
-    return known && known.error.resets_at * 1000;
-  },
-});
-
-type Full = Extract<Word, { kind: "full" }>;
-
-/** The account has no room now. Its provider says for how long. */
-const hearFull = operation({
-  label: "gate.hearFull",
-  input: z.object({ got: z.instanceof(Response), run: z.custom<Counted>() }),
-  depends: { fullUntil },
-  run: async ({ fullUntil }, { input: { got, run }, clock }): Promise<Full | undefined> => {
-    const until = await fullUntil.run({ input: { got } });
-    const wait = Number(got.headers.get("retry-after") ?? 0) * 1000;
-    run.resets = until ?? (wait > 0 ? clock.currentTimeMillis() + wait : 0);
-    return until === undefined ? undefined : { kind: "full", until };
-  },
-});
-
-/** Claude says 403 for a sign-in that someone took back. */
-const TAKEN = /token has been revoked/;
-
-/** What an answer says about the account. None: nothing. */
-const wordOf = operation({
-  label: "gate.wordOf",
-  input: z.object({ got: z.instanceof(Response), run: z.custom<Counted>() }),
-  depends: { hearFull },
-  run: async ({ hearFull }, { input: { got, run } }): Promise<Word | undefined> => {
-    if (got.ok) {
-      run.resets = 0;
-      return { kind: "works" };
-    }
-    switch (got.status) {
-      case 401:
-        return { kind: "refused" };
-      case 403:
-        return TAKEN.test(await got.clone().text()) ? { kind: "refused" } : undefined;
-      case 429:
-        return hearFull.run({ input: { got, run } });
-      default:
-        return undefined;
-    }
-  },
-});
-
-/** What the agent wrote beside its call, with the sign-in in place of the pass. */
-const headersOf = operation({
-  label: "gate.headersOf",
-  input: z.object({
-    headers: z.custom<IncomingMessage["headers"]>(),
-    header: z.custom<Readonly<Record<string, string>>>(),
-  }),
-  run: (_, { input: { headers, header } }) => {
-    const out = new Headers();
-    for (const [name, value] of Object.entries(headers)) {
-      if (typeof value === "string" && !own.includes(name)) out.set(name, value);
-    }
-
-    for (const [name, value] of Object.entries(header)) out.set(name, value);
-    return out;
-  },
-});
-
-/** Sends the call on, with the sign-in in place of the pass. */
+/** Sends a model call on, and its tokens count. */
 const sendOn = operation({
   label: "gate.sendOn",
   input: z.object({
     ask: z.custom<IncomingMessage>(),
     answer: z.custom<ServerResponse>(),
-    path: z.string(),
     run: z.custom<Counted>(),
   }),
-  depends: {
-    wire: wire.required,
-    signIn: signInSlot.required,
-    signed,
-    headersOf,
-    counted,
-    wordOf,
-    news: newsSlot.required,
-    refuse,
-  },
-  run: async (deps, { input: { ask, answer, path, run } }) => {
-    const { account, used } = run;
-    const { wire, signIn, signed, headersOf, counted, wordOf, news, refuse } = deps;
-    const words = await buffer(ask);
-    const known = await signIn.run({ input: { name: account } });
-    const call = signed.run({ input: { signIn: known, body: words, path } });
-    const { body, header } = call;
-    if (!body) {
-      const why = "A call cannot name an account.";
-      return refuse.run({ input: { answer, status: 403, why } });
-    }
-
-    const headers = headersOf.run({ input: { headers: ask.headers, header } });
+  depends: { send: sendSlot.required, counted },
+  run: async ({ send, counted }, { input: { ask, answer, run } }) => {
+    const { account, agent, used } = run;
+    const { method = "", url: path = "", headers } = ask;
     const gone = new AbortController();
     answer.once("close", () => gone.abort());
-    // The sign-in goes to the provider only, never to an address that an answer names.
-    const redirect = "manual";
-    const url = call.to.replace(/\/$/, "") + call.path;
-    const got = await wire(url, { method: "POST", headers, body, redirect, signal: gone.signal });
-    const said = await wordOf.settle({ input: { got, run } });
-    const word = said.status === "success" ? said.value : undefined;
-    if (word) await news.settle({ input: { account, signIn: known, word } });
+    const body = await buffer(ask);
+    const { got, resets } = await send.run({
+      input: { account, agent, method, path, headers, body, until: gone.signal },
+    });
+    run.resets = resets ?? run.resets;
 
-    const back = [...got.headers].filter(([name]) => !own.includes(name));
-    answer.writeHead(
-      got.status,
-      Object.fromEntries(back.filter(([name]) => name !== "content-encoding")),
-    );
+    answer.writeHead(got.status, Object.fromEntries(got.headers));
     if (got.body) await pipeline(counted.run({ input: { body: got.body, used } }), answer);
     else answer.end();
   },
@@ -438,17 +246,12 @@ const callOther = operation({
 const callModel = operation({
   label: "gate.callModel",
   input: z.object(callIn),
-  depends: { placeOf, sendOn, refuse },
-  run: async ({ placeOf, sendOn, refuse }, { input: { ask, answer, run } }) => {
-    const path = placeOf.run({ input: { method: ask.method, path: ask.url, agent: run.agent } });
-    if (!path) {
-      const why = "The gate has only model calls, Git and our tools.";
-      return refuse.run({ input: { answer, status: 403, why } });
-    }
-
-    const sent = await sendOn.settle({ input: { ask, answer, path, run } });
+  depends: { sendOn, refuse },
+  run: async ({ sendOn, refuse }, { input }) => {
+    const sent = await sendOn.settle({ input });
     if (sent.status !== "failed") return;
     const why = sent.error instanceof Error ? sent.error.message : "";
+    const { answer } = input;
     refuse.run({ input: { answer, status: 502, why: `The gate got no answer. ${why}` } });
   },
 });
@@ -599,12 +402,10 @@ export const gate = capsule({
   label: "gate",
   config: {
     dir: dir.required,
-    providers: providers.required,
-    wire: wire.required,
     /** The sign-in of an account. */
     signIn: signInSlot.required,
-    /** What the provider says about an account goes there. */
-    news: newsSlot.required,
+    /** Sends a call to its model. */
+    send: sendSlot.required,
     /** The Git remote of each folder. */
     git: gitSlot.required,
     /** Our own tools for an agent. */

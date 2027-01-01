@@ -43,6 +43,7 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
       --add <name>     a code for a new machine    --remove <name>  forget one
   turnyard join <address> <code>       this machine works for that server
   turnyard host                        start this machine, when it joined a server
+  turnyard gate                        only the gate: it has your API keys, for all machines
   turnyard phone <name>                a link that signs in a phone or a computer, once
   turnyard phones [--forget <id>]      who is signed in to the page?
   turnyard read <thread> [--after <n>] all lines after line n

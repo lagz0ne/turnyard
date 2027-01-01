@@ -57,7 +57,18 @@ const troubles = resource({
 const secretOf = operation({
   label: "payers.secretOf",
   input: z.object({ signIn: z.custom<SignIn>() }),
-  run: (_, { input: { signIn } }) => (signIn.kind === "proxy" ? signIn.key : signIn.token),
+  run: (_, { input: { signIn } }) => {
+    switch (signIn.kind) {
+      case "proxy":
+        return signIn.key;
+      case "gate":
+        return signIn.mark;
+      case "key":
+      case "plan":
+      case "chatgpt":
+        return signIn.token;
+    }
+  },
 });
 
 /** The gate heard this about an account. */
@@ -118,7 +129,7 @@ const look = operation({
     const { refused, until = 0 } = deps.troubles.get(account) ?? {};
     const ended = refused === deps.secretOf.run({ input: { signIn } });
     const full = until > clock.currentTimeMillis() ? "full" : "works";
-    return { agent, state: ended ? "ended" : full, key: ["key", "proxy"].includes(kind) };
+    return { agent, state: ended ? "ended" : full, key: ["key", "proxy", "gate"].includes(kind) };
   },
 });
 

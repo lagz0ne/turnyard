@@ -190,6 +190,17 @@ turnyard use shop work-key
 - On the page, you change the account under the box where you write. You see this only with two or more accounts.
 - After a change, the next call reads all again, with no cache. Claude Code goes on with its session. Codex starts a new one, with the words of the thread.
 
+**A limit for an account.** Name it in `turnyard.json`, beside `projects`:
+
+```json
+"accounts": {
+  "work-key": { "calls": 20 }
+}
+```
+
+- So many model calls run at once, from all machines and servers together. The next ones wait in a line, and the agent sees only a slower answer. After four minutes it hears to come back later.
+- An account on a machine that joined has its limit in the `turnyard.json` of that machine.
+
 **Bring your own agent.** Each agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com) can do tasks too. Name it in `turnyard.json`, beside `projects`. This is [OpenCode](https://opencode.ai):
 
 ```json
@@ -335,7 +346,6 @@ turnyard hosts --look
 - **A thread that gets long:** the agent makes a summary by itself, and the thread says so. With Claude Code, send `/compact` as a task to do it now.
 - **Subagents and background commands belong to the task.** You see each one start and end, and the steps of a subagent have its name in front. The task is done when they are done. What still runs ten minutes after the last words of the agent is stopped, and so is everything when the agent asks you something.
 - **Codex works alone:** it has no subagents here yet, and what still runs at its last words is stopped.
-- You cannot add your own MCP servers yet.
 
 ## Work on more than one machine
 
@@ -367,7 +377,8 @@ turnyard host
 - A branch starts where the files of the old thread are. The threads that an agent starts can go to each machine of the project.
 - **`take` works between machines.** After each run, the files of the thread go to the server too. Git sends only what changed.
 - **The new machine needs no sign-in for Git.** It gets the code from the server. A push goes out from the server, after your yes. The machine never sees the address of the repository.
-- **Your model accounts stay where you signed in.** Each machine has its own, and the server does not get them.
+- **An API key at the server works on each machine** of its project. So you can leave out `turnyard login` there. The key stays at the server: the machine sends its model calls to it, and the server adds the key.
+- **A Claude or ChatGPT plan stays where you signed in.** Each machine has its own, and the server does not get them. An account of the machine itself goes before one of the server with the same name.
 - **When a machine is off,** its threads wait, and `turnyard why` says so. When it is back, it goes on. If you do not want to wait, move the thread. Work after its last save stays on the old machine.
 - `turnyard hosts` shows all machines. `turnyard hosts --remove desk` ends the key of one.
 - Update the server first, and then the machines. The server also works with machines of the version before. Any other machine says that the versions are different, and gets no work.
@@ -499,6 +510,7 @@ turnyard branch shop-1 shop-3 \
 | `TURNYARD_POSTGRES`                                                    | The store for the threads: `postgres://name:password@host/database`.          | a file in the folder |
 | `TURNYARD_NATS`                                                        | Carries the growing text to other servers: `nats://host:4222`.                | only this server     |
 | `TURNYARD_NAME`                                                        | The name of this server, when there are more.                                 | `here`               |
+| `TURNYARD_GATE`                                                        | The address of the gate, when it runs alone.                                  | each server has one  |
 | `TURNYARD_FILES`                                                       | Where servers share the saved work: a folder, or `s3://bucket`.               | only this server     |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | The bucket, and who you are there.                                            | Amazon               |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`            | A collector for the traces: `http://host:4318`.                               | only files           |
@@ -549,10 +561,28 @@ turnyard serve
 
 - `TURNYARD_FILES` is a bucket, or a folder that all of them see, such as one on NFS. Each save goes there as one file, and a save counts only then. For a bucket that is not at Amazon, set `S3_ENDPOINT`.
 - **Each server is a machine too,** under its `TURNYARD_NAME`. The first one is `here`. Name them in the project: `"machines": ["here", "two"]`. A name belongs to one folder: a second server with the same name does not start.
-- **Use the same `turnyard.json` on each of them,** and sign in to the accounts on each one. A Claude or ChatGPT plan stays where you signed in. Keys of `turnyard key` stay on one server too.
+- **Use the same `turnyard.json` on each of them,** and sign in to the accounts on each one, or let the gate run alone, as below. A Claude or ChatGPT plan stays where you signed in. Keys of `turnyard key` stay on one server too.
 - Put one address before all of them, in your proxy, and set it as `TURNYARD_PUBLIC`. A page, a phone or a machine that loses its server asks that address again and gets another one.
 - If a server is gone for good, move its threads: `turnyard use shop --on two`. They go on with their last save. Then remove its name: `turnyard hosts --remove here`.
 - Only one of them tells your phone and reads the GitHub issues. If it stops, another one does it after a minute.
+
+**The gate alone.** The API keys can be in one place, which does nothing else. Then no server and no machine has one:
+
+```sh
+# where the keys are
+export TURNYARD_POSTGRES=\
+postgres://turnyard:…@db/turnyard
+turnyard login work-key
+turnyard gate
+
+# on each server
+export TURNYARD_GATE=\
+https://gate.example.com
+```
+
+- It needs the same `turnyard.json` and the same Postgres: from there it knows your machines, and which project may use which key.
+- You can start more than one, with the same keys, behind one address. `/gate/health` says that one is there. A limit of an account counts for all of them together.
+- If a gate stops in the middle of an answer, the agent asks again. Nothing of the task is lost.
 
 **An update with no stop:** put the new program on each server, and start them again one after the other. A server that stops closes its links at once, and the pages and the machines go to another one. An agent on a machine that joined works on. An agent on the server itself goes on when that server is back.
 
