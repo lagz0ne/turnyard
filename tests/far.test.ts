@@ -9,6 +9,7 @@ import { afterEach, expect, test } from "vite-plus/test";
 import { begin, closeAll, closers, git, makeOdd, makeRepo, slow } from "./coder";
 import { TOKEN } from "./house";
 import { joinAs, makeShip } from "./ship";
+import { makeTracker } from "./tracker";
 
 // The files of two machines: the real Claude Code works on each one, with a model that plays a
 // script. The second machine has the code and the saves only through the server.
@@ -64,6 +65,25 @@ test(
     await send("a2", "say More");
   },
 );
+
+test("an agent there uses the MCP servers of ours, and has no key for them", slow, async () => {
+  const tracker = makeTracker();
+  const servers = {
+    tracker: {
+      url: "https://tracker.example/mcp",
+      projects: ["home"],
+      tools: { find: "yes", add: "ask" },
+    },
+  };
+  const { house, model, on } = await both({ servers, far: tracker.wire });
+  const script = 'use tracker__find; use tracker__add {"title":"x"}; say All good';
+  expect((await on("ship", "a", script)).out).toContain('? May it "tracker add');
+
+  const { out } = await house.line(["answer", "a", "yes", "--wait"]);
+  expect(out).toContain("- done. All good");
+  expect(tracker.issues).toEqual(["The search is slow", "x"]);
+  expect(JSON.stringify(model.asked)).toContain("Added: x");
+});
 
 test("a thread moves with its files and its words, there and back", slow, async () => {
   const { house, model, send, on, far, folder } = await both();

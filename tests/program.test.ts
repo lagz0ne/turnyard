@@ -158,6 +158,20 @@ test("login keeps a token that only you can read", async () => {
     note: "This is no address of a proxy, no name, no agent or no key of it.\n",
   });
   expect(await readFile(file, "utf8")).toBe("sk-ant-oat01-false");
+
+  // The key for an MCP server lies in another place, so no model call can use it.
+  expect(await callWith("tracker-key\n", "login", "tracker", "--server")).toMatchObject({
+    code: 0,
+    out: "Your agents can use tracker with it, as turnyard.json allows.\n",
+  });
+  const sealed = join(home, "servers", "tracker");
+  expect(await readFile(sealed, "utf8")).toBe("tracker-key");
+  expect((await stat(sealed)).mode & 0o777).toBe(0o600);
+  expect(await callWith("two words", "login", "tracker", "--server")).toMatchObject({
+    code: 2,
+    note: "This is no key.\n",
+  });
+  expect((await callWith("x", "login", "../x", "--server")).code).toBe(2);
 });
 
 test("a turnyard.json with a mistake stops the server", async () => {

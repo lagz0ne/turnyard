@@ -34,6 +34,9 @@ import { wishes } from "@/host/wishes";
 import { linkGit } from "@/link/git";
 import { joins } from "@/link/joins";
 import { linkServer } from "@/link/server";
+import { mediator } from "@/mediator";
+import { keys } from "@/mediator/keys";
+import { serversShape } from "@/mediator/shapes";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
 import { memory } from "@/stores/memory";
@@ -199,6 +202,16 @@ export const makeRunner = (
 export const makeGuests = (all: Record<string, unknown> = {}) =>
   guests({ all: guestsShape.parse(all), which: (name) => Bun.which(name) });
 
+/** The door to the MCP servers of other people. */
+const makeOthers = (
+  home: string,
+  { servers = {}, far = fetch }: { servers?: Record<string, unknown>; far?: typeof fetch },
+) => {
+  const sealed = keys({ dir: join(home, "servers") });
+  const others = mediator({ servers: serversShape.parse(servers), wire: far, key: sealed.read });
+  return { sealed, others };
+};
+
 export const makeHouse = async (
   options: {
     rule?: Rule;
@@ -238,6 +251,9 @@ export const makeHouse = async (
     /** The agents that you bring, as in `turnyard.json`. */
     guests?: Record<string, unknown>;
     github?: Github;
+    /** The MCP servers of other people, as in `turnyard.json`, and the way to them. */
+    servers?: Record<string, unknown>;
+    far?: typeof fetch;
     /** The maker of the phones, which takes our messages for them. */
     maker?: typeof fetch;
     /** The folder of a server that stopped. */
@@ -287,6 +303,7 @@ export const makeHouse = async (
     guests: mine.list,
     signIn: signIns.read,
   });
+  const { sealed, others } = makeOthers(home, options);
   const core = harness({
     threads: store.threads,
     queue: store.queue,
@@ -294,7 +311,7 @@ export const makeHouse = async (
     limits: store.limits,
     list: store.list,
     live: here.live,
-    acts: [outside.act, origin.act],
+    acts: [outside.act, origin.act, others.act],
     allowed,
     joined: crew.names,
     agent: usual,
@@ -308,6 +325,8 @@ export const makeHouse = async (
     find: core.find,
     state: core.state,
     read: core.read,
+    offer: others.offer,
+    use: others.use,
   });
   const way = join(home, "gate");
   const watched = gate({
@@ -389,6 +408,8 @@ export const makeHouse = async (
     codex: second.look,
     guests: mine.list,
     guest: mine.load,
+    servers: others.list,
+    server: others.look,
     signIn: signIns.read,
     works: signIns.works,
     needs: work.needs,
@@ -506,6 +527,8 @@ export const makeHouse = async (
     state: core.state,
     find: core.find,
     agents: core.agents,
+    offer: others.offer,
+    use: others.use,
     git: gitDoor.serve,
   });
   const door = serve({
@@ -535,6 +558,8 @@ export const makeHouse = async (
     door,
     ...stores,
     outside,
+    sealed,
+    others,
     core,
     player,
     work,

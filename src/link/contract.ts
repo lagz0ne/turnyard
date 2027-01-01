@@ -1,6 +1,7 @@
 import { z } from "zod/mini";
 
 import { projectShape } from "@/host/projects";
+import { offerShape } from "@/mediator/shapes";
 import { rowShape } from "@/stores/slots";
 import { askShape } from "@/thread/harness";
 import { factShape } from "@/thread/looks";
@@ -10,7 +11,7 @@ import { lineShape, savedShape, threadShape, wordShape } from "@/thread/shapes";
 // The server never calls it, so the machine needs no open port.
 
 /** Both sides must speak the same one. It goes up when an old machine would not understand. */
-export const VERSION = "2";
+export const VERSION = "3";
 
 export const VERSION_HEADER = "x-turnyard-link";
 
@@ -52,6 +53,12 @@ export const asks = {
   state: z.object(inThread),
   find: z.object({ project: z.string() }),
   agents: z.object({ project: z.string() }),
+  offer: z.object({ project: z.string() }),
+  use: z.object({
+    project: z.string(),
+    name: z.string(),
+    args: z.record(z.string(), z.unknown()),
+  }),
 };
 
 export type Call = keyof typeof asks;
@@ -73,6 +80,8 @@ export const linesAnswer = z.object({ lines: z.array(lineShape) });
 export const findAnswer = z.object({ rows: z.array(rowShape) });
 
 export const agentsAnswer = z.object({ agents: z.array(z.string()) });
+
+export const offerAnswer = z.object({ tools: z.array(offerShape) });
 
 export const pressedAnswer = z.object({ press: z.number() });
 

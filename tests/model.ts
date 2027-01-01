@@ -87,6 +87,14 @@ const answerOf = (step: string): { thought?: string; text: string; uses: readonl
       return { text: "", uses: [{ name: "mcp__turnyard__send", input: shareOf(rest) }] };
     case "look":
       return { text: "", uses: [{ name: "mcp__turnyard__read", input: { thread: rest } }] };
+    // use tracker__add {"title":"x"}: a tool of another server.
+    case "use": {
+      const [name = "", ...input] = words;
+      return {
+        text: "",
+        uses: [{ name: `mcp__turnyard__${name}`, input: JSON.parse(input.join(" ") || "{}") }],
+      };
+    }
     case "skill":
       return { text: "", uses: [{ name: "Skill", input: { skill: rest } }] };
     case "write": {

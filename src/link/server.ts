@@ -3,6 +3,7 @@ import { capsule, operation, tag, type Operation, type Scope } from "@tinkered/c
 import { z } from "zod/mini";
 
 import type { Projects } from "@/host/projects";
+import type { Offer, Used } from "@/mediator/shapes";
 import type { Row } from "@/stores/slots";
 import type { Ask, HostHears, HostSays } from "@/thread/harness";
 import type { Fact } from "@/thread/looks";
@@ -65,6 +66,12 @@ const findSlot = tag<Op<Promise<readonly Row[]>, { project?: string | undefined 
 });
 
 const agentsSlot = tag<Op<Promise<string[]>, { project: string }>>({ label: "link.agents" });
+
+const offerSlot = tag<Op<Promise<readonly Offer[]>, { project: string }>>({ label: "link.offer" });
+
+const useSlot = tag<
+  Op<Promise<Used>, { project: string; name: string; args: Record<string, unknown> }>
+>({ label: "link.use" });
 
 const gitSlot = tag<
   Op<Promise<Response | undefined>, { request: Request; project: string; rest: string[] }>
@@ -252,6 +259,29 @@ const agents = operation({
   },
 });
 
+const offer = operation({
+  label: "link.callOffer",
+  input: asked,
+  depends: { maySee, offer: offerSlot.required },
+  run: async ({ maySee, offer }, { input: { host, body } }) => {
+    const { project } = asks.offer.parse(body);
+    const may = maySee.run({ input: { host, project } });
+    return Response.json({ tools: may ? await offer.run({ input: { project } }) : [] });
+  },
+});
+
+const use = operation({
+  label: "link.callUse",
+  input: asked,
+  depends: { maySee, use: useSlot.required },
+  run: async ({ maySee, use }, { input: { host, body } }) => {
+    const input = asks.use.parse(body);
+    const may = maySee.run({ input: { host, project: input.project } });
+    const no: Used = { kind: "no", why: "This machine has no such project." };
+    return Response.json(may ? await use.run({ input }) : no);
+  },
+});
+
 const calls: Readonly<Record<Call, Op<Promise<Response>, Asked>>> = {
   next,
   wait,
@@ -264,6 +294,8 @@ const calls: Readonly<Record<Call, Op<Promise<Response>, Asked>>> = {
   state,
   find,
   agents,
+  offer,
+  use,
 };
 
 const callShape = z.keyof(z.object(asks));
@@ -346,6 +378,9 @@ export const linkServer = capsule({
     state: stateSlot.required,
     find: findSlot.required,
     agents: agentsSlot.required,
+    /** The tools of other servers. */
+    offer: offerSlot.required,
+    use: useSlot.required,
     git: gitSlot.required,
   },
   hooks: {

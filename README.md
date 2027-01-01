@@ -11,6 +11,8 @@ You write tasks. Coding agents do them, one at a time in each thread. What needs
 - An agent gives parts of its work to other agents, in new threads or old ones, and gets their results.
 - More than one machine, with one queue.
 - Your own agent, when it speaks ACP.
+- The MCP servers of other people, with your rule for each tool.
+- A project chat or a mission, where one thread leads the others.
 
 See [SPEC.md](SPEC.md) for all steps.
 
@@ -68,28 +70,50 @@ turnyard setup codex
 turnyard login work
 ```
 
-It takes the token of `claude setup-token` too, for your own plan on your own machine. Our gate sends that token in place of Claude Code. [Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance) allow a plan only in its own programs, and it can close an account. So this is your own risk.
+**Your own plan, with CLIProxyAPI.** [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) has the sign-in of your Claude or ChatGPT plan, and renews it. You sign in once, and both agents use it. No container gets it. We test with version 8.1.44, in `~/.cli-proxy-api/config.yaml`:
 
-For your own ChatGPT plan, Codex signs in by itself. It shows an address and a code, and you can open the address on your phone:
+```yaml
+config-version: 8
+server:
+  host: "127.0.0.1"
+  port: 8317
+  commercial-mode: true
+access:
+  api-keys: ["<a long key of yours>"]
+routing:
+  strategy: "fill-first"
+  force-model-prefix: true
+requests:
+  passthrough-headers: true
+```
+
+```sh
+cli-proxy-api -claude-login
+cli-proxy-api -codex-device-login
+```
+
+It makes one file for each sign-in in `~/.cli-proxy-api`. Put a name in each one, such as `"prefix": "work"`. Then tell Turnyard the address and the name, and paste the key:
+
+```sh
+turnyard login work --as work \
+  --proxy http://127.0.0.1:8317
+
+turnyard login mine --agent codex \
+  --as mine \
+  --proxy http://127.0.0.1:8317
+```
+
+- Our gate writes the name before the model, as in `work/claude-opus-5-6`. So each account of ours uses one sign-in, and a container cannot choose another one. Give each sign-in its own name. If two have the same one, it moves to the second when the first is full.
+- Keep `commercial-mode` on. Without it, each call that fails goes into a log file, with your words in it.
+- The same way works for another proxy, such as [LiteLLM](https://docs.litellm.ai/).
+
+**Your own plan, with no proxy.** `turnyard login work` takes the token of `claude setup-token` too. For ChatGPT, the official Codex signs in and renews. It shows an address and a code:
 
 ```sh
 turnyard login mine --chatgpt
 ```
 
-The sign-in stays in a folder on this machine. The official Codex renews it there, and no container gets it. Our gate sends your calls on with it, to the place where Codex sends them too. OpenAI does not say if a gate may do this, so this is your own risk too. Never share a plan with other people: [its terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) forbid that.
-
-A proxy of your own can have the sign-in instead, such as [LiteLLM](https://docs.litellm.ai/) or [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI). Then you paste the key of the proxy:
-
-```sh
-turnyard login work --as work \
-  --proxy http://127.0.0.1:8317
-```
-
-- A proxy account is for Claude Code. For Codex, add `--agent codex`.
-
-- With `--as`, our gate writes this name before the model, as in `work/claude-opus-5-6`. So each account of ours uses one account of the proxy, and a container cannot choose another one.
-- In CLIProxyAPI, set `force-model-prefix: true`, and give each account its own `prefix`. If two accounts have the same one, it moves to the second when the first is full.
-- CLIProxyAPI signs in to a plan as if it were Claude Code. The rules above do not allow that, and some of its users report closed accounts.
+**The risk with a plan.** In both ways, another program sends the sign-in in place of the agent. [Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance) allow a plan only in its own programs, and it can close an account. OpenAI does not say if a gate may do this. Never share a plan with other people: [its terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) forbid that.
 
 **3. Name your project** in `~/.turnyard/turnyard.json`:
 
@@ -221,6 +245,37 @@ turnyard send shop --wait \
 - **It can also use the threads that are there.** An agent can list and read the threads of its project, and give them work. So one thread can lead the others: "Look what is still open in this project, and give each part to its thread."
 - "Stop all" on the page, or `turnyard stop shop --all`, stops them too. Then no result comes back.
 - A thread has at most 8 open ones, and they go at most 3 deep.
+
+**Other tools, by MCP.** Your agents can use the MCP servers of other people, such as Linear. You name each server and each tool in `~/.turnyard/turnyard.json`, and start the server again:
+
+```json
+{
+  "projects": { "home": {} },
+  "servers": {
+    "linear": {
+      "url": "https://mcp.linear.app/mcp",
+      "projects": ["home"],
+      "tools": {
+        "list_issues": "yes",
+        "save_comment": "ask"
+      }
+    }
+  }
+}
+```
+
+Then paste the key that the other side gave you, for Linear an API key:
+
+```sh
+turnyard login linear --server
+```
+
+- **`yes`:** the agent calls the tool. **`ask`:** you see the call and say yes to each one. An agent does not see a tool that is not in the list.
+- **The agent never gets the key, or the address.** It calls a tool of ours, and our server makes the call. This works the same on each machine.
+- `turnyard hosts --look` says if a server answers, and names its tools when one of yours is not there. So you can find the right names.
+- If the answer to a `yes` call gets lost, the agent hears that the call may have happened. After a lost `ask` call, the thread asks you.
+- An agent sees the same tools for as long as the server runs.
+- The server needs MCP over HTTPS, or over HTTP on this machine. Its sign-in is one key. OAuth in the browser is not there yet.
 
 **Two ways of working.** A thread can be more than one task. Pick it on the page when you start, or name it:
 

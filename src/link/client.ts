@@ -2,12 +2,14 @@ import { capsule, operation, resource, tag, type Operation } from "@tinkered/cor
 import { z } from "zod/mini";
 
 import type { Projects } from "@/host/projects";
+import { type Used, usedShape } from "@/mediator/shapes";
 import { askShape, type HostHears, type HostSays } from "@/thread/harness";
 import { factShape } from "@/thread/looks";
 import type { Thread } from "@/thread/shapes";
 
 import {
   agentsAnswer,
+  offerAnswer,
   asks,
   type Call,
   doneAnswer,
@@ -99,7 +101,7 @@ const once = operation({
 
 /** These calls change nothing, so a second try can do no harm. The other ones are for their
  * callers, who know more. */
-const safe: readonly Call[] = ["read", "state", "find", "agents"];
+const safe: readonly Call[] = ["read", "state", "find", "agents", "offer"];
 
 const WAITS = [250, 500, 1000, 2000];
 
@@ -316,6 +318,26 @@ const agents = operation({
     agentsAnswer.parse(await call.run({ input: { name: "agents", body: input } })).agents,
 });
 
+const offer = operation({
+  label: "linkClient.offer",
+  input: asks.offer,
+  depends: { call },
+  run: async ({ call }, { input }) =>
+    offerAnswer.parse(await call.run({ input: { name: "offer", body: input } })).tools,
+});
+
+/** A tool of another server. The call is made there, so its sign-in never comes here. */
+const use = operation({
+  label: "linkClient.use",
+  input: asks.use,
+  depends: { call },
+  run: async ({ call }, { input }): Promise<Used> => {
+    const got = await call.settle({ input: { name: "use", body: input } });
+    if (got.status === "success") return usedShape.parse(got.value);
+    return { kind: "no", why: "The server gave no answer. The call may have happened." };
+  },
+});
+
 export const linkClient = capsule({
   label: "linkClient",
   config: {
@@ -326,5 +348,19 @@ export const linkClient = capsule({
     learn: learnSlot.required,
     tell: tell.required,
   },
-  exports: { next, wait, read, says, grow, now, looked, pressed, state: stateOf, find, agents },
+  exports: {
+    next,
+    wait,
+    read,
+    says,
+    grow,
+    now,
+    looked,
+    pressed,
+    state: stateOf,
+    find,
+    agents,
+    offer,
+    use,
+  },
 });

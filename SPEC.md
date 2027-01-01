@@ -663,16 +663,16 @@ use({ thread: "shop-1",
 - An API key stays on our server and works on each host.
 - A Claude or ChatGPT plan stays on the machine where you signed in. Our server never gets it.
 - All model calls go through one door, the **gate**. It picks the account, counts tokens, knows the limits, and can stop everything.
-- Claude gives a token that is good for one year. The gate keeps it, and puts it in the place of the pass.
-- A ChatGPT plan must renew its sign-in. The **official Codex** does that, in a folder of its own on the machine. The gate reads the pass of the moment there.
-- A proxy of yours, such as **CLIProxyAPI**, can have the sign-in instead.
+- **CLIProxyAPI** runs beside the gate on each machine and has the sign-ins of the plans. You sign in once. It renews them, and both agents use them.
+- It can take the token that Claude gives for one year, and the sign-in of Codex.
+- Without it, the gate can keep the Claude token itself, and the official Codex renews a ChatGPT plan.
 
 ```text
 containers (only a pass)
   |
 gate (picks the account)
   |      \
-  |     your proxy (if you have one)
+  |     CLIProxyAPI (plans)
   |      /
 model
 ```
@@ -700,7 +700,7 @@ model
 | Part | What it does |
 |---|---|
 | Our `gate` | Checks the pass, picks the account, counts, uses the backup, stops. |
-| The official Codex | Only for a ChatGPT plan: signs in, and renews. |
+| CLIProxyAPI | Signs in to the plans, renews, and sends the call. |
 
 - `turnyard login` keeps an API key, the token of `claude setup-token`, or the address and key of a proxy with the name of the account there. The files stay on this machine, readable only for the host program.
 - The container has no network at all. The gate is a socket file in it, and a small forwarder makes it an address.
@@ -718,11 +718,14 @@ docker run --rm \
 ```
 
 - Codex gets the same address and pass in its settings.
-- **A ChatGPT plan** is a folder, the home of a Codex that only signs in and renews. Ten minutes before the pass ends, the gate lets it renew: one at a time, because an old sign-in counts only once. The call goes to the place of the plan, with the id of the account.
+- **A ChatGPT plan without CLIProxyAPI** is a folder, the home of a Codex that only signs in and renews. Ten minutes before the pass ends, the gate lets it renew: one at a time, because an old sign-in counts only once. The call goes to the place of the plan, with the id of the account.
 - If it cannot renew, the run fails and says which command signs you in again.
-- CLIProxyAPI, if you use it, runs with these settings:
+- CLIProxyAPI runs with these settings. It listens only on its own machine, and writes no calls to a log:
 
 ```yaml
+server:
+  host: "127.0.0.1"
+  commercial-mode: true
 routing:
   strategy: "fill-first"
   force-model-prefix: true
@@ -763,17 +766,21 @@ gate({ with: cliProxy({ url }) })
 - An agent that cannot take another address calls its model directly. We then show only what the agent tells us.
 
 ```ts
-server({
-  name: "linear",
-  url: "https://mcp.linear.app/mcp",
-  projects: ["shop"],
-  rules: { list_issues: "yes",
-           create_comment: "ask" },
+mediator({
+  servers: { linear: {
+    url: "https://mcp.linear.app/mcp",
+    projects: ["shop"],
+    tools: { list_issues: "yes",
+             save_comment: "ask" },
+  } },
+  key: keys.read,
 });
 ```
 
-- A tool without a rule is not offered. The list stays the same while a thread lives.
-- The address of a server ends with the lease. A yes counts for one call. "Always" is a separate choice.
+- A tool without a rule is not offered. The list stays the same while the server runs, so the cache stays good.
+- An agent sees such a tool as one of ours, as in `linear__list_issues`. The mediator at our server makes the call, for each machine. No machine and no container gets the key or the address.
+- "Yes" is one direct call. "Ask" is a call to the outside, like a push: a yes counts for one call, and the rule of that moment counts.
+- A server is reached only over HTTPS, or on this machine.
 
 </details>
 

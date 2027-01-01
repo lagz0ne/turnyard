@@ -266,6 +266,33 @@ describe("a call to the server", () => {
     expect((await house.line(["hosts"])).out).toContain("ship");
   });
 
+  test("for a tool of another server: none is there, or no answer comes", async () => {
+    const { house, join } = await makeYard();
+    const { kept } = await join("ship");
+    const line = linkClient({
+      url: kept?.url ?? "",
+      key: kept?.key ?? "",
+      wire: fetch,
+      learn: projects({ all: {} }).learn,
+      tell: () => undefined,
+    });
+    const capsules = [exits({ file: process.env.TINKER_EXITS }), line];
+    const scope = await createScope({ capsules }).ready;
+    closers.push(() => scope.close());
+
+    const use = (project: string) =>
+      scope.run(line.use, { input: { project, name: "tracker__find", args: {} } });
+    expect(await scope.run(line.offer, { input: { project: "other" } })).toEqual([]);
+    expect(await use("other")).toEqual({ kind: "no", why: "This machine has no such project." });
+    expect(await use("home")).toMatchObject({ kind: "no" });
+
+    await house.close();
+    expect(await use("home")).toEqual({
+      kind: "no",
+      why: "The server gave no answer. The call may have happened.",
+    });
+  });
+
   test("with no key, another version or wrong words gets a clear answer", async () => {
     const { call } = await makeCalls();
     const ask = { places: 1, offers: [], has: [] };

@@ -469,6 +469,10 @@ joins.names value writes{}
 joins.newCode value writes{}
 joins.remove value writes{}
 joins.write value writes{}
+keys.read value writes{}
+keys.save bad key writes{}
+keys.save bad name writes{}
+keys.save saved writes{}
 kit.fileOf value writes{}
 kit.find value writes{}
 kit.fromSource value writes{}
@@ -491,6 +495,7 @@ link.callLooked value writes{}
 link.callNext value writes{}
 link.callNow value writes{page.grows}
 link.callNow value writes{}
+link.callOffer value writes{}
 link.callOne value writes{page.grows}
 link.callOne value writes{}
 link.callPressed value writes{}
@@ -498,6 +503,7 @@ link.callRead value writes{}
 link.callSays value writes{page.grows}
 link.callSays value writes{}
 link.callState value writes{}
+link.callUse value writes{}
 link.callWait value writes{}
 link.git.answerWith value writes{}
 link.git.feed value writes{}
@@ -519,6 +525,7 @@ linkClient.next value writes{}
 linkClient.note value writes{}
 linkClient.noteNo value writes{}
 linkClient.now value writes{}
+linkClient.offer value writes{}
 linkClient.once no writes{}
 linkClient.once ok writes{}
 linkClient.pressed value writes{}
@@ -529,7 +536,23 @@ linkClient.says step writes{}
 linkClient.sendAll value writes{}
 linkClient.sendLive value writes{}
 linkClient.stateOf value writes{}
+linkClient.use ask writes{}
+linkClient.use no writes{}
+linkClient.use result writes{}
 linkClient.wait value writes{}
+mediator.act value writes{}
+mediator.callTool no writes{}
+mediator.callTool result writes{}
+mediator.connect value writes{}
+mediator.list value writes{}
+mediator.look value writes{}
+mediator.offer value writes{}
+mediator.offerOne value writes{}
+mediator.ruleOf value writes{}
+mediator.toolsOf value writes{}
+mediator.use ask writes{}
+mediator.use no writes{}
+mediator.use result writes{}
 messages.changeKept value writes{}
 messages.cut value writes{}
 messages.findNews value writes{}
@@ -569,6 +592,7 @@ npm.get there writes{}
 npm.isThere value writes{}
 past.linesAfter value writes{}
 past.wordsOf value writes{}
+paste.take value writes{}
 payers.choose value writes{}
 payers.fit value writes{}
 payers.fits value writes{}
@@ -780,6 +804,8 @@ told.turnOn no writes{}
 told.worker value writes{}
 tools.callAsk value writes{}
 tools.callList value writes{}
+tools.callOther value writes{page.grows}
+tools.callOther value writes{}
 tools.callRead value writes{}
 tools.callSend value writes{page.grows}
 tools.callSend value writes{}

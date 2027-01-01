@@ -4,6 +4,7 @@ import { text } from "node:stream/consumers";
 import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { JOINT, type Offer, type Used } from "@/mediator/shapes";
 import type { Row } from "@/stores/slots";
 import { CHILDREN } from "@/thread/numbers";
 import { type Call, type Line, type Share, shareShape, type Thread } from "@/thread/shapes";
@@ -43,6 +44,15 @@ const readSlot = tag<
 const asksSlot = tag<Operation.Handle<AsksPerson | undefined, { thread: string }>>({
   label: "tools.asks",
 });
+
+/** The tools of other servers, and a call of one. */
+const offerSlot = tag<Operation.Handle<Promise<readonly Offer[]>, { project: string }>>({
+  label: "tools.offer",
+});
+
+const useSlot = tag<
+  Operation.Handle<Promise<Used>, { project: string; name: string; args: Record<string, unknown> }>
+>({ label: "tools.use" });
 
 /** So many threads in the list, and lines and characters of one thread. */
 const ROWS = 50;
@@ -279,12 +289,43 @@ const callAsk = operation({
   },
 });
 
+const otherShape = z.object({
+  name: z.string(),
+  arguments: z._default(z.record(z.string(), z.unknown()), {}),
+});
+
+/** It calls a tool of another server. None: its run is over, and the person says yes or no. */
+const callOther = operation({
+  label: "tools.callOther",
+  input: z.object({ call: otherShape, thread: z.custom<Caller>() }),
+  depends: { use: useSlot.required, wish: wishSlot.required, resultOf },
+  run: async ({ use, wish, resultOf }, { input: { call, thread } }) => {
+    const { name, arguments: args } = call;
+    const used = await use.run({ input: { project: thread.project, name, args } });
+    switch (used.kind) {
+      case "result":
+        return used.result;
+      case "no":
+        return resultOf.run({ input: { text: used.why, good: false } });
+      case "ask": {
+        const told = await wish.run({ input: { thread: thread.id, call: used.call } });
+        return told && resultOf.run({ input: { text: told.text, good: told.end === "done" } });
+      }
+    }
+  },
+});
+
 /** The agent calls a tool. None: its run is over. */
 const callTool = operation({
   label: "tools.callTool",
   input: z.object({ params: z.unknown(), thread: z.custom<Caller>() }),
-  depends: { callSend, callList, callRead, callAsk, resultOf },
+  depends: { callSend, callList, callRead, callAsk, callOther, resultOf },
   run: async (deps, { input: { params, thread } }) => {
+    const other = otherShape.safeParse(params);
+    if (other.success && other.data.name.includes(JOINT)) {
+      return deps.callOther.run({ input: { call: other.data, thread } });
+    }
+
     const call = z.safeParse(callShape, params);
     if (!call.success) {
       return deps.resultOf.run({ input: { text: z.prettifyError(call.error), good: false } });
@@ -319,8 +360,15 @@ const helloShape = z.object({ protocolVersion: z.string() });
 const reply = operation({
   label: "tools.reply",
   input: z.object({ said: askShape, thread: z.custom<Caller>() }),
-  depends: { agents: agentsSlot.required, asks: asksSlot.required, describeSend, callTool },
-  run: async ({ agents, asks, describeSend, callTool }, { input: { said, thread } }) => {
+  depends: {
+    agents: agentsSlot.required,
+    asks: asksSlot.required,
+    offer: offerSlot.required,
+    describeSend,
+    callTool,
+  },
+  run: async (deps, { input: { said, thread } }) => {
+    const { agents, asks, offer, describeSend, callTool } = deps;
     const { method, params } = said;
     switch (method) {
       case "initialize":
@@ -338,7 +386,11 @@ const reply = operation({
         const known = await agents.run({ input: { project: thread.project } });
         const send = describeSend.run({ input: { agents: known } });
         const more = asks.run({ input: { thread: thread.id } }) ? [ask] : [];
-        return { result: { tools: [send, list, read, way, ...more] } };
+
+        // A tool of another server can be away for a moment. Ours are always there.
+        const others = await offer.settle({ input: { project: thread.project } });
+        const theirs = others.status === "success" ? others.value : [];
+        return { result: { tools: [send, list, read, way, ...more, ...theirs] } };
       }
       case "tools/call": {
         const result = await callTool.run({ input: { params, thread } });
@@ -386,6 +438,9 @@ export const tools = capsule({
     find: findSlot.required,
     state: stateSlot.required,
     read: readSlot.required,
+    /** The tools of other servers. */
+    offer: offerSlot.required,
+    use: useSlot.required,
   },
   exports: { serve },
 });

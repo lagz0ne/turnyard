@@ -35,6 +35,8 @@ import { wishes } from "@/host/wishes";
 import { linkGit } from "@/link/git";
 import { joins } from "@/link/joins";
 import { linkServer } from "@/link/server";
+import { mediator } from "@/mediator";
+import { keys } from "@/mediator/keys";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
 import { lock } from "@/stores/lock";
@@ -139,6 +141,8 @@ await run(async ({ env, stdout, signal }) => {
     guests: mine.list,
     signIn: signIns.read,
   });
+  const sealed = keys({ dir: join(home, "servers") });
+  const others = mediator({ servers: settings.data.servers, wire: fetch, key: sealed.read });
   const core = harness({
     threads: store.threads,
     queue: store.queue,
@@ -146,7 +150,7 @@ await run(async ({ env, stdout, signal }) => {
     limits: store.limits,
     list: store.list,
     live: here.live,
-    acts: [outside.act, origin.act],
+    acts: [outside.act, origin.act, others.act],
     allowed: work.allowed,
     joined: crew.names,
     agent,
@@ -160,6 +164,8 @@ await run(async ({ env, stdout, signal }) => {
     find: core.find,
     state: core.state,
     read: core.read,
+    offer: others.offer,
+    use: others.use,
   });
   const way = join(home, "gate");
   const watched = gate({
@@ -241,6 +247,8 @@ await run(async ({ env, stdout, signal }) => {
     codex: second.look,
     guests: mine.list,
     guest: mine.load,
+    servers: others.list,
+    server: others.look,
     signIn: signIns.read,
     works: signIns.works,
     needs: work.needs,
@@ -379,6 +387,8 @@ await run(async ({ env, stdout, signal }) => {
     state: core.state,
     find: core.find,
     agents: core.agents,
+    offer: others.offer,
+    use: others.use,
     git: gitDoor.serve,
   });
   const files = assets({
@@ -418,6 +428,8 @@ await run(async ({ env, stdout, signal }) => {
       store,
       here,
       outside,
+      sealed,
+      others,
       core,
       player,
       work,

@@ -128,6 +128,8 @@ await run(async ({ env, stdout, signal }) => {
     find: line.find,
     state: line.state,
     read: line.read,
+    offer: line.offer,
+    use: line.use,
   });
   const between = hubGit({ url, git: place.git, store: place.store, project: work.find });
   const origin = remote({

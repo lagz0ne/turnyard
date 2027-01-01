@@ -82,6 +82,10 @@ const answerOf = (step: string) => {
       return program(`text(await tools.mcp__turnyard__send(${JSON.stringify(shareOf(rest))}));`);
     case "look":
       return program(`text(await tools.mcp__turnyard__read(${JSON.stringify({ thread: rest })}));`);
+    case "use": {
+      const [name = "", ...input] = words;
+      return program(`text(await tools.mcp__turnyard__${name}(${input.join(" ") || "{}"}));`);
+    }
     // Codex's own tool for questions.
     case "wonder": {
       const questions = rest.split("&").map((one) => {

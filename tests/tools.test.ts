@@ -7,9 +7,13 @@ import { z } from "zod/mini";
 
 import { tools } from "@/host/tools";
 import { type Told, wishes } from "@/host/wishes";
+import { mediator } from "@/mediator";
+import { type Servers, serversShape } from "@/mediator/shapes";
 import { memory } from "@/stores/memory";
 import { harness } from "@/thread/harness";
 import type { Call, Rule } from "@/thread/shapes";
+
+import { makeTracker } from "./tracker";
 
 // Our own tools, as an agent calls them over HTTP.
 
@@ -19,7 +23,11 @@ afterEach(async () => {
   for (const close of closers.splice(0).toReversed()) await close();
 });
 
-const begin = async ({ asks = false } = {}) => {
+const begin = async ({
+  asks = false,
+  servers = {},
+  far = fetch,
+}: { asks?: boolean; servers?: Servers; far?: typeof fetch } = {}) => {
   const calls: Call[] = [];
   const around = capsule({
     label: "test.around",
@@ -44,6 +52,11 @@ const begin = async ({ asks = false } = {}) => {
         label: "test.agents",
         input: z.object({ project: z.string() }),
         run: async () => ["claude", "codex"],
+      }),
+      key: operation({
+        label: "test.key",
+        input: z.object({ name: z.string() }),
+        run: async (): Promise<string | undefined> => undefined,
       }),
       wish: operation({
         label: "test.wish",
@@ -71,6 +84,7 @@ const begin = async ({ asks = false } = {}) => {
     choose: around.choose,
   });
   const wanted = wishes();
+  const others = mediator({ servers, wire: far, key: around.key });
   const own = tools({
     agents: around.agents,
     wish: around.wish,
@@ -78,9 +92,11 @@ const begin = async ({ asks = false } = {}) => {
     find: core.find,
     state: core.state,
     read: core.read,
+    offer: others.offer,
+    use: others.use,
   });
   const scope = await createScope({
-    capsules: [exits({ file: process.env.TINKER_EXITS }), around, store, core, wanted, own],
+    capsules: [exits({ file: process.env.TINKER_EXITS }), around, store, core, wanted, others, own],
   }).ready;
   closers.push(() => scope.close());
 
@@ -112,7 +128,12 @@ const begin = async ({ asks = false } = {}) => {
     });
     return { asked, deaf };
   };
-  return { put, use, calls, url, say, ask, send, hears };
+  /** You said yes to a call. */
+  const act = (name = "", data = "") =>
+    scope.run(others.act, {
+      input: { id: "1", name, input: "", data, until: Date.now() + 9000 },
+    });
+  return { put, use, calls, url, say, ask, send, hears, act };
 };
 
 test("an agent finds the tool, with the agents that it can name", async () => {
@@ -239,4 +260,91 @@ test("only an agent with no question of its own gets a tool for it", async () =>
 
   deaf();
   expect(await names()).toEqual(["send", "list", "read", "way"]);
+});
+
+const tracked = serversShape.parse({
+  tracker: {
+    url: "https://tracker.example/mcp",
+    projects: ["home"],
+    tools: { find: "yes", add: "ask" },
+  },
+  other: { url: "https://other.example/mcp", projects: ["shop"], tools: { find: "yes" } },
+});
+
+const nameShape = z.object({ tools: z.array(z.object({ name: z.string() })) });
+
+test("the tools of other servers are in the list, as your rules say", async () => {
+  const tracker = makeTracker();
+  const { ask, use, calls } = await begin({ servers: tracked, far: tracker.wire });
+  const names = async () =>
+    nameShape.parse((await ask("tools/list")).result).tools.map(({ name }) => name);
+
+  expect((await names()).slice(-2)).toEqual(["tracker__find", "tracker__add"]);
+  expect(await use("tracker__find")).toEqual({
+    content: [{ type: "text", text: "The search is slow" }],
+    isError: false,
+  });
+  expect(await use("tracker__clear")).toMatchObject({
+    content: [{ text: 'There is no tool "tracker__clear" here.' }],
+    isError: true,
+  });
+  // It is there, but for another project.
+  expect(await use("other__find")).toMatchObject({ isError: true });
+  expect(calls).toEqual([]);
+
+  // An agent sees the same list for as long as the server runs: a new one costs its cache.
+  tracker.state.trouble = "away";
+  expect(await names()).toContain("tracker__find");
+  expect(await use("tracker__find")).toMatchObject({
+    content: [{ text: "tracker does not answer." }],
+    isError: true,
+  });
+});
+
+test("a server that is away at the start gives no tools, and ours stay", async () => {
+  const tracker = makeTracker();
+  tracker.state.trouble = "away";
+  const { ask } = await begin({ servers: tracked, far: tracker.wire });
+  expect(nameShape.parse((await ask("tools/list")).result).tools).toHaveLength(4);
+
+  tracker.state.trouble = "none";
+  expect(nameShape.parse((await ask("tools/list")).result).tools).toHaveLength(6);
+});
+
+test("an answer that gets lost: the agent hears that the call may have happened", async () => {
+  const tracker = makeTracker();
+  const rules = { tracker: { ...tracked.tracker, tools: { add: "yes" } } };
+  const { use } = await begin({ servers: serversShape.parse(rules), far: tracker.wire });
+  tracker.state.trouble = "breaks";
+
+  expect(await use("tracker__add", { title: "x" })).toMatchObject({
+    content: [{ text: "tracker gave no answer. The call may have happened." }],
+    isError: true,
+  });
+  expect(tracker.issues).toContain("x");
+});
+
+test("a call with a yes: the rule of that moment counts", async () => {
+  const tracker = makeTracker();
+  const { use, calls, act } = await begin({ servers: tracked, far: tracker.wire });
+  await use("tracker__add", { title: "x" });
+  const [call] = calls;
+  expect(call).toMatchObject({ name: "tracker add", input: '{"title":"x"}' });
+  expect(tracker.issues).toHaveLength(1);
+
+  expect(await act(call?.name, call?.data)).toEqual({ end: "done", text: "Added: x" });
+  const told = (title: unknown, tool = "add") =>
+    JSON.stringify({ project: "home", server: "tracker", tool, args: { title } });
+  expect(await act("tracker add", told(""))).toEqual({ end: "failed", text: "It needs a title." });
+  expect(await act("tracker add", told(7))).toMatchObject({ end: "failed" });
+  expect(await act("tracker clear", told("x", "clear"))).toEqual({
+    end: "failed",
+    text: "It is not allowed now.",
+  });
+  expect(await act("git push", "{}")).toBeUndefined();
+  tracker.state.trouble = "away";
+  expect(await act("tracker add", told("y"))).toEqual({
+    end: "failed",
+    text: "tracker does not answer.",
+  });
 });

@@ -46,6 +46,10 @@ const needsSlot = tag<Operation.Handle<{ images: string[]; accounts: string[] },
   label: "probe.needs",
 });
 
+/** The MCP servers of other people, and the look at one. Only the server of all machines has them. */
+const serversSlot = tag<Operation.Handle<readonly string[], void>>({ label: "probe.servers" });
+const serverSlot = tag<Ask<{ name: string }>>({ label: "probe.server" });
+
 /** Only a start file has the network. */
 const wire = tag<typeof fetch>({ label: "probe.wire" });
 
@@ -83,7 +87,7 @@ const lookAccount = operation({
 
 type Part =
   | { readonly kind: "docker" | "bwrap" | Coder }
-  | { readonly kind: "image" | "account" | "agent"; readonly name: string };
+  | { readonly kind: "image" | "account" | "agent" | "server"; readonly name: string };
 
 const askPart = operation({
   label: "probe.askPart",
@@ -95,6 +99,7 @@ const askPart = operation({
     claude: claudeSlot.required,
     codex: codexSlot.required,
     guest: guestSlot.required,
+    server: serverSlot.optional,
     lookAccount,
   },
   run: async (deps, { input: { part }, signal }) => {
@@ -109,6 +114,9 @@ const askPart = operation({
         return deps.codex.run({ signal });
       case "agent":
         return (await deps.guest.run({ input: { name: part.name }, signal })).file;
+      case "server":
+        if (!deps.server.present) return "";
+        return deps.server.value.run({ input: { name: part.name }, signal });
       case "image":
         return deps.image.run({ input: { image: part.name }, signal });
       case "account":
@@ -152,10 +160,12 @@ const look = operation({
     needs: needsSlot.required,
     works: worksSlot.required,
     guests: guestsSlot.required,
+    servers: serversSlot.optional,
     factOf,
   },
-  run: async ({ runner, needs, works, guests, factOf }): Promise<Fact[]> => {
+  run: async ({ runner, needs, works, guests, servers, factOf }): Promise<Fact[]> => {
     const { images, accounts } = needs.run();
+    const theirs = servers.present ? servers.value.run() : [];
     const fit = await works.run({ input: { names: accounts } });
     // With no sign-in at all, you still see what is here for the usual agent.
     const agents: readonly Coder[] = fit.length ? fit : ["claude"];
@@ -168,6 +178,7 @@ const look = operation({
       ...mine.map(({ name }) => ({ kind: "agent", name }) as const),
       ...images.map((name) => ({ kind: "image", name }) as const),
       ...accounts.map((name) => ({ kind: "account", name }) as const),
+      ...theirs.map((name) => ({ kind: "server", name }) as const),
     ];
     return Promise.all(parts.map((part) => factOf.run({ input: { part } })));
   },
@@ -186,6 +197,9 @@ export const probe = capsule({
     /** The agents that you bring. */
     guests: guestsSlot.required,
     guest: guestSlot.required,
+    /** The MCP servers of other people. */
+    servers: serversSlot.optional,
+    server: serverSlot.optional,
     /** The agents that an account works in. */
     works: worksSlot.required,
     /** The sign-in of an account. */

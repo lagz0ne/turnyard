@@ -1,7 +1,4 @@
 import { join } from "node:path";
-import { createInterface } from "node:readline/promises";
-import { Writable } from "node:stream";
-import { text } from "node:stream/consumers";
 import { parseArgs } from "node:util";
 
 import { run } from "@tinkered/bun";
@@ -12,6 +9,7 @@ import { codexPlan } from "@/agents/codex/plan";
 import { codexProgram } from "@/agents/codex/program";
 import { npm } from "@/agents/npm";
 import { accounts } from "@/host/accounts";
+import { paste } from "@/surfaces/paste";
 
 import { envShape, SOURCE } from "./env";
 
@@ -39,21 +37,14 @@ await run(async ({ env, args, stdout, stderr, exit, signal }) => {
     enter: plans.enter,
     pass: plans.pass,
   });
-  const scope = createScope({ signal, capsules: [parts, program, plans, signIns] });
+  const scope = createScope({ signal, capsules: [parts, program, plans, signIns, paste] });
 
-  let token: string;
-  if (process.stdin.isTTY) {
-    const what = proxy
-      ? "the key of your proxy"
-      : "an API key of Anthropic or OpenAI, or the token of `claude setup-token`";
-    stdout.write(`Paste ${what}. You will not see it.\n`);
-
-    // The screen does not get what you type.
-    const output = new Writable({ write: (_, __, done) => done() });
-    const line = createInterface({ input: process.stdin, output, terminal: true });
-    token = await line.question("", { signal });
-    line.close();
-  } else token = await text(process.stdin);
+  const what = proxy
+    ? "the key of your proxy"
+    : "an API key of Anthropic or OpenAI, or the token of `claude setup-token`";
+  const keyboard = process.stdin.isTTY;
+  const asked = { what, from: process.stdin, to: stdout, keyboard };
+  const token = await scope.run(paste.take, { input: asked, signal });
 
   const saved = await scope.run(signIns.save, { input: { name, token, proxy }, signal });
   switch (saved.kind) {

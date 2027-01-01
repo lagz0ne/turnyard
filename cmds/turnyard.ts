@@ -15,8 +15,9 @@ import { envShape } from "./env";
 
 if (process.argv[2] === "serve") await import("./serve");
 else if (process.argv[2] === "login") {
-  const isPlan = process.argv.includes("--chatgpt");
-  await (isPlan ? import("./login-chatgpt") : import("./login"));
+  if (process.argv.includes("--chatgpt")) await import("./login-chatgpt");
+  else if (process.argv.includes("--server")) await import("./login-server");
+  else await import("./login");
 } else if (process.argv[2] === "setup") await import("./setup");
 else if (process.argv[2] === "join") await import("./join");
 else if (process.argv[2] === "host") await import("./host");

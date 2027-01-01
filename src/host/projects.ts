@@ -1,6 +1,7 @@
 import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { serversShape } from "@/mediator/shapes";
 import { HERE } from "@/thread/numbers";
 import type { Rule } from "@/thread/shapes";
 
@@ -49,6 +50,8 @@ export const settingsShape = z.strictObject({
   projects: z._default(z.record(z.string(), projectShape), {}),
   /** The agents that you bring to this machine. */
   agents: z._default(guestsShape, {}),
+  /** The MCP servers of other people. Only the server reads this. */
+  servers: z._default(serversShape, {}),
 });
 
 export type Projects = Readonly<Record<string, Project>>;
