@@ -76,6 +76,8 @@ export const makeHouse = async (
     base?: Project["base"];
     /** The sign-in of its account, in place of a plan. */
     token?: string;
+    /** How long background work can go on after the last words. */
+    linger?: number;
     /** What the command `docker` gets, in place of the real one. */
     docker?: Record<string, string>;
   } = {},
@@ -134,7 +136,7 @@ export const makeHouse = async (
     gate: watched.open,
   });
   const program = kit({});
-  const coder = claude({ box: inside.open, kit: program.load });
+  const coder = claude({ box: inside.open, kit: program.load, linger: options.linger });
   const core = harness({
     threads: store.threads,
     queue: store.queue,

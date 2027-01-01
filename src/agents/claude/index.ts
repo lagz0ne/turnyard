@@ -15,6 +15,7 @@ import type { Heard, Job, Said, Talk } from "@/host/agent";
 import type { Box } from "@/host/boxes";
 import type { Line, Task, Thread } from "@/thread/shapes";
 
+import { lostWorks, stopWorks } from "./beside";
 import { hear, type Hearing } from "./hear";
 import type { Kit } from "./kit";
 import { answersFor } from "./person";
@@ -25,6 +26,9 @@ import { answersFor } from "./person";
 
 /** None: the one that Claude Code takes by itself. */
 const model = tag<string | undefined>({ label: "claude.model", default: undefined });
+
+/** How long subagents and background commands can go on after the last words of the agent. */
+const linger = tag<number>({ label: "claude.linger", default: 10 * 60_000 });
 
 const boxSlot = tag<
   Operation.Handle<Promise<Box>, { thread: Thread; until?: AbortSignal | undefined }>
@@ -48,6 +52,7 @@ You work in a container. ${
       ? "`git fetch` and `git push` work. A push goes to the person first, who can say no: push only when the task asks for it."
       : "Your folder has no remote repository, so you cannot push."
   }
+Your subagents and background commands belong to the task: it is done when they are done. What still runs ten minutes after your last words is stopped.
 The network reaches only these addresses: ${hosts.join(", ") || "none"}.`,
 });
 
@@ -189,7 +194,8 @@ const optionsOf = operation({
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
         // When the provider is full, the thread waits and gives its place to another one.
         CLAUDE_CODE_MAX_RETRIES: "2",
-        CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
+        // It says when it is really done, also after work in the background.
+        CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
       },
       settingSources: ["project"],
       systemPrompt: {
@@ -197,7 +203,18 @@ const optionsOf = operation({
         preset: "claude_code",
         append: about.run({ input: { hosts: box.hosts, remote: box.remote } }),
       },
-      tools: ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "WebSearch", "AskUserQuestion"],
+      tools: [
+        "Read",
+        "Glob",
+        "Grep",
+        "Edit",
+        "Write",
+        "Bash",
+        "WebSearch",
+        "AskUserQuestion",
+        "Agent",
+        "TaskStop",
+      ],
       permissionMode: "acceptEdits",
       // With no such function, the program takes its question tool away.
       canUseTool: async () => ({ behavior: "deny", message: "Nobody can allow this here." }),
@@ -333,14 +350,38 @@ const brief = operation({
   },
 });
 
+/** The next words of the program. None: it has no more, or it had its last ones long ago. */
+const listen = operation({
+  label: "claude.listen",
+  input: z.object({ program: z.custom<Program>(), hearing: z.custom<Hearing>() }),
+  depends: { hear, stopWorks },
+  run: async ({ hear, stopWorks }, { input: { program, hearing }, clock }) => {
+    const next = program.messages.next();
+    const { end, limit } = hearing;
+    const quiet = new AbortController();
+    const late = end
+      ? clock.sleep(Math.max(0, limit - clock.currentTimeMillis()), quiet.signal)
+      : new Promise<void>(() => undefined);
+    const got = await Promise.race([next, late.catch(() => undefined)]);
+    quiet.abort();
+    if (got) return got.done ? undefined : hear.run({ input: { message: got.value, hearing } });
+
+    // The end of its container ends this message too.
+    next.catch(() => undefined);
+    return end ? [...stopWorks.run({ input: { hearing } }), end] : undefined;
+  },
+});
+
 /** Talks with the program until its last word. */
 const converse = operation({
   label: "claude.converse",
   input: z.object({ program: z.custom<Program>(), hearing: z.custom<Hearing>() }),
-  depends: { hear },
-  run: async function* ({ hear }, { input: { program, hearing } }): Talk {
-    for await (const message of program.messages) {
-      for (const said of hear.run({ input: { message, hearing } })) {
+  depends: { listen },
+  run: async function* ({ listen }, { input: { program, hearing } }): Talk {
+    for (;;) {
+      const heard = await listen.run({ input: { program, hearing } });
+      if (!heard) return;
+      for (const said of heard) {
         const { words } = yield said;
         for (const task of words) await program.tell(task);
       }
@@ -360,6 +401,8 @@ const play = operation({
     start,
     brief,
     converse,
+    lostWorks,
+    linger,
   },
   run: async function* (deps, { input, random }): AsyncGenerator<Said, void, Heard> {
     const { thread, lines, until } = input;
@@ -373,6 +416,7 @@ const play = operation({
       });
       // The thread knows the session before the program does anything.
       yield { kind: "session", session };
+      for (const lost of deps.lostWorks.run({ input: { lines } })) yield lost;
 
       const hearing: Hearing = {
         work: box.work,
@@ -380,6 +424,11 @@ const play = operation({
         unread: new Set(),
         resets: 0,
         opened: false,
+        works: new Map(),
+        beside: new Set(),
+        live: false,
+        limit: 0,
+        linger: deps.linger,
       };
       const options = deps.optionsOf.run({
         input: { box, lines, hearing, start },
@@ -409,6 +458,7 @@ export const claude = capsule({
   label: "claude",
   config: {
     model,
+    linger,
     /** Opens a container for a run. */
     box: boxSlot.required,
     /** Claude Code itself. */

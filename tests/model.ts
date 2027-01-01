@@ -4,7 +4,8 @@ import { z } from "zod/mini";
 // A model that costs nothing: it plays the script in the task, for the real Claude Code. So a test
 // needs no account and no network.
 //
-//   script: run touch a; both touch b & touch c; ask Which one? | red | blue; full 2; say Bye
+//   script: run touch a; both touch b & touch c; ask Which one? | red | blue; say Bye
+//   script: back sleep 1; helper Look | run ls, say Found; say Bye
 
 const block = z.looseObject({ type: z.string(), text: z.optional(z.string()) });
 
@@ -42,7 +43,10 @@ const placeIn = (messages: readonly Message[]) => {
 
 type Use = { readonly name: string; readonly input: unknown };
 
-const bash = (command: string): Use => ({ name: "Bash", input: { command, description: "Runs" } });
+const bash = (command: string, run_in_background?: boolean): Use => ({
+  name: "Bash",
+  input: { command, description: "Runs", run_in_background },
+});
 
 /** What the model answers at this step. */
 const answerOf = (step: string): { text: string; uses: readonly Use[] } => {
@@ -53,6 +57,19 @@ const answerOf = (step: string): { text: string; uses: readonly Use[] } => {
       return { text: "I run it.", uses: [bash(rest)] };
     case "both":
       return { text: "I run both.", uses: rest.split("&").map((one) => bash(one.trim())) };
+    case "back":
+      return { text: "It runs beside me.", uses: [bash(rest, true)] };
+    case "helper":
+    case "helpers": {
+      // helper Look | run ls, say Found: one that the agent waits for. `helpers` run beside it.
+      const uses = rest.split("&").map((one) => {
+        const [description = "", steps = ""] = one.split("|").map((part) => part.trim());
+        const prompt = START + steps.replaceAll(", ", "; ");
+        const run_in_background = verb === "helpers";
+        return { name: "Agent", input: { description, prompt, run_in_background } };
+      });
+      return { text: "I get help.", uses };
+    }
     case "write": {
       const [file_path = "", ...content] = words;
       return {
@@ -71,6 +88,7 @@ const answerOf = (step: string): { text: string; uses: readonly Use[] } => {
       });
       return { text: "", uses: [{ name: "AskUserQuestion", input: { questions } }] };
     }
+    case "slowly":
     default:
       return { text: rest || "Done.", uses: [] };
   }
@@ -120,6 +138,9 @@ const streamOf = (model: string, { text, uses }: ReturnType<typeof answerOf>) =>
   return new Response(frames.join(""), { headers: { "content-type": "text/event-stream" } });
 };
 
+/** A model that takes its time over its last words: `slowly Bye`. */
+const thinkOver = (step: string) => Bun.sleep(step.startsWith("slowly") ? 1000 : 0);
+
 export const makeModel = () => {
   const asked: z.infer<typeof bodyShape>[] = [];
   const keys = new Set<string>();
@@ -148,7 +169,9 @@ export const makeModel = () => {
           { status: 429, headers: { "x-should-retry": "false" } },
         );
       }
-      return streamOf(body.model, answerOf(steps[done] ?? ""));
+      const step = steps[done] ?? "";
+      await thinkOver(step);
+      return streamOf(body.model, answerOf(step));
     },
   });
   return {

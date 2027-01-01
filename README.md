@@ -2,7 +2,7 @@
 
 You write tasks. Coding agents do them, one at a time in each thread. What needs you comes back to you.
 
-**Built:** the core, the API and the command line (step 1), and the first part of step 2: the real Claude Code, in a container for each thread, with one shared base of packages, with a gate that keeps your sign-in, a save of its files after each run, and a Git push that waits for your yes. Subagents come next. See [SPEC.md](SPEC.md) for all steps.
+**Built:** the core, the API and the command line (step 1), and the first part of step 2: the real Claude Code, in a container for each thread, with one shared base of packages, with a gate that keeps your sign-in, a save of its files after each run, a Git push that waits for your yes, and its subagents and background commands. See [SPEC.md](SPEC.md) for all steps.
 
 ## Install
 
@@ -102,7 +102,8 @@ turnyard send shop --wait \
 - **It sees only its own thread:** its clone in `~/.turnyard/threads` and its home folder in `~/.turnyard/agents`. What it installs outside these two is gone after the run.
 - An address in `hosts` can also take data out. Add only the ones that you trust.
 - **`git push` waits for your yes.** You see the branch and its commits. Then our server pushes, once, with the Git sign-in of this machine. Without a push, the work stays here. An agent can add commits to a branch, but it cannot delete a branch or write over one.
-- It has no subagents, skills or MCP servers yet.
+- **Subagents and background commands belong to the task.** You see each one start and end, and the steps of a subagent have its name in front. The task is done when they are done. What still runs ten minutes after the last words of the agent is stopped, and so is everything when the agent asks you something.
+- It has no skills or MCP servers yet.
 
 ### Work moves between threads
 

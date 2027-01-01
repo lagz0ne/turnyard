@@ -573,7 +573,7 @@ send({
 - A child gets no right that its parent does not have.
 - "Stop" asks: this thread, or its children too. A child that was not made yet is made as stopped.
 - After the agent's last words, background work has 10 minutes. Then the host stops it.
-- A question in a subagent comes to you in the parent thread. The tokens of subagents count for the turn.
+- When the agent asks you something, its background work stops, because its container ends. A subagent of Claude Code cannot ask; one of another agent asks in the parent thread. The tokens of subagents count for the turn.
 - If a host dies, subagents and commands are gone, and the next run tells the agent. If an agent does not report its subagents, we do not guess.
 
 </details>

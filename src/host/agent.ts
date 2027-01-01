@@ -1,6 +1,6 @@
 import { tag, type Operation } from "@tinkered/core";
 
-import type { Call, Line, Task, Thread } from "@/thread/shapes";
+import type { Call, Line, Task, Thread, Work } from "@/thread/shapes";
 
 // What an agent is for the host. An adapter turns a real agent into this.
 
@@ -24,7 +24,11 @@ export type Said =
       readonly name: string;
       readonly input: string;
       readonly end: string;
+      /** The subagent that made it. */
+      readonly by?: string | undefined;
     }
+  /** A subagent or a background command starts or ends. */
+  | ({ readonly kind: "work" } & Work)
   /** It wants a call to the outside, and waits for the outcome. */
   | { readonly kind: "want"; readonly call: Call }
   // After one of these it does not work any more.

@@ -93,6 +93,25 @@ const originShape = z.object({ thread: z.string(), task: z.string(), ...markShap
 
 export type Origin = z.infer<typeof originShape>;
 
+const didShape = z.object({
+  name: z.string(),
+  input: z.string(),
+  end: z.string(),
+  /** The subagent that made the call. None: the agent itself. */
+  by: z.optional(z.string()),
+});
+
+/** Work beside the agent, which its own program runs. */
+export const workShape = z.object({
+  id: z.string(),
+  name: z.string(),
+  what: z.string(),
+  state: z.enum(["started", "done", "failed", "stopped"]),
+  tokens: z.optional(z.number()),
+});
+
+export type Work = z.infer<typeof workShape>;
+
 /** One thing that happened. It never changes. */
 export const bodyShape = z.discriminatedUnion("kind", [
   /** A task came to the agent: its turn starts, or its words came in the turn that runs. */
@@ -111,7 +130,9 @@ export const bodyShape = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("session"), session: z.string() }),
   z.object({ kind: z.literal("text"), text: z.string() }),
   /** A tool call that the agent made itself. */
-  z.object({ kind: z.literal("did"), name: z.string(), input: z.string(), end: z.string() }),
+  z.object({ kind: z.literal("did"), ...didShape.shape }),
+  /** A subagent or a background command of the agent starts or ends. */
+  z.object({ kind: z.literal("work"), ...workShape.shape }),
   /** Before a call to the outside. */
   z.object({ kind: z.literal("wanted"), effect: z.string(), ...callShape.shape }),
   /** After it. */
@@ -208,7 +229,9 @@ export const wordShape = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("session"), session: z.string() }),
   z.object({ kind: z.literal("text"), text: z.string() }),
-  z.object({ kind: z.literal("did"), name: z.string(), input: z.string(), end: z.string() }),
+  z.object({ kind: z.literal("did"), ...didShape.shape }),
+  /** A subagent or a background command of the agent starts or ends. */
+  z.object({ kind: z.literal("work"), ...workShape.shape }),
   /** The agent gets the words of a "now" task. */
   z.object({ kind: z.literal("took"), task: z.string() }),
   z.object({ kind: z.literal("saved"), ...savedShape.shape }),

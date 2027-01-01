@@ -3,7 +3,9 @@ import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { Said } from "@/host/agent";
+import type { Work } from "@/thread/shapes";
 
+import { hearBeside, stopWorks } from "./beside";
 import type { Asking } from "./person";
 
 // What Claude Code says, as the words of an agent.
@@ -48,6 +50,18 @@ export type Hearing = {
   opened: boolean;
   /** Its last message: a branch can start there. */
   point?: string | undefined;
+  /** Subagents and background commands that did not end yet. */
+  readonly works: Map<string, Work>;
+  /** The calls that started them. */
+  readonly beside: Set<string>;
+  /** Something runs in the background. */
+  live: boolean;
+  /** Its last words. They are the end when nothing runs beside it. */
+  end?: Extract<Said, { kind: "end" }> | undefined;
+  /** When the end does not wait any more. */
+  limit: number;
+  /** How long work beside it can go on after its last words. */
+  readonly linger: number;
 };
 
 const release = operation({
@@ -79,62 +93,77 @@ const hearOutcome = operation({
   input: z.object({
     part: z.custom<Extract<Block, { type: "tool_result" }>>(),
     hearing: z.custom<Hearing>(),
+    by: z.optional(z.string()),
   }),
   depends: { shortOf },
-  run: ({ shortOf }, { input: { part, hearing } }): Said[] => {
+  run: ({ shortOf }, { input: { part, hearing, by } }): Said[] => {
     const call = hearing.calls.get(part.tool_use_id);
-    // The thread has the question and the answer already.
-    if (!call || call.name === "AskUserQuestion") return [];
+    // The thread has the question and the answer already, and the work.
+    const known = call?.name === "AskUserQuestion" || hearing.beside.has(part.tool_use_id);
+    if (!call || known) return [];
 
     const { content = "" } = part;
     const whole = typeof content === "string" ? content : content.map((one) => one.text).join("\n");
     const text = whole.replaceAll(`${hearing.work}/`, "");
     const input = shortOf.run({ input: call }).replaceAll(`${hearing.work}/`, "").slice(0, SHOWN);
     const end = `${part.is_error ? "failed. " : ""}${text.slice(0, SHOWN)}`;
-    return [{ kind: "did", name: call.name, input, end }];
+    return [{ kind: "did", name: call.name, input, end, by }];
   },
 });
 
 /** One block of a whole message. */
 const hearBlock = operation({
   label: "claude.hearBlock",
-  input: z.object({ raw: z.unknown(), hearing: z.custom<Hearing>() }),
+  input: z.object({
+    raw: z.unknown(),
+    hearing: z.custom<Hearing>(),
+    /** The subagent that says it. None: the agent itself. */
+    by: z.optional(z.string()),
+  }),
   depends: { release, hearOutcome },
-  run: ({ release, hearOutcome }, { input: { raw, hearing } }): Said[] => {
+  run: ({ release, hearOutcome }, { input: { raw, hearing, by } }): Said[] => {
     const part = block.safeParse(raw).data;
     switch (part?.type) {
       case undefined:
         return [];
       case "text": {
+        // A subagent talks only with the agent.
+        if (by !== undefined) return [];
         const before = release.run({ input: { hearing } });
         hearing.held = part.text;
         return before;
       }
       case "tool_use":
         hearing.calls.set(part.id, { name: part.name, input: part.input });
-        return release.run({ input: { hearing } });
+        return by === undefined ? release.run({ input: { hearing } }) : [];
       case "tool_result":
-        return hearOutcome.run({ input: { part, hearing } });
+        return hearOutcome.run({ input: { part, hearing, by } });
     }
   },
 });
 
-/** The last word of a run. */
+/** The last words of a run. They are the end when nothing runs beside it. */
 const hearResult = operation({
   label: "claude.hearResult",
   input: z.object({ message: z.custom<SDKResultMessage>(), hearing: z.custom<Hearing>() }),
-  depends: { release },
-  run: ({ release }, { input: { message, hearing }, clock }): Said[] => {
+  depends: { release, stopWorks },
+  run: ({ release, stopWorks }, { input: { message, hearing }, clock }): Said[] => {
     const { asking, resets } = hearing;
-    if (asking) return [...release.run({ input: { hearing } }), { kind: "ask", ...asking }];
+    if (asking) {
+      const before = release.run({ input: { hearing } });
+      return [...before, ...stopWorks.run({ input: { hearing } }), { kind: "ask", ...asking }];
+    }
 
     const text = message.subtype === "success" ? message.result : message.errors.join("; ");
     if (message.is_error) {
       const again = resets ? Math.max(0, resets - clock.currentTimeMillis()) : undefined;
-      return [{ kind: "fault", why: text || message.subtype, again }];
+      const why = text || message.subtype;
+      return [...stopWorks.run({ input: { hearing } }), { kind: "fault", why, again }];
     }
     if (hearing.unread.size) return release.run({ input: { hearing } });
-    return [{ kind: "end", text, point: hearing.point }];
+    hearing.end = { kind: "end", text, point: hearing.point };
+    hearing.limit = clock.currentTimeMillis() + hearing.linger;
+    return [];
   },
 });
 
@@ -166,23 +195,60 @@ const hearPiece = operation({
   },
 });
 
+type Init = Extract<SDKMessage, { type: "system"; subtype: "init" }>;
+
+/** The program starts to work. It says so again for each time that it goes on. */
+const hearInit = operation({
+  label: "claude.hearInit",
+  input: z.object({ message: z.custom<Init>(), hearing: z.custom<Hearing>() }),
+  run: (_, { input: { message, hearing } }): Said[] => {
+    // Its last words were not the end.
+    hearing.end = undefined;
+    if (hearing.opened) return [];
+    hearing.opened = true;
+    const { claude_code_version: version, model } = message;
+    return [{ kind: "run", agent: "claude", version, model }];
+  },
+});
+
 /** Text that grows, and notes about the state of the program. */
 const hearNote = operation({
   label: "claude.hearNote",
   input: z.object({ message: z.custom<SDKMessage>(), hearing: z.custom<Hearing>() }),
-  depends: { hearPiece },
-  run: ({ hearPiece }, { input: { message, hearing } }): Said[] => {
-    if (message.type === "stream_event") return hearPiece.run({ input: { event: message.event } });
+  depends: { hearPiece, hearInit, hearBeside },
+  run: ({ hearPiece, hearInit, hearBeside }, { input: { message, hearing } }): Said[] => {
+    if (message.type === "stream_event") {
+      return message.parent_tool_use_id ? [] : hearPiece.run({ input: { event: message.event } });
+    }
 
     if (message.type === "rate_limit_event") {
       const { status, resetsAt = 0 } = message.rate_limit_info;
       hearing.resets = status === "rejected" ? resetsAt * 1000 : 0;
     }
 
-    if (message.type !== "system" || message.subtype !== "init" || hearing.opened) return [];
-    hearing.opened = true;
-    const { claude_code_version: version, model } = message;
-    return [{ kind: "run", agent: "claude", version, model }];
+    if (message.type !== "system") return [];
+    return message.subtype === "init"
+      ? hearInit.run({ input: { message, hearing } })
+      : hearBeside.run({ input: { message, hearing } });
+  },
+});
+
+type Whole = Extract<SDKMessage, { type: "assistant" | "user" }>;
+
+/** A whole message of the agent, or of one of its subagents. */
+const hearWhole = operation({
+  label: "claude.hearWhole",
+  input: z.object({ message: z.custom<Whole>(), hearing: z.custom<Hearing>() }),
+  depends: { hearBlock },
+  run: ({ hearBlock }, { input: { message, hearing } }): Said[] => {
+    const { task_description: what = "Agent" } = "task_description" in message ? message : {};
+    const by = message.parent_tool_use_id ? what : undefined;
+    if (message.type === "assistant" && by === undefined) hearing.point = message.uuid;
+
+    const { content } = message.message;
+    if (typeof content === "string") return [];
+
+    return content.flatMap((raw) => hearBlock.run({ input: { raw, hearing, by } }));
   },
 });
 
@@ -190,19 +256,13 @@ const hearNote = operation({
 export const hear = operation({
   label: "claude.hear",
   input: z.object({ message: z.custom<SDKMessage>(), hearing: z.custom<Hearing>() }),
-  depends: { hearBlock, hearResult, hearNote, hearRead },
+  depends: { hearWhole, hearResult, hearNote, hearRead },
   run: (deps, { input: { message, hearing } }): Said[] => {
-    const { hearBlock, hearResult, hearNote, hearRead } = deps;
+    const { hearWhole, hearResult, hearNote, hearRead } = deps;
     hearRead.run({ input: { message, hearing } });
     if (message.type === "result") return hearResult.run({ input: { message, hearing } });
-    if (message.type !== "assistant" && message.type !== "user") {
-      return hearNote.run({ input: { message, hearing } });
-    }
-
-    // A subagent has messages of its own.
-    if (message.type === "assistant" && !message.parent_tool_use_id) hearing.point = message.uuid;
-    const { content } = message.message;
-    if (typeof content === "string") return [];
-    return content.flatMap((raw) => hearBlock.run({ input: { raw, hearing } }));
+    return message.type === "assistant" || message.type === "user"
+      ? hearWhole.run({ input: { message, hearing } })
+      : hearNote.run({ input: { message, hearing } });
   },
 });

@@ -120,7 +120,9 @@ const show = operation({
       case "text":
         return body.text;
       case "did":
-        return `  ${body.name} ${body.input}: ${body.end}`;
+        return `  ${body.by ? `[${body.by}] ` : ""}${body.name} ${body.input}: ${body.end}`;
+      case "work":
+        return `  ${body.name} ${body.what} ${body.state === "started" ? "..." : body.state}`;
       case "saved":
         return `  (saved ${body.commit.slice(0, 8)}${body.left.length ? `, without ${body.left.join(", ")}` : ""})`;
       case "unsaved":

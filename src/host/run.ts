@@ -113,6 +113,7 @@ const talkWith = operation({
         case "session":
         case "text":
         case "did":
+        case "work":
         case "want":
           await lease.say(said);
           break;
