@@ -88,36 +88,73 @@ const two = async () => {
   wire.end();
 };
 
-/** A backup of one file comes back, and a push went out after it. */
-const tryRestore = async () => {
-  const own = await mkdtemp(join(tmpdir(), "turnyard-shared-restore-"));
-  const at = { TURNYARD_HOME: own, TURNYARD_PORT: "4755" };
-  const data = join(own, "turnyard.db");
+/** How a backup is made, and how it comes back. */
+type Backup = {
+  readonly at: Record<string, string>;
+  /** The server does not run now. */
+  readonly make: () => Promise<void>;
+  /** It answers where the data is from now on. */
+  readonly bring: () => Promise<Record<string, string>>;
+};
+
+/** A backup comes back, and a push went out after it. */
+const tryRestore = async ({ at, make, bring }: Backup) => {
   const before = await serve(at);
   must((await call(["send", "r", "--wait", "say one"], at)).code === 0, "a task before the backup");
   await before.stop();
-  await copyFile(data, join(own, "backup"));
+  await make();
 
   const after = await serve(at);
-  await call(["send", "r", "push main"], at);
+  await call(["send", "r", "push main", "--wait"], at);
   must((await call(["answer", "r", "yes", "--wait"], at)).code === 0, "a push after the backup");
   must((await call(["restored"], at)).code !== 0, "no restore while the server runs");
   await after.stop("SIGKILL");
 
-  for (const more of ["-wal", "-shm"]) await rm(`${data}${more}`, { force: true });
-  await copyFile(join(own, "backup"), data);
-  const said = await call(["restored"], at);
+  const now = await bring();
+  const said = await call(["restored"], now);
   must(said.code === 0 && said.out.includes('"r" has a question'), "the command after a backup");
 
-  const back = await serve(at);
-  const { out } = await call(["read", "r"], at);
+  const back = await serve(now);
+  const { out } = await call(["read", "r"], now);
   must(out.includes("one") && out.includes("Did it happen?"), "the question about the push");
-  must((await call(["answer", "r", "it happened"], at)).code === 0, "its answer");
+  must((await call(["answer", "r", "it happened"], now)).code === 0, "its answer");
   await back.stop();
 };
 
+/** The one file, copied as a file. */
+const oneFile = async (): Promise<Backup> => {
+  const own = await mkdtemp(join(tmpdir(), "turnyard-shared-restore-"));
+  const at = { TURNYARD_HOME: own, TURNYARD_PORT: "4755" };
+  const data = join(own, "turnyard.db");
+  return {
+    at,
+    make: () => copyFile(data, join(own, "backup")),
+    bring: async () => {
+      for (const more of ["-wal", "-shm"]) await rm(`${data}${more}`, { force: true });
+      await copyFile(join(own, "backup"), data);
+      return at;
+    },
+  };
+};
+
+/** A database, with the tools of Postgres. It comes back in a new one. */
+const oneDatabase = async (): Promise<Backup> => {
+  const own = await mkdtemp(join(tmpdir(), "turnyard-shared-restore-"));
+  const old = await stand.fresh();
+  const at = { TURNYARD_HOME: own, TURNYARD_PORT: "4756", TURNYARD_POSTGRES: old };
+  return {
+    at,
+    make: () => stand.dump(old),
+    bring: async () => {
+      const fresh = await stand.fresh();
+      await stand.bring(fresh);
+      return { ...at, TURNYARD_POSTGRES: fresh };
+    },
+  };
+};
+
 try {
-  await tryRestore();
+  await Promise.all([oneFile().then(tryRestore), oneDatabase().then(tryRestore)]);
   const old = await serve();
   must((await call(["send", "a", "--wait", "say one"])).code === 0, "a task with no Postgres");
   await call(["send", "b", "ask Which one? | blue | red; say Fine"]);

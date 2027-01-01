@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readdir, readFile, stat } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -225,6 +225,27 @@ test("an agent that you brought to one machine works there, and nowhere else", s
   expect(code).toBe(0);
   expect(out).toContain("on ship, work pays)");
   expect(out).toContain("Heard: say One");
+});
+
+test("a machine takes the base that another one made", slow, async () => {
+  const run = "mkdir packages && cat /proc/sys/kernel/random/uuid > packages/id";
+  const { house, ship, on } = await both(
+    { base: { run, files: ["a.txt"] }, worth: 0 },
+    { worth: 0 },
+  );
+  const idOf = ({ out }: { out: string }) => /id=([0-9a-f-]{36})/.exec(out)?.[1];
+  const show = "run echo id=$(cat packages/id); say Bye";
+
+  const first = idOf(await on("ship", "a", show));
+  expect(first).toBeDefined();
+  expect(await ship.pack()).toBe(1);
+  expect(idOf(await on("box", "b", show))).toBe(first);
+  expect(await house.pack()).toBe(0);
+
+  // The pack went through the server, and its other way works too.
+  const [dir = ""] = await readdir(join(ship.home, "bases"));
+  await rm(join(ship.home, "bases", dir), { recursive: true });
+  expect(idOf(await on("ship", "c", show))).toBe(first);
 });
 
 test("large work of a machine comes to the server", slow, async () => {

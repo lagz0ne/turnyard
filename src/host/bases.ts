@@ -47,18 +47,50 @@ const placeSlot = tag<
   >
 >({ label: "bases.place" });
 
+const bringSlot = tag<
+  Operation.Handle<
+    Promise<string | undefined>,
+    {
+      project: string;
+      name: string;
+      image: string;
+      code: string;
+      files: string;
+      until?: AbortSignal | undefined;
+    }
+  >
+>({ label: "bases.bring" });
+
+const markSlot = tag<
+  Operation.Handle<
+    Promise<void>,
+    {
+      dir: string;
+      project: string;
+      name: string;
+      image: string;
+      commit: string;
+      took: number;
+      machines: string[];
+    }
+  >
+>({ label: "bases.mark" });
+
+/** The system and the processor: packages can be made for them. */
+const kind = tag<string>({ label: "bases.kind" });
+
 /** To install the packages of a project gets this time. */
 const LONG = 15 * 60_000;
 
 /** A base that no thread has, and that nobody asked for in this time, goes away. */
 const OLD = 7 * 24 * 60 * 60_000;
 
-/** What makes two bases different. */
+/** What makes two bases different. `name`: a base with the same one on another host is as good. */
 const dirOf = operation({
   label: "bases.dirOf",
   input: z.object({ project: z.custom<Project>(), code: z.string(), commit: z.string() }),
-  depends: { home: home.required, git: gitSlot.required },
-  run: async ({ home, git }, { input: { project, code, commit } }) => {
+  depends: { home: home.required, git: gitSlot.required, kind: kind.required },
+  run: async ({ home, git, kind }, { input: { project, code, commit } }) => {
     const { repo, image, hosts, base } = project;
     const files = await Promise.all(
       (base?.files ?? []).map((file) =>
@@ -67,31 +99,46 @@ const dirOf = operation({
         }),
       ),
     );
-    const all = JSON.stringify([repo, image, hosts, base, files]);
-    return join(home, "bases", createHash("sha256").update(all).digest("hex").slice(0, 24));
+    // Each host has another address for the repository.
+    const [dir = "", name = ""] = [
+      [repo, image, hosts, base, files],
+      [kind, image, hosts, base, files],
+    ].map((all) => createHash("sha256").update(JSON.stringify(all)).digest("hex").slice(0, 24));
+    return { dir: join(home, "bases", dir), name };
   },
 });
 
-type Where = { readonly code: string; readonly commit: string; readonly dir: string };
+type Where = {
+  readonly code: string;
+  readonly commit: string;
+  readonly dir: string;
+  /** The name of the project, and the one of the base on all hosts. */
+  readonly of: string;
+  readonly name: string;
+};
 
-/** Makes a base beside its place, and moves it there when it is good. */
-const make = operation({
-  label: "bases.make",
-  input: z.object({
-    project: z.custom<Project>(),
-    where: z.custom<Where>(),
-    until: z.optional(z.instanceof(AbortSignal)),
-  }),
+const makeIn = {
+  project: z.custom<Project>(),
+  where: z.custom<Where>(),
+  until: z.optional(z.instanceof(AbortSignal)),
+};
+
+/** Makes a base from Git and the packages, in a folder that is not its place yet. */
+const install = operation({
+  label: "bases.install",
+  input: z.object({ ...makeIn, half: z.string() }),
   depends: {
     door: door.required,
     git: gitSlot.required,
     way: waySlot.required,
     once: onceSlot.required,
+    mark: markSlot.required,
     proxyEnv,
   },
-  run: async (deps, { input: { project, where, until }, random }) => {
-    const { code, commit, dir } = where;
-    const half = `${dir}.${random.uuid()}`;
+  run: async (deps, { input: { project, where, until, half }, clock }) => {
+    const { code, commit, of, name } = where;
+    const { image, machines } = project;
+    const since = clock.currentTimeMillis();
     const [files, state] = [join(half, "files"), join(half, "home")];
     await mkdir(state, { recursive: true });
     const { pass, end } = await deps.way.run({ input: { hosts: project.hosts } });
@@ -100,7 +147,7 @@ const make = operation({
       await deps.git.run({ input: { args: ["clone", "--quiet", "--shared", code, files] } });
       await deps.once.run({
         input: {
-          image: project.image,
+          image,
           work: files,
           mounts: [`${state}:/home/agent`, `${deps.door}:/gate:ro`, `${code}:${code}:ro`],
           script: ENTRY,
@@ -111,14 +158,39 @@ const make = operation({
           until,
         },
       });
-      await rm(state, { recursive: true, force: true });
+    } finally {
+      end();
+    }
+    await rm(state, { recursive: true, force: true });
+    const took = clock.currentTimeMillis() - since;
+    await deps.mark.run({
+      input: { dir: half, project: of, name, image, commit, took, machines },
+    });
+    return commit;
+  },
+});
+
+/** Brings a base beside its place, and moves it there when it is good. Another host can have it. */
+const make = operation({
+  label: "bases.make",
+  input: z.object(makeIn),
+  depends: { bring: bringSlot.required, install },
+  run: async ({ bring, install }, { input, random }) => {
+    const { project, where, until } = input;
+    const { code, dir, of, name } = where;
+    const half = `${dir}.${random.uuid()}`;
+    const files = join(half, "files");
+    try {
+      const { image } = project;
+      const taken = await bring.run({
+        input: { project: of, name, image, code, files, until },
+      });
+      const commit = taken ?? (await install.run({ input: { ...input, half } }));
       await writeFile(join(half, "commit"), commit);
       await rename(half, dir);
     } catch (error) {
       await rm(half, { recursive: true, force: true });
       throw error;
-    } finally {
-      end();
     }
   },
 });
@@ -170,12 +242,12 @@ const baseFor = operation({
   depends: { newest: newestSlot.required, dirOf, making, make, tidy },
   run: async (deps, { input: { name, repo, project, until }, clock }): Promise<Base> => {
     const { code, commit } = await deps.newest.run({ input: { project: name, repo } });
-    const dir = await deps.dirOf.run({ input: { project, code, commit } });
+    const { dir, name: same } = await deps.dirOf.run({ input: { project, code, commit } });
     const madeOf = () => readFile(join(dir, "commit"), "utf8").catch(() => undefined);
 
     if ((await madeOf()) === undefined) {
       // Two new threads wait for the same one.
-      const where = { code, commit, dir };
+      const where = { code, commit, dir, of: name, name: same };
       const one =
         deps.making.get(dir) ??
         deps.make
@@ -234,6 +306,10 @@ export const bases = capsule({
     newest: newestSlot.required,
     has: hasSlot.required,
     place: placeSlot.required,
+    /** From the packs: takes the base of another host, and gives ours to them. */
+    bring: bringSlot.required,
+    mark: markSlot.required,
+    kind: kind.required,
   },
   exports: { open },
 });

@@ -5,9 +5,11 @@ import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { afterEach, describe, expect, test } from "vite-plus/test";
 
+import { PIECE } from "@/host/pack-store";
 import { projects } from "@/host/projects";
 import { linkClient } from "@/link/client";
 import { BEFORE, VERSION, VERSION_HEADER } from "@/link/contract";
+import { linkPacks } from "@/link/packs";
 
 import { closeAll, closers } from "./coder";
 import { makeHouse } from "./house";
@@ -237,6 +239,47 @@ describe("a call to the server", () => {
     expect((await call("grow", { all })).status).toBe(200);
     expect(house.does).not.toContain("Mine");
     expect((await call("wait", { thread: "a", rev: 0 })).body).toEqual({});
+  });
+
+  test("a packed base is in its projects only, and each word of it is checked", async () => {
+    const { house, join } = await makeYard();
+    const { kept } = await join("ship");
+    const shed = linkPacks({ url: kept?.url ?? "", key: kept?.key ?? "", wire: fetch });
+    const capsules = [exits({ file: process.env.TINKER_EXITS }), shed];
+    const scope = await createScope({ capsules }).ready;
+    closers.push(() => scope.close());
+
+    const which = { project: "home", name: "0".repeat(24) };
+    const id = `${Date.now()}-00000000`;
+    const pack = { id, commit: "a".repeat(40), pieces: 1 };
+    const bytes = new TextEncoder().encode("one");
+    expect(await scope.run(shed.find, { input: which })).toBeUndefined();
+    await scope.run(shed.write, { input: { ...which, id, piece: 0, bytes } });
+    // All of its pieces are there only now.
+    expect(await scope.run(shed.find, { input: which })).toBeUndefined();
+    await scope.run(shed.done, { input: { ...which, pack } });
+    expect(await scope.run(shed.find, { input: which })).toEqual(pack);
+    expect(await scope.run(shed.read, { input: { ...which, id, piece: 0 } })).toEqual(bytes);
+
+    const other = { ...which, project: "other" };
+    await expect(scope.run(shed.find, { input: other })).rejects.toThrow("404");
+    await expect(scope.run(shed.read, { input: { ...which, id, piece: 1 } })).rejects.toThrow(
+      "404",
+    );
+
+    const call = async (path: string, body?: BodyInit) => {
+      const got = await fetch(new URL(`link/base/home/${path}`, house.url), {
+        method: body === undefined ? "GET" : "PUT",
+        body,
+        headers: { authorization: `Bearer ${kept?.key}`, [VERSION_HEADER]: VERSION },
+      });
+      return got.status;
+    };
+    expect(await call("..%2F..%2Fsaves")).toBe(404);
+    expect(await call(`${which.name}/..%2Fx/0`)).toBe(404);
+    expect(await call(`${which.name}/${id}/500`)).toBe(404);
+    expect(await call(`${which.name}/${id}/done`, "{}")).toBe(400);
+    expect(await call(`${which.name}/${id}/0`, new Uint8Array(PIECE + 1))).toBe(413);
   });
 
   test("shows the other threads of its projects, and lets it change none", async () => {

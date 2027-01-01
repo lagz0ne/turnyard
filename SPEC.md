@@ -260,7 +260,7 @@ type Save = {
 - A save happens after each run, and when the agent calls `send`. A thread that works can be taken from only at its last save.
 - `take` is a task. It works between two runs. During a run, only the agent itself writes in its folder: its tool `take` gets the save, and says with which Git command it comes in.
 - Files that Git ignores are not in a save. A project can name some that must come along. The page says what stayed behind.
-- A host that has no base makes one from Git and the lock file. If this is slow, another host packs its base into one read-only file, and the new host mounts that.
+- A host that has no base makes one from Git and the lock file. If this took more than 30 seconds, the host packs its base for the others, in pieces of 16 MB, through the server. The next host that needs the same base unpacks that, in a container. If a pack is broken or gone, the host makes the base itself.
 - Hosts do not talk to each other. Git brings each save to our server, and from there to the host that needs it. It sends only what the other side does not have. The server takes only saves and the commits of a push from a host. Nothing that is there can change or go away.
 - A save counts when the server has it too, and with many servers, when it is in `files`.
 - You can delete a thread that rests. Its words go at once, and only its name stays, so nothing late can make it new. Then each server and each machine removes its folder, its layer and its saves, also one that was off. A save that another thread starts from stays.
@@ -961,7 +961,7 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 - A server that stops takes no new work, and its links move within 20 seconds.
 - A new version reads the old and the new form. It works with the last two versions of the host program.
 
-**After a restore:** all passes are dead and hosts sign in again. Queue, timers and list are made again. No thread gives a lease for 180 seconds. Each `wanted` is also a small file outside the backup, and if a thread does not know one, it asks you. Up to 5 minutes can be gone, and the page says so. We test this each month.
+**After a restore:** all passes are dead and hosts sign in again. Queue, timers and list are made again. No thread gives a lease for 180 seconds. Each `wanted` is also a small file outside the backup, and if a thread does not know one, it asks you. Up to 5 minutes can be gone, and the page says so. We test this with each change, with a real backup of each store.
 
 </details>
 
@@ -977,11 +977,12 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | Lease | 180 seconds; the host stops 10 seconds earlier |
 | An effect | 60 seconds |
 | Growing text | each 0.2 seconds; the whole block each 5 seconds |
-| A block | 64 KB or 10 minutes, then a new one |
+| A block | what the model writes between two calls |
 | New folder from a base | under 0.1 seconds |
 | Save, then take on the same host | under 0.5 seconds |
 | Save, then take on another host | under 3 seconds |
 | A base that nobody uses | removed after 7 days |
+| A packed base | when it took over 30 seconds; at most 2 GB; removed after 7 days |
 | Waiting tasks in a thread | 50 |
 | Children of a thread | 8 open, 3 deep |
 | Background work after the last words | 10 minutes |
@@ -994,7 +995,7 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | "You are here" | touched in the last 3 minutes, and not put away |
 | A message for a phone that is off | waits 1 day |
 | A message that did not go out | again after 30 seconds |
-| Output that a host keeps while the server is away | 50 MB for a thread, 5 GB in all |
+| Output that a host keeps while the server is away | what the agent says in 170 seconds; then it is frozen |
 | A code to join a host | 10 minutes, once |
 
 </details>

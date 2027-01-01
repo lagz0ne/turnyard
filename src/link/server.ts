@@ -13,6 +13,7 @@ import type { Grown } from "@/thread/hint";
 import type { Later, Line, Thread } from "@/thread/shapes";
 import { homeOf } from "@/thread/view";
 
+import { callBase, doneSlot, findSlot as packSlot, readSlot as pieceSlot, writeSlot } from "./base";
 import {
   asks,
   BEFORE,
@@ -481,6 +482,28 @@ const callGit = operation({
   },
 });
 
+/** A packed base of one project. */
+const callPack = operation({
+  label: "link.callPack",
+  input: z.object({
+    host: z.string(),
+    request: z.instanceof(Request),
+    project: z.string(),
+    rest: z.array(z.string()),
+  }),
+  depends: { maySee, callBase, no },
+  run: ({ maySee, callBase, no }, { input: { host, ...input } }) =>
+    maySee.run({ input: { host, project: input.project } })
+      ? callBase.run({ input })
+      : no.run({ input: { status: 404, why: "There is no such base." } }),
+});
+
+/** The calls that are no JSON. */
+const ways = new Map([
+  ["git", callGit],
+  ["base", callPack],
+]);
+
 /** A new machine with its code. */
 const callJoin = operation({
   label: "link.callJoin",
@@ -530,6 +553,11 @@ export const linkServer = capsule({
     later: laterSlot.required,
     use: useSlot.required,
     git: gitSlot.required,
+    /** The packed bases. */
+    findPack: packSlot.required,
+    readPack: pieceSlot.required,
+    writePack: writeSlot.required,
+    donePack: doneSlot.required,
   },
   hooks: {
     async start({ config, next, closing, log }): Promise<Handler> {
@@ -550,7 +578,9 @@ export const linkServer = capsule({
         const host = await scope.run(config.known, { input: { header } });
         if (host === undefined) return say(401, "The server does not know this machine.");
         if (!isKnown) return scope.run(refuse, { input: { host, version } });
-        if (name === "git") return scope.run(callGit, { input: { host, request, project, rest } });
+        const at = { host, request, project, rest };
+        const large = ways.get(name);
+        if (large) return scope.run(large, { input: at });
 
         return scope.run(callWith, { input: { host, name, request, closing } });
       };

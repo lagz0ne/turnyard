@@ -30,6 +30,8 @@ import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
 import { guests, guestsShape } from "@/host/guests";
 import { models } from "@/host/models";
+import { packStore } from "@/host/pack-store";
+import { packs } from "@/host/packs";
 import { payers } from "@/host/payers";
 import { probe } from "@/host/probe";
 import { type Project, projects, projectShape } from "@/host/projects";
@@ -322,6 +324,8 @@ export const makeHouse = async (
     hosts?: string[];
     image?: string;
     base?: Project["base"];
+    /** A base that took this long gets a pack. */
+    worth?: number;
     /** The sign-in of its account, in place of a plan. */
     token?: string;
     /** Its other accounts, each with its sign-in. */
@@ -506,6 +510,17 @@ export const makeHouse = async (
     git: origin.serve,
     tools: own.serve,
   });
+  const shed = packStore({ objects: notes, temp: join(home, "temp") });
+  const packing = packs({
+    home,
+    once: runner.once,
+    find: shed.find,
+    read: shed.read,
+    write: shed.write,
+    done: shed.done,
+    shared: objects !== undefined,
+    worth: options.worth,
+  });
   const ground = bases({
     home,
     door: way,
@@ -516,6 +531,9 @@ export const makeHouse = async (
     newest: place.newest,
     has: place.has,
     place: place.open,
+    bring: packing.bring,
+    mark: packing.mark,
+    kind: `${process.platform} ${process.arch}`,
   });
   const safe = saves({
     project: work.find,
@@ -807,6 +825,10 @@ export const makeHouse = async (
     later: core.later,
     use: others.use,
     git: gitDoor.serve,
+    findPack: shed.find,
+    readPack: shed.read,
+    writePack: shed.write,
+    donePack: shed.done,
   });
   const keyGate = linkGate({
     known: crew.known,
@@ -870,6 +892,8 @@ export const makeHouse = async (
     place,
     safe,
     added,
+    shed,
+    packing,
     ground,
     shared,
     cleaner,
@@ -988,6 +1012,7 @@ export const makeHouse = async (
     home,
     /** The files of deleted threads go now. */
     clear: () => scope.run(cleaner.round),
+    pack: () => scope.run(packing.round),
     /** All rows of the trace files. */
     traces: async () => {
       const dir = join(home, "traces");

@@ -139,6 +139,8 @@ turnyard login mine --chatgpt
 
 The server runs this once, in a container. All threads read the result, and each one writes only in its own layer. When `bun.lock` changes in the newest commit, the next new thread gets a new base.
 
+With more than one server or machine, each one needs the base. If it took more than 30 seconds, the first one packs it, and the others unpack that in place of a new install. You set nothing for this.
+
 **5. Start.** A thread is in the project `home` if you do not say `--project`:
 
 ```sh
@@ -691,7 +693,7 @@ Copy `turnyard.json`, `accounts/`, `servers/` and the saved work too.
 
 **The seal.** Your sign-ins are closed on disk, and so are the lists of phones, machines and keys. The file `seal` in the folder opens them. Keep a copy of it in another place than the backup, such as your password manager: who has both can read the keys, and without the seal nobody can. If it is lost, remove `accounts/` and `servers/`, and sign in again.
 
-To bring it back, stop each server, and put the backup in the place of the database. With the one file, also remove `turnyard.db-wal` and `turnyard.db-shm`. Then, before you start a server, run this once:
+To bring it back, stop each server, and put the backup in the place of the database. With Postgres, that is `pg_restore` into an empty one. With the one file, also remove `turnyard.db-wal` and `turnyard.db-shm`. Then, before you start a server, run this once:
 
 ```sh
 turnyard restored

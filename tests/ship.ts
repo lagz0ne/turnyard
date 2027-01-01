@@ -22,6 +22,7 @@ import { copies } from "@/host/copies";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
 import { models } from "@/host/models";
+import { packs } from "@/host/packs";
 import { payers } from "@/host/payers";
 import { probe } from "@/host/probe";
 import { projects } from "@/host/projects";
@@ -33,6 +34,7 @@ import { linkClient } from "@/link/client";
 import { enter } from "@/link/enter";
 import { hub, hubGit } from "@/link/hub";
 import { linkKeys } from "@/link/keys";
+import { linkPacks } from "@/link/packs";
 import { numbers } from "@/numbers";
 import { seal } from "@/seal";
 import { memory } from "@/stores/memory";
@@ -71,6 +73,8 @@ export const makeShip = async (options: {
   /** The way to the server, with its cuts. */
   wire?: typeof fetch;
   clock?: Clock.Handle;
+  /** A base that took this long gets a pack. */
+  worth?: number;
 }) => {
   const { home, claude: provider = "http://127.0.0.1:9", secrets = {}, places = 1 } = options;
   const { wire = fetch } = options;
@@ -163,6 +167,17 @@ export const makeShip = async (options: {
     git: origin.serve,
     tools: own.serve,
   });
+  const shed = linkPacks({ url, key, wire });
+  const packing = packs({
+    home,
+    once: runner.once,
+    find: shed.find,
+    read: shed.read,
+    write: shed.write,
+    done: shed.done,
+    shared: false,
+    worth: options.worth,
+  });
   const ground = bases({
     home,
     door: gateDir,
@@ -173,6 +188,9 @@ export const makeShip = async (options: {
     newest: place.newest,
     has: place.has,
     place: place.open,
+    bring: packing.bring,
+    mark: packing.mark,
+    kind: `${process.platform} ${process.arch}`,
   });
   const safe = saves({
     project: work.find,
@@ -283,6 +301,8 @@ export const makeShip = async (options: {
       between,
       origin,
       watched,
+      shed,
+      packing,
       ground,
       safe,
       added,
@@ -308,6 +328,7 @@ export const makeShip = async (options: {
     paused: () => scope.run(line.paused),
     /** Removes the files of deleted threads now. */
     clear: () => scope.run(cleaner.round),
+    pack: () => scope.run(packing.round),
     close: async () => {
       const end = await scope.close();
       if (end.status === "failed") throw end.error;

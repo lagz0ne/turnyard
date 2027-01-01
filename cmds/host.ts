@@ -28,6 +28,7 @@ import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
 import { guests } from "@/host/guests";
 import { models } from "@/host/models";
+import { packs } from "@/host/packs";
 import { payers } from "@/host/payers";
 import { probe } from "@/host/probe";
 import { projects, settingsShape } from "@/host/projects";
@@ -40,6 +41,7 @@ import { linkClient } from "@/link/client";
 import { enter } from "@/link/enter";
 import { hub, hubGit } from "@/link/hub";
 import { linkKeys } from "@/link/keys";
+import { linkPacks } from "@/link/packs";
 import { numbers } from "@/numbers";
 import { seal } from "@/seal";
 import { ownSeal } from "@/seal/own";
@@ -193,6 +195,16 @@ await run(async ({ env, stdout, signal }) => {
     git: origin.serve,
     tools: own.serve,
   });
+  const shed = linkPacks({ url, key, wire: fetch });
+  const packing = packs({
+    home,
+    once: runner.once,
+    find: shed.find,
+    read: shed.read,
+    write: shed.write,
+    done: shed.done,
+    shared: false,
+  });
   const ground = bases({
     home,
     door: gateDir,
@@ -203,6 +215,9 @@ await run(async ({ env, stdout, signal }) => {
     newest: place.newest,
     has: place.has,
     place: place.open,
+    bring: packing.bring,
+    mark: packing.mark,
+    kind: `${process.platform} ${process.arch}`,
   });
   const safe = saves({
     project: work.find,
@@ -323,6 +338,8 @@ await run(async ({ env, stdout, signal }) => {
       between,
       origin,
       watched,
+      shed,
+      packing,
       ground,
       safe,
       added,

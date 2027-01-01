@@ -51,9 +51,21 @@ export const startPostgres = async () => {
   // It starts two times: the first one only makes its files, and listens on no port.
   await until(() => db`SELECT 1`);
 
+  /** Runs a tool of Postgres for one database. Its backup is one file in the box. */
+  const tool = async (at: string, ...args: string[]) => {
+    const name = new URL(at).pathname.slice(1);
+    const command = ["docker", "exec", box.id, ...args, "--username=postgres", `--dbname=${name}`];
+    const ran = Bun.spawn(command, { stderr: "pipe" });
+    if (await ran.exited) throw new Error(await new Response(ran.stderr).text());
+  };
+
   let n = 0;
   return {
     id: box.id,
+    /** Makes a backup, as the README says. */
+    dump: (at: string) => tool(at, "pg_dump", "--format=custom", "--file=/tmp/turnyard.dump"),
+    /** Brings it back, into an empty database. */
+    bring: (at: string) => tool(at, "pg_restore", "--exit-on-error", "/tmp/turnyard.dump"),
     /** An empty database. */
     fresh: async () => {
       n += 1;

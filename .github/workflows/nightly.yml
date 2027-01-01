@@ -1,0 +1,30 @@
+name: nightly
+
+# What is too slow for each push: the life of a task, in each order of events, with tla-ts.
+# It reports only. A release does not wait for it.
+
+on:
+  schedule:
+    - cron: "17 19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Bun 1.5.0
+        run: npm install --global --allow-scripts=bun bun@1.5.0
+      # It is no package of the program, so it has a folder of its own.
+      - name: tla-ts
+        run: |
+          mkdir "$RUNNER_TEMP/model"
+          cp model/*.ts "$RUNNER_TEMP/model"
+          cd "$RUNNER_TEMP/model"
+          bun add --exact tla@0.0.30
+      - run: bun run tla task.tla.ts -noTE -workers 4
+        working-directory: ${{ runner.temp }}/model

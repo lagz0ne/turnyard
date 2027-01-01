@@ -1,5 +1,6 @@
 import { z } from "zod/mini";
 
+import { packShape } from "@/host/pack-store";
 import { projectShape } from "@/host/projects";
 import { offerShape } from "@/mediator/shapes";
 import { sumsShape } from "@/numbers/shape";
@@ -108,6 +109,8 @@ export const offerAnswer = z.object({ tools: z.array(offerShape) });
 
 /** The threads that you deleted, for the files that this machine has of them. */
 export const goneAnswer = goneShape;
+
+export const packAnswer = z.object({ pack: z.optional(packShape) });
 
 export const pressedAnswer = z.object({ press: z.number() });
 
