@@ -5,8 +5,8 @@ import { z } from "zod/mini";
 import type { Projects } from "@/host/projects";
 import type { Offer, Used } from "@/mediator/shapes";
 import type { Row } from "@/stores/slots";
+import type { Fact } from "@/thread/crew";
 import type { Ask, HostHears, HostSays } from "@/thread/harness";
-import type { Fact } from "@/thread/looks";
 import type { Line, Thread } from "@/thread/shapes";
 import { homeOf } from "@/thread/view";
 

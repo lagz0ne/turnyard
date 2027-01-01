@@ -1,8 +1,9 @@
-import { operation, resource, tag, type Operation } from "@tinkered/core";
+import { operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { limitsSlot, listSlot, liveSlot } from "@/stores/slots";
+import { limitsSlot, listSlot } from "@/stores/slots";
 
+import { crew } from "./crew";
 import { LEASE } from "./numbers";
 import type { Thread } from "./shapes";
 import { goesTo } from "./view";
@@ -24,46 +25,6 @@ export const joinedSlot = tag<Operation.Handle<Promise<readonly string[]>, void>
 export const chooseSlot = tag<
   Operation.Handle<Promise<string | undefined>, { project: string; agent: string; account: string }>
 >({ label: "harness.choose" });
-
-/** An agent that a machine can run for a project, with the accounts that can pay for it there. */
-export const offerShape = z.object({
-  project: z.string(),
-  agent: z.string(),
-  accounts: z.array(z.string()),
-});
-
-export type Offer = z.infer<typeof offerShape>;
-
-type Host = { readonly places: number; readonly offers: readonly Offer[]; readonly heard: number };
-
-/** What each machine last said about itself. Nobody keeps it: it says it again soon. */
-const crew = resource({ label: "harness.crew", factory: () => new Map<string, Host>() });
-
-/** It rings when a machine is new here, when it looked at itself, and when it must look. */
-export const TOPIC = "looks";
-
-/** A machine asks for work, and says what it can do. */
-export const greet = operation({
-  label: "harness.greet",
-  input: z.object({ host: z.string(), places: z.number(), offers: z.array(offerShape) }),
-  depends: { crew, live: liveSlot.required },
-  run: async ({ crew, live }, { input: { host, places, offers }, clock }) => {
-    const fresh = !crew.has(host);
-    crew.set(host, { places, offers, heard: clock.currentTimeMillis() });
-    if (fresh) await live.say(TOPIC, "");
-  },
-});
-
-/** A machine is still there. */
-export const heardOf = operation({
-  label: "harness.heardOf",
-  input: z.object({ host: z.string() }),
-  depends: { crew },
-  run: ({ crew }, { input: { host }, clock }) => {
-    const known = crew.get(host);
-    if (known) crew.set(host, { ...known, heard: clock.currentTimeMillis() });
-  },
-});
 
 /** The machines that could work on a thread: the one with its files or the one that you chose, or
  * each one of its project. */
@@ -120,7 +81,7 @@ export const lanesOf = operation({
   input: atShape,
   depends: { crew, allowed: allowedSlot.required, atLane, needLane },
   run: ({ crew, allowed, atLane, needLane }, { input: { host } }) => {
-    const lanes = (crew.get(host)?.offers ?? [])
+    const lanes = (crew.hosts.get(host)?.offers ?? [])
       .filter(({ project }) => allowed.run({ input: { project } }).includes(host))
       .flatMap(({ project, agent, accounts }) =>
         [undefined, ...accounts].map((account) =>
@@ -138,7 +99,7 @@ export const agentsOf = operation({
   depends: { crew, allowed: allowedSlot.required },
   run: async ({ crew, allowed }, { input: { project } }) => {
     const names = allowed.run({ input: { project } }).flatMap((host) => {
-      const offers = crew.get(host)?.offers ?? [];
+      const offers = crew.hosts.get(host)?.offers ?? [];
       return offers.filter((offer) => offer.project === project).map((offer) => offer.agent);
     });
     return [...new Set(names)].toSorted();
@@ -153,7 +114,7 @@ export const startsOf = operation({
   run: async ({ crew, allowed }, { input: { project } }) => {
     const starts = new Map<string, Set<string>>();
     for (const host of allowed.run({ input: { project } })) {
-      for (const offer of crew.get(host)?.offers ?? []) {
+      for (const offer of crew.hosts.get(host)?.offers ?? []) {
         if (offer.project !== project) continue;
         starts.set(
           offer.agent,
@@ -187,7 +148,7 @@ const canPay = operation({
   }),
   depends: { crew },
   run: ({ crew }, { input: { host, thread, account } }) =>
-    (crew.get(host)?.offers ?? []).some(
+    (crew.hosts.get(host)?.offers ?? []).some(
       ({ project, agent, accounts }) =>
         project === thread.project &&
         agent === thread.agent &&
@@ -226,7 +187,7 @@ export const whyNotOn = operation({
   run: ({ crew, outOf, canPay }, { input: { thread, host } }): string | undefined => {
     const { project, agent, account } = thread;
     const out = outOf.run({ input: { project, host } });
-    if (out !== undefined || !crew.has(host)) return out;
+    if (out !== undefined || !crew.hosts.has(host)) return out;
     if (canPay.run({ input: { host, thread, account } })) return undefined;
     return account === undefined
       ? `"${host}" has no account for ${agent}.`
@@ -247,10 +208,10 @@ export const places = operation({
   run: async ({ crew, joined, limits, list }, { clock }) => {
     const rows = new Map((await list.find({})).map((row) => [row.id, row.title]));
     const mine = await joined.run();
-    const names = [...new Set([...crew.keys(), ...mine])];
+    const names = [...new Set([...crew.hosts.keys(), ...mine])];
     const all = await Promise.all(
       names.map(async (name) => {
-        const { places: most = 0, heard } = crew.get(name) ?? {};
+        const { places: most = 0, heard } = crew.hosts.get(name) ?? {};
         const has = (await limits.who(name)).map(({ who: id }) => ({
           id,
           title: rows.get(id) ?? "",

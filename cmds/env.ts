@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { z } from "zod/mini";
 
-import { PLACES } from "@/thread/numbers";
+import { HERE, PLACES } from "@/thread/numbers";
 
 /** The packages of `bun install`, when this runs from the source. */
 export const SOURCE = Bun.isStandaloneExecutable
@@ -19,6 +19,19 @@ export const envShape = z.object({
   TURNYARD_POSTGRES: z.optional(z.url({ protocol: /^postgres(ql)?$/ })),
   /** Carries what agents do now between servers: `nats://host:4222`. None: this server only. */
   TURNYARD_NATS: z.optional(z.url({ protocol: /^(nats|tls)$/ })),
+  /** The name of this server, when there is more than one. In a project it is the name of a machine. */
+  TURNYARD_NAME: z._default(z.string().check(z.regex(/^[a-z0-9][a-z0-9-]{0,30}$/)), HERE),
+  /** Where the servers share the saved work: a folder that all of them see, or `s3://bucket`. */
+  TURNYARD_FILES: z.optional(z.string().check(z.regex(/^(\/|s3:\/\/).+/))),
+  /** The bucket is not at Amazon: its address. And who you are there. */
+  S3_ENDPOINT: z.optional(z.url({ protocol: /^https?$/ })),
+  S3_REGION: z.optional(z.string()),
+  S3_ACCESS_KEY_ID: z._default(z.string(), ""),
+  S3_SECRET_ACCESS_KEY: z._default(z.string(), ""),
+  /** A collector for the traces, with the names of OpenTelemetry: `http://host:4318`, and its headers as
+   * `name=value,name=value`. None: only the files in the folder. */
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.optional(z.url({ protocol: /^https?$/ })),
+  OTEL_EXPORTER_OTLP_HEADERS: z._default(z.string(), ""),
   /** The address of the page as your phone sees it, such as `https://box.tail1234.ts.net`. */
   TURNYARD_PUBLIC: z.optional(z.url({ protocol: /^https?$/ })),
   /** The only GitHub account that can sign in to the page. None: only links of `turnyard phone`. */

@@ -3,8 +3,8 @@ import { z } from "zod/mini";
 import { projectShape } from "@/host/projects";
 import { offerShape } from "@/mediator/shapes";
 import { rowShape } from "@/stores/slots";
+import { factShape } from "@/thread/crew";
 import { askShape } from "@/thread/harness";
-import { factShape } from "@/thread/looks";
 import { lineShape, savedShape, threadShape, wordShape } from "@/thread/shapes";
 
 // What a machine and its server say to each other, as JSON over HTTPS. The machine asks, always.

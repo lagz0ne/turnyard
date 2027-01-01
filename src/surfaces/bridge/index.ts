@@ -1,8 +1,9 @@
 import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { isAlone, serverName } from "@/stores/alone";
 import { openBell } from "@/stores/bell";
-import { bookSlot, liveSlot } from "@/stores/slots";
+import { bookSlot, limitsSlot, liveSlot } from "@/stores/slots";
 import { ROWS } from "@/thread/hint";
 
 import { api, type App, appSlot, wire } from "./hub";
@@ -76,10 +77,11 @@ const tellIssues = operation({
 
 const round = operation({
   label: "bridge.round",
-  depends: { app: appSlot.required, pullAll, tellIssues },
-  run: async ({ app: readApp, pullAll, tellIssues }, { signal }) => {
+  depends: { app: appSlot.required, isAlone, pullAll, tellIssues },
+  run: async ({ app: readApp, isAlone, pullAll, tellIssues }, { signal }) => {
     const app = await readApp.run();
-    if (!app) return;
+    if (!app || !(await isAlone.run({ input: { work: "bridge" } }))) return;
+
     await pullAll.run({ input: { app }, signal });
     await tellIssues.run({ signal });
   },
@@ -98,6 +100,9 @@ export const bridge = capsule({
     state: stateSlot.required,
     read: readSlot.required,
     live: liveSlot.required,
+    limits: limitsSlot.required,
+    /** The name of this server: only one of them talks with GitHub. */
+    server: serverName.required,
     pace,
   },
   hooks: {

@@ -42,8 +42,8 @@ const turns = resource({ label: "hub.turns", factory: () => new Map<string, Prom
 const SAVES = "refs/saves/*:refs/saves/*";
 
 /** Git between the store of a project and the same one on the server. */
-const talk = operation({
-  label: "hub.talk",
+const talkOf = operation({
+  label: "hub.talkOf",
   input: z.object({
     project: z.string(),
     way: z.enum(["fetch", "push"]),
@@ -70,9 +70,17 @@ const talk = operation({
   },
 });
 
-const talkSlot = tag<
-  Operation.Handle<Promise<void>, { project: string; way: "fetch" | "push"; refs: string }>
->({ label: "hub.way" });
+/** Brings the saves here and there together. */
+const talk = operation({
+  label: "hub.talk",
+  input: z.object({ project: z.string(), way: z.enum(["fetch", "push"]) }),
+  depends: { talkOf },
+  run: ({ talkOf }, { input }) => talkOf.run({ input: { ...input, refs: SAVES } }),
+});
+
+const talkSlot = tag<Operation.Handle<Promise<void>, { project: string; way: "fetch" | "push" }>>({
+  label: "hub.way",
+});
 
 /** The place of a thread. The saves of each other machine are here first. */
 const open = operation({
@@ -81,7 +89,7 @@ const open = operation({
   depends: { talk: talkSlot.required, open: openSlot.required },
   run: async ({ talk, open }, { input }) => {
     const { project } = input.thread;
-    await talk.run({ input: { project, way: "fetch", refs: SAVES } });
+    await talk.run({ input: { project, way: "fetch" } });
     return open.run({ input });
   },
 });
@@ -95,7 +103,7 @@ const save = operation({
   run: async ({ talk, save }, { input }) => {
     const saved = await save.run({ input });
     const { project } = input.thread;
-    if (saved) await talk.run({ input: { project, way: "push", refs: SAVES } });
+    if (saved) await talk.run({ input: { project, way: "push" } });
     return saved;
   },
 });
@@ -106,9 +114,9 @@ const bring = operation({
   depends: { talk: talkSlot.required, bring: bringSlot.required },
   run: async ({ talk, bring }, { input }) => {
     const { project } = input.thread;
-    await talk.run({ input: { project, way: "fetch", refs: SAVES } });
+    await talk.run({ input: { project, way: "fetch" } });
     const joined = await bring.run({ input });
-    if (joined.saved) await talk.run({ input: { project, way: "push", refs: SAVES } });
+    if (joined.saved) await talk.run({ input: { project, way: "push" } });
     return joined;
   },
 });
@@ -117,10 +125,10 @@ const bring = operation({
 const carry = operation({
   label: "hub.carry",
   input: z.object({ project: z.string(), commit: z.string() }),
-  depends: { talk },
-  run: async ({ talk }, { input: { project, commit } }) => {
+  depends: { talkOf },
+  run: async ({ talkOf }, { input: { project, commit } }) => {
     const ref = `refs/pushes/${commit}`;
-    await talk.run({ input: { project, way: "push", refs: `${ref}:${ref}` } });
+    await talkOf.run({ input: { project, way: "push", refs: `${ref}:${ref}` } });
   },
 });
 

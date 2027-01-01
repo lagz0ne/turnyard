@@ -1,57 +1,92 @@
-import { mkdtemp, readdir } from "node:fs/promises";
+import { mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { startNats, startPostgres } from "./stands";
+import { call as run, start } from "./program";
+import { makeWire, startBuckets, startNats, startPostgres } from "./stands";
 
 // The program file with Postgres and NATS: `bun tests/shared.ts dist/turnyard`. It starts with the file
-// of its folder, goes over to Postgres, and dies in the middle of its work.
+// of its folder, goes over to Postgres, and dies in the middle of its work. Then there are two of them.
 
-const [file = ""] = process.argv.slice(2);
-const program = join(process.cwd(), file);
 const home = await mkdtemp(join(tmpdir(), "turnyard-shared-"));
 
 const must = (is: boolean, what: string) => {
   if (!is) throw new Error(`Postgres and NATS do not work: ${what}.`);
 };
 
-const base = { ...process.env, TURNYARD_PORT: "4751", TURNYARD_AGENT: "script" };
+const base = { TURNYARD_PORT: "4751", TURNYARD_AGENT: "script" };
 
 const post = startNats();
-const stand = await startPostgres();
+const [stand, buckets] = await Promise.all([startPostgres(), startBuckets()]);
 const both = { TURNYARD_POSTGRES: await stand.fresh(), TURNYARD_NATS: post.url };
 
-const call = async (args: string[], more: Record<string, string> = {}) => {
-  const one = Bun.spawn([program, ...args], {
-    env: { ...base, TURNYARD_HOME: home, ...more },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [out, note] = await Promise.all([
-    new Response(one.stdout).text(),
-    new Response(one.stderr).text(),
-  ]);
-  process.stdout.write(out + note);
-  return { out, note, code: await one.exited };
-};
+const at = (more: Record<string, string>) => ({ ...base, TURNYARD_HOME: home, ...more });
+const call = (args: string[], more: Record<string, string> = {}) => run(at(more), ...args);
+const serve = (more: Record<string, string> = {}) => start(at(more), "serve");
 
-const serve = async (more: Record<string, string> = {}) => {
-  const server = Bun.spawn([program, "serve"], {
-    env: { ...base, TURNYARD_HOME: home, ...more },
-    stdout: "pipe",
-    stderr: "inherit",
-  });
-  await server.stdout.getReader().read();
-  return {
-    stop: async (how: "SIGTERM" | "SIGKILL" = "SIGTERM") => {
-      server.kill(how);
-      await server.exited;
-    },
+const rows = async (thread: string, more: Record<string, string> = {}) =>
+  (await call(["read", thread], more)).out.split("\n").map((row) => row.trim());
+
+/** Two servers on one database, which goes away for some seconds. Then one server dies. */
+const two = async () => {
+  const address = new URL(both.TURNYARD_POSTGRES);
+  const wire = makeWire(address.host);
+  address.host = await wire.address;
+  const { endpoint, bucket, accessKeyId, secretAccessKey } = await buckets.fresh();
+  const shared = {
+    ...both,
+    TURNYARD_POSTGRES: address.href,
+    TURNYARD_FILES: `s3://${bucket}`,
+    S3_ENDPOINT: endpoint,
+    S3_ACCESS_KEY_ID: accessKeyId,
+    S3_SECRET_ACCESS_KEY: secretAccessKey,
   };
-};
+  const other = await mkdtemp(join(tmpdir(), "turnyard-shared-two-"));
+  const second = {
+    ...shared,
+    TURNYARD_HOME: other,
+    TURNYARD_PORT: "4752",
+    TURNYARD_NAME: "two",
+  };
+  const projects = { home: { machines: ["here", "two"], accounts: ["work"] } };
+  for (const dir of [home, other]) {
+    await writeFile(join(dir, "turnyard.json"), JSON.stringify({ projects }));
+  }
 
-const rows = async (thread: string) =>
-  (await call(["read", thread])).out.split("\n").map((row) => row.trim());
+  const first = await serve(shared);
+  const last = await serve(second);
+  await call(["send", "m", "say uno; wait 3s; say due", "--on", "two"]);
+  await call(["send", "h", "say hier; wait 3s; say still", "--on", "here"]);
+  await Bun.sleep(700);
+  wire.cut();
+  await Bun.sleep(3000);
+  wire.mend();
+  must(
+    (await call(["send", "m", "say tre", "--wait"])).code === 0,
+    "work after the database was away",
+  );
+  must((await call(["send", "h", "say end", "--wait"], second)).code === 0, "work on both servers");
+  for (const [thread, words] of [
+    ["m", ["uno", "due", "tre"]],
+    ["h", ["hier", "still", "end"]],
+  ] as const) {
+    const all = await rows(thread, second);
+    for (const word of words) {
+      must(all.filter((row) => row === word).length === 1, `"${word}" is there once`);
+    }
+  }
+
+  await call(["send", "h", "say last; wait 60s"]);
+  await Bun.sleep(500);
+  await first.stop("SIGKILL");
+  must(
+    (await call(["send", "n", "say alone", "--wait", "--on", "two"], second)).code === 0,
+    "one is enough",
+  );
+  must((await rows("h", second)).includes("last"), "the words of a dead server");
+  await last.stop();
+  wire.end();
+};
 
 try {
   const old = await serve();
@@ -88,7 +123,10 @@ try {
   }
   await third.stop();
   must((await readdir(home)).includes("turnyard.db"), "the old file stays");
+
+  await two();
 } finally {
+  buckets.end();
   post.end();
   await stand.end();
 }

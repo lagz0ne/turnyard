@@ -28,6 +28,11 @@ const newestSlot = tag<
   Operation.Handle<Promise<{ code: string }>, { project: string; repo: string }>
 >({ label: "link.git.newest" });
 
+/** Brings the store of a project and the saves of the other servers together. */
+const talkSlot = tag<Operation.Handle<Promise<void>, { project: string; way: "fetch" | "push" }>>({
+  label: "link.git.talk",
+});
+
 /** A machine only adds. The name of each thing ends with its own commit, so nothing that is there
  * can change, and nothing goes away. */
 const HOOK = `#!/bin/sh
@@ -85,10 +90,15 @@ const folderOf = operation({
     project: projectSlot.required,
     store: storeSlot.required,
     newest: newestSlot.required,
+    talk: talkSlot.optional,
   },
-  run: async ({ newest, store, ...deps }, { input: { project, part, service } }) => {
+  run: async ({ newest, store, talk, ...deps }, { input: { project, part, service } }) => {
     const { repo } = deps.project.run({ input: { name: project } });
-    if (part === "saves") return store.run({ input: { project, repo } });
+    if (part === "saves") {
+      const reads = service === "git-upload-pack";
+      if (reads && talk.present) await talk.value.run({ input: { project, way: "fetch" } });
+      return store.run({ input: { project, repo } });
+    }
     if (repo === undefined || service === "git-receive-pack") return undefined;
     return (await newest.run({ input: { project, repo } })).code;
   },
@@ -140,8 +150,13 @@ const feed = operation({
 /** What Git says, as the answer of this call. */
 const answerWith = operation({
   label: "link.git.answerWith",
-  input: z.object({ want: wantShape, from: z.instanceof(Readable) }),
-  run: (_, { input: { want, from } }) => {
+  input: z.object({
+    want: wantShape,
+    from: z.instanceof(Readable),
+    /** The machine hears the end only after this. */
+    last: z.custom<() => Promise<void>>(),
+  }),
+  run: (_, { input: { want, from, last } }) => {
     const { service, first } = want;
 
     const title = `# service=${service}\n`;
@@ -158,8 +173,9 @@ const answerWith = operation({
         }
 
         const { done, value } = await words.next();
-        if (done) out.close();
-        else out.enqueue(bytesShape.parse(value));
+        if (!done) return out.enqueue(bytesShape.parse(value));
+        await last();
+        out.close();
       },
       cancel: () => void from.destroy(),
     });
@@ -181,7 +197,7 @@ const serve = operation({
     /** `code` or `saves`, and the call of Git. */
     rest: z.array(z.string()),
   }),
-  depends: { wantOf, folderOf, startGit, feed, answerWith },
+  depends: { wantOf, folderOf, startGit, feed, answerWith, talk: talkSlot.optional },
   run: async (
     { feed, answerWith, ...deps },
     { input: { request, project, rest } },
@@ -206,7 +222,14 @@ const serve = operation({
     });
     if (!stdin || !stdout) return undefined;
     feed.run({ input: { request, into: stdin } });
-    return answerWith.run({ input: { want, from: stdout } });
+    // A save counts when each server can read it.
+    const last = async () => {
+      const wrote = service === "git-receive-pack" && !first;
+      if (wrote && deps.talk.present) {
+        await deps.talk.value.run({ input: { project, way: "push" } });
+      }
+    };
+    return answerWith.run({ input: { want, from: stdout, last } });
   },
 });
 
@@ -217,6 +240,8 @@ export const linkGit = capsule({
     project: projectSlot.required,
     store: storeSlot.required,
     newest: newestSlot.required,
+    /** None: there is no other server. */
+    talk: talkSlot.optional,
   },
   exports: { serve },
 });

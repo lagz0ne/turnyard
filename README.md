@@ -493,21 +493,25 @@ turnyard branch shop-1 shop-3 \
 
 ## Settings
 
-| Name                           | What                                                                          | If you say nothing   |
-| ------------------------------ | ----------------------------------------------------------------------------- | -------------------- |
-| `TURNYARD_HOME`                | The folder for all data.                                                      | `~/.turnyard`        |
-| `TURNYARD_POSTGRES`            | The store for the threads: `postgres://name:password@host/database`.          | a file in the folder |
-| `TURNYARD_NATS`                | Carries the growing text to other servers: `nats://host:4222`.                | only this server     |
-| `TURNYARD_PORT`                | The port, only on this machine.                                               | 4717                 |
-| `TURNYARD_PUBLIC`              | The address of the page, if you open it from another device.                  | only this machine    |
-| `TURNYARD_GITHUB`              | The one GitHub account that can sign in to the page.                          | only links           |
-| `TURNYARD_PLACES`              | How many agents work at once.                                                 | 3                    |
-| `TURNYARD_AGENT`               | The agent for a thread that names none: `claude`, `codex`, `script` or yours. | `script`             |
-| `TURNYARD_CLAUDE_MODEL`        | The model of Claude Code.                                                     | its own choice       |
-| `TURNYARD_CODEX_MODEL`         | The model of Codex.                                                           | its own choice       |
-| `TURNYARD_URL`, `TURNYARD_KEY` | A server in another place, for the command line.                              | this machine         |
+| Name                                                                   | What                                                                          | If you say nothing   |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------- | -------------------- |
+| `TURNYARD_HOME`                                                        | The folder for all data.                                                      | `~/.turnyard`        |
+| `TURNYARD_POSTGRES`                                                    | The store for the threads: `postgres://name:password@host/database`.          | a file in the folder |
+| `TURNYARD_NATS`                                                        | Carries the growing text to other servers: `nats://host:4222`.                | only this server     |
+| `TURNYARD_NAME`                                                        | The name of this server, when there are more.                                 | `here`               |
+| `TURNYARD_FILES`                                                       | Where servers share the saved work: a folder, or `s3://bucket`.               | only this server     |
+| `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | The bucket, and who you are there.                                            | Amazon               |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`            | A collector for the traces: `http://host:4318`.                               | only files           |
+| `TURNYARD_PORT`                                                        | The port, only on this machine.                                               | 4717                 |
+| `TURNYARD_PUBLIC`                                                      | The address of the page, if you open it from another device.                  | only this machine    |
+| `TURNYARD_GITHUB`                                                      | The one GitHub account that can sign in to the page.                          | only links           |
+| `TURNYARD_PLACES`                                                      | How many agents work at once.                                                 | 3                    |
+| `TURNYARD_AGENT`                                                       | The agent for a thread that names none: `claude`, `codex`, `script` or yours. | `script`             |
+| `TURNYARD_CLAUDE_MODEL`                                                | The model of Claude Code.                                                     | its own choice       |
+| `TURNYARD_CODEX_MODEL`                                                 | The model of Codex.                                                           | its own choice       |
+| `TURNYARD_URL`, `TURNYARD_KEY`                                         | A server in another place, for the command line.                              | this machine         |
 
-`turnyard host` uses `TURNYARD_HOME`, `TURNYARD_PLACES`, `TURNYARD_RUNNER` and the two models on its own machine. All else comes from the server.
+`turnyard host` uses `TURNYARD_HOME`, `TURNYARD_PLACES`, `TURNYARD_RUNNER`, the two models and the two names of the collector on its own machine. All else comes from the server.
 
 The server reads `turnyard.json` when it starts. It makes a key in `key`, in its folder. Each call needs it.
 
@@ -524,14 +528,69 @@ turnyard copy
 
 - `turnyard copy` brings all threads, sign-ins and machines of this folder into an empty database, once. It writes all or nothing, and the folder stays as it was.
 - Then start the server with the same `TURNYARD_POSTGRES`, and with `TURNYARD_NATS` if you have it.
-- The folder is still needed: it has the files of the threads, the accounts and `turnyard.json`. So one database has one server, with one folder. A second server on it does not start.
+- The folder is still needed: it has the files of the threads, the accounts and `turnyard.json`.
 - NATS carries only what an agent writes now, and rings. If it is away, the server works on, and the pages read again when it is back.
 - It makes its own schema, `turnyard`. Tested with Postgres 18 and NATS 2.
+
+## More than one server
+
+Each server can do all the work, and if one stops, the others go on. They share the database, NATS, and a store for the saved work:
+
+```sh
+# on each server
+export TURNYARD_POSTGRES=\
+postgres://turnyard:…@db/turnyard
+export TURNYARD_NATS=nats://nats:4222
+export TURNYARD_FILES=s3://turnyard
+# on the second one
+export TURNYARD_NAME=two
+turnyard serve
+```
+
+- `TURNYARD_FILES` is a bucket, or a folder that all of them see, such as one on NFS. Each save goes there as one file, and a save counts only then. For a bucket that is not at Amazon, set `S3_ENDPOINT`.
+- **Each server is a machine too,** under its `TURNYARD_NAME`. The first one is `here`. Name them in the project: `"machines": ["here", "two"]`. A name belongs to one folder: a second server with the same name does not start.
+- **Use the same `turnyard.json` on each of them,** and sign in to the accounts on each one. A Claude or ChatGPT plan stays where you signed in. Keys of `turnyard key` stay on one server too.
+- Put one address before all of them, in your proxy, and set it as `TURNYARD_PUBLIC`. A page, a phone or a machine that loses its server asks that address again and gets another one.
+- If a server is gone for good, move its threads: `turnyard use shop --on two`. They go on with their last save. Then remove its name: `turnyard hosts --remove here`.
+- Only one of them tells your phone and reads the GitHub issues. If it stops, another one does it after a minute.
+
+**An update with no stop:** put the new program on each server, and start them again one after the other. A server that stops closes its links at once, and the pages and the machines go to another one. An agent on a machine that joined works on. An agent on the server itself goes on when that server is back.
+
+## Traces
+
+Where the time went in a run is in `traces/`, in the folder, for 14 days. To see it all in one place, send it to a collector of [OpenTelemetry](https://opentelemetry.io/docs/collector/) too:
+
+```sh
+export OTEL_EXPORTER_OTLP_ENDPOINT=\
+http://127.0.0.1:4318
+```
+
+- It has names, ids and times. It never has your words, your files or a key.
+- A run goes out as a whole, when it ends. So the collector can keep the runs that you look for: all with a fault, all slow ones, and one of ten of the others. In its settings:
+
+```yaml
+processors:
+  tail_sampling:
+    policies:
+      - name: faults
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      - name: slow
+        type: latency
+        latency: { threshold_ms: 600000 }
+      - name: others
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: 10
+```
+
+- No work waits for the collector. If it is away, 20,000 rows wait for it, and the files have all of them.
 
 ## What is where
 
 - `src/thread/`: the rules of a thread. `decide` is one pure function.
-- `src/stores/`: memory, SQLite, Postgres and NATS. All that do the same work pass the same tests.
+- `src/stores/`: memory, SQLite, Postgres, NATS, and the folder or bucket for files. All that do the same work pass the same tests.
 - `src/host/`: runs an agent for a thread: its folder, its container, and the gate.
 - `src/link/`: how another machine joins, gets its work, and sends its files.
 - `src/agents/`: Claude Code, Codex, the agents that speak ACP, and the script.

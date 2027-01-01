@@ -1,4 +1,4 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,17 +8,31 @@ import { makeTestClock } from "@tinkered/core/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vite-plus/test";
 
 import { agree } from "@/stores/agree";
+import { isAlone, serverName } from "@/stores/alone";
+import { bucket } from "@/stores/bucket";
 import { copy } from "@/stores/copy";
 import { memory, type Yard } from "@/stores/memory";
 import { nats } from "@/stores/nats";
 import { openStores } from "@/stores/open";
 import { papers } from "@/stores/papers";
 import { postgres } from "@/stores/postgres";
-import type { Book, Commit, Limits, List, Live, Queue, Row, Threads, Timers } from "@/stores/slots";
+import { shelf } from "@/stores/shelf";
+import {
+  type Book,
+  type Commit,
+  type Limits,
+  limitsSlot,
+  type List,
+  type Live,
+  type Queue,
+  type Row,
+  type Threads,
+  type Timers,
+} from "@/stores/slots";
 import { sqlite } from "@/stores/sqlite";
 import type { Thread } from "@/thread/shapes";
 
-import { makeWire, startNats, startPostgres } from "./stands";
+import { makeWire, startBuckets, startNats, startPostgres } from "./stands";
 
 // What each backend of a slot must do: one set of tests for all of them. `again` opens the same
 // store a second time, as after a restart.
@@ -33,13 +47,16 @@ let stand: Awaited<ReturnType<typeof startPostgres>> | undefined;
 
 let post: ReturnType<typeof startNats> | undefined;
 
+let buckets: Awaited<ReturnType<typeof startBuckets>> | undefined;
+
 beforeAll(async () => {
   post = startNats();
-  stand = await startPostgres();
+  [stand, buckets] = await Promise.all([startPostgres(), startBuckets()]);
 }, 60_000);
 
 afterAll(async () => {
   post?.end();
+  buckets?.end();
   await stand?.end();
 });
 
@@ -347,16 +364,6 @@ describe.each(books)("a book in %s", (_, fresh) => {
     await Promise.all(Array.from({ length: 20 }, (_, n) => add(n)));
     expect(JSON.parse((await book.read("all")) ?? "")).toHaveLength(20);
   });
-
-  test("the first folder keeps its place", async () => {
-    const again = await fresh();
-    const { scope, own } = await again();
-    expect(await scope.run(own.folder, { input: { mine: "one" } })).toBe(true);
-    expect(await scope.run(own.folder, { input: { mine: "two" } })).toBe(false);
-
-    const later = await again();
-    expect(await later.scope.run(later.own.folder, { input: { mine: "one" } })).toBe(true);
-  });
 });
 
 test("a copy brings the file and the papers into Postgres, once", async () => {
@@ -413,11 +420,13 @@ test("a copy brings the file and the papers into Postgres, once", async () => {
   expect(await scope.resolve(to.book).read("phones")).toBe('[{"id":"x"}]');
 });
 
-test("a server opens files in its folder, or the Postgres of its first folder", async () => {
+test("a server opens files in its folder, or Postgres with the key that is there", async () => {
   const capsules = [exits({ file: process.env.TINKER_EXITS })];
   const scope = await createScope({ capsules }).ready;
   closers.push(() => scope.close());
-  const start = (home: string, more = {}) => scope.run(openStores, { input: { home, ...more } });
+  const s3 = { accessKeyId: "", secretAccessKey: "" };
+  const start = (home: string, more = {}) =>
+    scope.run(openStores, { input: { home, s3, ...more } });
   const makeHome = () => mkdtemp(join(tmpdir(), "turnyard-open-"));
 
   const home = await makeHome();
@@ -432,10 +441,69 @@ test("a server opens files in its folder, or the Postgres of its first folder", 
   expect(await start(home, both)).toMatchObject({ key });
   expect(await readFile(join(home, "key"), "utf8")).toBe(key);
 
-  const other = createScope();
-  const input = { home: await makeHome(), ...both };
-  await expect(other.run(openStores, { input })).rejects.toThrow("with another folder");
-  await other.close();
+  const files = await makeHome();
+  const other = await start(await makeHome(), { ...both, files });
+  expect(other).toMatchObject({ key });
+  expect(other).toHaveProperty("objects");
+  expect(other).toMatchObject({ place: { shares: true } });
+  expect(await start(home, { files: "s3://yard" })).toHaveProperty("objects");
+});
+
+const objectStores: [
+  name: string,
+  make: () => Promise<ReturnType<typeof shelf | typeof bucket>>,
+][] = [
+  ["a folder", async () => shelf({ dir: await mkdtemp(join(tmpdir(), "turnyard-shelf-")) })],
+  [
+    "a bucket",
+    async () => {
+      const at = await buckets?.fresh();
+      if (!at) throw new Error("No bucket.");
+      return bucket({ at });
+    },
+  ],
+];
+
+test.each(objectStores)("files in %s: each server reads what one wrote", async (_, make) => {
+  const store = await make();
+  const scope = await createScope({
+    capsules: [exits({ file: process.env.TINKER_EXITS }), store],
+  }).ready;
+  closers.push(() => scope.close());
+  const { put, get, list } = scope.resolve(store.objects);
+  const dir = await mkdtemp(join(tmpdir(), "turnyard-files-"));
+  const file = join(dir, "in");
+  const bytes = crypto.getRandomValues(new Uint8Array(60_000));
+  await writeFile(file, bytes);
+
+  expect(await list("saves/one/")).toEqual([]);
+  const names = Array.from({ length: 12 }, (_, n) => `saves/one/${n}`);
+  await Promise.all(names.map((name) => put({ name, file })));
+  await put({ name: "saves/two/x", file });
+  // The same once more changes nothing.
+  await put({ name: "saves/two/x", file });
+
+  expect((await list("saves/one/")).toSorted()).toEqual(names.toSorted());
+  expect(await list("saves/two/")).toEqual(["saves/two/x"]);
+  await get({ name: "saves/one/7", file: join(dir, "out") });
+  expect(new Uint8Array(await readFile(join(dir, "out")))).toEqual(bytes);
+  await expect(get({ name: "saves/one/none", file: join(dir, "no") })).rejects.toThrow();
+});
+
+test("only one server does a work, and another one goes on when it stopped", async () => {
+  const time = makeTestClock({ now: 1000 });
+  const store = memory();
+  const seen = exits({ file: process.env.TINKER_EXITS });
+  const scope = await createScope({ clock: time, capsules: [seen, store] }).ready;
+  closers.push(() => scope.close());
+  const isMe = async (server: string) => {
+    const tags = [limitsSlot(store.limits), serverName(server)];
+    return scope.run(isAlone, { input: { work: "mail" }, tags });
+  };
+
+  expect([await isMe("one"), await isMe("two"), await isMe("one")]).toEqual([true, false, true]);
+  time.advance(61_000);
+  expect([await isMe("two"), await isMe("one")]).toEqual([true, false]);
 });
 
 test("words with each character stay as they are in Postgres", async () => {

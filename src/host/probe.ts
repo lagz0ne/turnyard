@@ -1,7 +1,7 @@
 import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { Fact } from "@/thread/looks";
+import type { Fact } from "@/thread/crew";
 import { LOOK } from "@/thread/numbers";
 
 import type { Coder, SignIn } from "./accounts";

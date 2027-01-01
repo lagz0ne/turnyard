@@ -5,22 +5,20 @@ import { openBell } from "@/stores/bell";
 import { limitsSlot, listSlot, liveSlot, queueSlot, threadsSlot, timersSlot } from "@/stores/slots";
 
 import { type Acted, actSlot, calls, change, type Changed } from "./change";
+import { ear, heardHost, heardLook, heardOf, offerShape } from "./crew";
 import { tellAll } from "./hint";
 import {
   agentsOf,
   startsOf,
   allowedSlot,
   chooseSlot,
-  greet,
-  heardOf,
   joinedSlot,
   lanesOf,
-  offerShape,
   outOf,
   whyNot,
   whyNotOn,
 } from "./hosts";
-import { hostLooked, machines, press, pressed } from "./looks";
+import { machines, press, pressed } from "./looks";
 import { LEASE, REPAIR, SAVED } from "./numbers";
 import { relayRound } from "./relay";
 import { saidShape } from "./said";
@@ -387,11 +385,11 @@ export type Ask = z.infer<typeof askShape>;
 export const next = operation({
   label: "harness.next",
   input: z.extend(askShape, { host: z.string(), until: z.instanceof(AbortSignal) }),
-  depends: { greet, giveBack, takeNext, openBell },
+  depends: { heardHost, giveBack, takeNext, openBell },
   run: async (deps, { input }): Promise<Thread | undefined> => {
-    const { greet, giveBack, takeNext, openBell } = deps;
+    const { heardHost, giveBack, takeNext, openBell } = deps;
     const { host, places: most, offers, has, until } = input;
-    await greet.run({ input: { host, places: most, offers } });
+    await heardHost.run({ input: { host, places: most, offers } });
     await giveBack.run({ input: { host, has } });
 
     const bell = openBell.run({ input: { topic: "work" } });
@@ -478,7 +476,7 @@ export const hostSays = operation({
   depends: { change, ruleFor, heardOf, limits: limitsSlot.required },
   run: async (deps, { input: { thread: id, host, says }, clock }): Promise<Changed> => {
     const { change, ruleFor, heardOf, limits } = deps;
-    heardOf.run({ input: { host } });
+    await heardOf.run({ input: { host } });
     if (says.kind === "write") {
       const { word } = says;
       const rule = await ruleFor.run({ input: { thread: id, word } });
@@ -636,7 +634,7 @@ export const harness = capsule({
     hostSays,
     agents: agentsOf,
     starts: startsOf,
-    hostLooked,
+    hostLooked: heardLook,
     pressed,
     machines,
     press,
@@ -647,6 +645,7 @@ export const harness = capsule({
       const works = { role: "worker", explain: "Tells the other stores what changed" } as const;
       const rings = { role: "worker", explain: "Wakes a loop" } as const;
       const makes = { role: "worker", explain: "Makes calls to the outside" } as const;
+      await load(ear, { role: "worker", explain: "Hears the machines of the other servers" });
       const todo = await load(calls, { role: "state", explain: "Calls to make" });
 
       const relaying = async () => {

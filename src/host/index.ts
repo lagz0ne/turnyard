@@ -1,7 +1,7 @@
 import { capsule, tag, type Operation } from "@tinkered/core";
 
+import type { Offer } from "@/thread/crew";
 import type { Ask } from "@/thread/harness";
-import type { Offer } from "@/thread/hosts";
 import { ASK } from "@/thread/numbers";
 import type { Thread } from "@/thread/shapes";
 

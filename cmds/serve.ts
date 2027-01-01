@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { run, serve, ws } from "@tinkered/bun";
 import { createScope } from "@tinkered/core";
 import packages from "root/bun.lock" with { type: "text" };
+import { version } from "root/package.json";
 import { z } from "zod/mini";
 
 import { acp } from "@/agents/acp";
@@ -30,9 +31,11 @@ import { projects, settingsShape } from "@/host/projects";
 import { remote } from "@/host/remote";
 import { saves } from "@/host/saves";
 import { tools } from "@/host/tools";
+import { vault } from "@/host/vault";
 import { warm } from "@/host/warm";
 import { wishes } from "@/host/wishes";
 import { linkGit } from "@/link/git";
+import { hub } from "@/link/hub";
 import { joins } from "@/link/joins";
 import { linkServer } from "@/link/server";
 import { mediator } from "@/mediator";
@@ -49,8 +52,8 @@ import { messages } from "@/surfaces/messages";
 import { pageDoor } from "@/surfaces/page-door";
 import { phones } from "@/surfaces/phones";
 import { harness } from "@/thread/harness";
-import { HERE } from "@/thread/numbers";
 import { traces } from "@/traces";
+import { collector } from "@/traces/collector";
 
 import { envShape, SOURCE } from "./env";
 import icon from "./page/icon.png" with { type: "file" };
@@ -66,6 +69,12 @@ await run(async ({ env, stdout, signal }) => {
     TURNYARD_PORT: port,
     TURNYARD_POSTGRES: postgresUrl,
     TURNYARD_NATS: natsUrl,
+    TURNYARD_NAME: name,
+    TURNYARD_FILES: shares,
+    S3_ENDPOINT: endpoint,
+    S3_REGION: region,
+    S3_ACCESS_KEY_ID: accessKeyId,
+    S3_SECRET_ACCESS_KEY: secretAccessKey,
     TURNYARD_PUBLIC: publicUrl,
     TURNYARD_GITHUB: person,
     TURNYARD_PLACES: places,
@@ -76,15 +85,22 @@ await run(async ({ env, stdout, signal }) => {
     OPENAI_BASE_URL: openai,
     CHATGPT_BASE_URL: chatgpt,
     TURNYARD_RUNNER: runs,
+    OTEL_EXPORTER_OTLP_ENDPOINT: collectorUrl,
+    OTEL_EXPORTER_OTLP_HEADERS: collectorHeaders,
     PATH,
     HOME,
     DOCKER_HOST,
   } = envShape.parse(env);
+  const collects = createScope({ signal }).run(collector, {
+    input: { url: collectorUrl, headers: collectorHeaders, who: { version, name }, wire: fetch },
+  });
   await mkdir(home, { recursive: true, mode: 0o700 });
-  const { key, store, book, live, stores } = await createScope({ signal }).run(openStores, {
-    input: { home, postgres: postgresUrl, nats: natsUrl },
+  const s3 = { endpoint, region, accessKeyId, secretAccessKey };
+  const opened = await createScope({ signal }).run(openStores, {
+    input: { home, postgres: postgresUrl, nats: natsUrl, files: shares, s3 },
     signal,
   });
+  const { key, store, book, live, objects, place: seat, stores } = opened;
   const outside = push({ file: join(home, "pushes.jsonl") });
   const player = script({ pace: 40 });
   const wrote = await readFile(join(home, "turnyard.json"), "utf8").catch(() => '{"projects":{}}');
@@ -113,6 +129,14 @@ await run(async ({ env, stdout, signal }) => {
   });
   const runner = { docker: tool, bwrap: fast }[runs];
   const place = folders({ home, runner: runs, once: runner.once });
+  const shared = vault({
+    home,
+    git: place.git,
+    store: place.store,
+    project: work.find,
+    projects: work.list,
+    objects,
+  });
   const wanted = wishes();
   const origin = remote({
     home,
@@ -120,6 +144,8 @@ await run(async ({ env, stdout, signal }) => {
     git: place.git,
     store: place.store,
     wish: wanted.tell,
+    carry: shared.carry,
+    talk: shared.talk,
   });
   const parts = npm({ lock: packages, wire: fetch });
   const from = { parts: parts.find, get: parts.get, there: parts.isThere };
@@ -131,7 +157,10 @@ await run(async ({ env, stdout, signal }) => {
     pass: plans.pass,
   });
   const open = publicUrl ?? `http://127.0.0.1:${port}`;
-  const crew = joins({ book, url: open });
+  const crew = joins({ book, url: open, own: name });
+  const first = createScope({ signal, capsules: [...stores, crew] });
+  await first.run(crew.claim, { input: { place: seat }, signal });
+  await first.close();
   const payer = payers({
     project: work.find,
     list: work.list,
@@ -193,13 +222,19 @@ await run(async ({ env, stdout, signal }) => {
     has: place.has,
     once: runner.once,
   });
+  const between = hub({
+    talk: shared.talk,
+    open: ground.open,
+    save: safe.save,
+    bring: safe.bring,
+  });
   const inside = boxes({
     ready: runner.ready,
     start: runner.start,
     end: runner.end,
     door: way,
     project: work.find,
-    place: ground.open,
+    place: between.open,
     gate: watched.open,
     pick: payer.pick,
     way: watched.openWay,
@@ -224,12 +259,12 @@ await run(async ({ env, stdout, signal }) => {
     listen: wanted.listenAsk,
   });
   const box = host({
-    name: HERE,
+    name,
     places,
     offers: payer.offers,
     agents: [player.work, coder.work, other.work, third.work],
-    save: safe.save,
-    bring: safe.bring,
+    save: between.save,
+    bring: between.bring,
     check: inside.check,
     listen: wanted.listen,
     next: core.next,
@@ -240,7 +275,7 @@ await run(async ({ env, stdout, signal }) => {
     now: core.now,
   });
   const looker = probe({
-    name: HERE,
+    name,
     docker: tool.version,
     bwrap: fast.version,
     runner: runs,
@@ -271,11 +306,11 @@ await run(async ({ env, stdout, signal }) => {
     key,
     github: Boolean(person),
   });
-  const hub = { api: "https://api.github.com", wire: fetch };
+  const site = { api: "https://api.github.com", wire: fetch };
   const people = person
     ? [
         github({
-          ...hub,
+          ...site,
           book,
           url: open,
           person,
@@ -288,7 +323,7 @@ await run(async ({ env, stdout, signal }) => {
     : [];
   const bridges = people.map(({ tasksApp }) =>
     bridge({
-      ...hub,
+      ...site,
       book,
       projects: settings.data.projects,
       app: tasksApp,
@@ -297,6 +332,8 @@ await run(async ({ env, stdout, signal }) => {
       state: core.state,
       read: core.read,
       live,
+      limits: store.limits,
+      server: name,
     }),
   );
   const ringer = messages({
@@ -308,6 +345,8 @@ await run(async ({ env, stdout, signal }) => {
     read: core.read,
     live,
     phones: doors.list,
+    limits: store.limits,
+    server: name,
   });
   const table = desk({
     send: core.send,
@@ -377,6 +416,7 @@ await run(async ({ env, stdout, signal }) => {
     project: work.find,
     store: place.store,
     newest: place.newest,
+    talk: shared.talk,
   });
   const machines = linkServer({
     join: crew.join,
@@ -430,7 +470,8 @@ await run(async ({ env, stdout, signal }) => {
     signal,
     capsules: [
       lock({ file: join(home, "lock.db") }),
-      traces({ dir: join(home, "traces") }),
+      ...collects.parts,
+      traces({ dir: join(home, "traces"), also: collects.add }),
       door,
       ...stores,
       outside,
@@ -444,6 +485,8 @@ await run(async ({ env, stdout, signal }) => {
       place,
       safe,
       ground,
+      shared,
+      between,
       wanted,
       origin,
       parts,

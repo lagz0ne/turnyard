@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { run } from "@tinkered/bun";
 import { createScope } from "@tinkered/core";
 import packages from "root/bun.lock" with { type: "text" };
+import { version } from "root/package.json";
 import { z } from "zod/mini";
 
 import { acp } from "@/agents/acp";
@@ -36,6 +37,7 @@ import { enter } from "@/link/enter";
 import { hub, hubGit } from "@/link/hub";
 import { lock } from "@/stores/lock";
 import { traces } from "@/traces";
+import { collector } from "@/traces/collector";
 
 import { envShape, SOURCE } from "./env";
 
@@ -52,6 +54,8 @@ await run(async ({ env, stdout, signal }) => {
     OPENAI_BASE_URL: openai,
     CHATGPT_BASE_URL: chatgpt,
     TURNYARD_RUNNER: runs,
+    OTEL_EXPORTER_OTLP_ENDPOINT: collectorUrl,
+    OTEL_EXPORTER_OTLP_HEADERS: collectorHeaders,
     PATH,
     HOME,
     DOCKER_HOST,
@@ -73,6 +77,9 @@ await run(async ({ env, stdout, signal }) => {
     which: (name) => Bun.which(name, { PATH }),
   });
   const { url, name, key } = server;
+  const collects = createScope({ signal }).run(collector, {
+    input: { url: collectorUrl, headers: collectorHeaders, who: { version, name }, wire: fetch },
+  });
   const work = projects({ all: {} });
   const line = linkClient({
     url,
@@ -247,7 +254,8 @@ await run(async ({ env, stdout, signal }) => {
     signal,
     capsules: [
       lock({ file: join(home, "lock.db") }),
-      traces({ dir: join(home, "traces") }),
+      ...collects.parts,
+      traces({ dir: join(home, "traces"), also: collects.add }),
       work,
       line,
       tool,

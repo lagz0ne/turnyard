@@ -5,7 +5,7 @@ import { renderUnicodeCompact } from "uqr";
 import { z } from "zod/mini";
 
 import { rowShape } from "@/stores/slots";
-import { factShape } from "@/thread/looks";
+import { factShape } from "@/thread/crew";
 import { type Body, type Line, lineShape, type Thread, threadShape } from "@/thread/shapes";
 import { awaits } from "@/thread/view";
 import type { Why } from "@/thread/why";

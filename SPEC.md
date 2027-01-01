@@ -262,7 +262,7 @@ type Save = {
 - Files that Git ignores are not in a save. A project can name some that must come along. The page says what stayed behind.
 - A host that has no base makes one from Git and the lock file. If this is slow, another host packs its base into one read-only file, and the new host mounts that.
 - Hosts do not talk to each other. Git brings each save to our server, and from there to the host that needs it. It sends only what the other side does not have. The server takes only saves and the commits of a push from a host. Nothing that is there can change or go away.
-- A save counts when the server has it too.
+- A save counts when the server has it too, and with many servers, when it is in `files`.
 - When a thread is deleted, its layer and its saves go. A base goes when nobody used it for 7 days.
 
 </details>
@@ -341,6 +341,9 @@ type Threads = {
 - **Outbox:** a step that the other stores must know is marked in the same commit. A relay then reads the thread, and tells the queue, the timers and the list until each one answered.
 - **One folder, one server.** With SQLite, a second server on the same folder does not start.
 - **A ring:** `live` keeps nothing. After a gap, each one who listens hears an empty word, and reads again.
+- **More than one server:** each has a name and its own folder, and is a host too. The name belongs to the folder. It needs Postgres, NATS and `files`, or it stays alone.
+- Each save is one file in `files`: a Git bundle with what the others there do not have. A server reads the new ones before it opens a folder, and a save counts when it is there.
+- The servers tell each other over `live` which hosts they hear. What only one may do, such as to tell your phone, is a limit of one for a minute.
 - **From one file to Postgres:** `turnyard copy` brings all of it over, once, while the server is stopped. It writes all or nothing.
 - **Repair:** each 5 seconds the server looks for threads that want a host, times that passed, and leases that are over.
 
@@ -843,14 +846,14 @@ It waits for a free place.
 | Time to start, first word, tokens, part from the cache, delay of text, time of a save and a take, lost records | no alarm |
 
 ```ts
-telemetry({
-  service: "turnyard",
-  to: jsonFile({ folder: "traces" }),
-  // or: to: otlp({ url, key }),
+traces({
+  dir: "traces",
+  // also to a collector
+  also: otlp({ url, headers }).add,
 })
 ```
 
-With many servers, a collector keeps all faults, all slow runs, and one of ten of the others.
+With many servers, a collector keeps all faults, all slow runs, and one of ten of the others. A run goes to it as a whole, when it ends, so it can choose.
 
 </details>
 

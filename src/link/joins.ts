@@ -18,7 +18,20 @@ const CODE = 10 * 60_000;
 /** No letter or number that looks like another one. */
 const LETTERS = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 
-const keptShape = z.array(z.object({ name: z.string(), at: z.number(), hash: z.string() }));
+/** The name of this server. It is a machine too. */
+const own = tag<string>({ label: "joins.own" });
+
+const keptShape = z.array(
+  z.object({
+    name: z.string(),
+    at: z.number(),
+    /** None: it is a server. It has its name as long as it comes from the same `folder`. */
+    hash: z.optional(z.string()),
+    folder: z.optional(z.string()),
+    /** It has NATS and an object store. */
+    shares: z.optional(z.boolean()),
+  }),
+);
 
 type Kept = z.infer<typeof keptShape>;
 
@@ -72,11 +85,12 @@ const write = operation({
     }),
 });
 
-/** The machines that joined. */
+/** The machines that joined, and the other servers. */
 const names = operation({
   label: "joins.names",
-  depends: { kept },
-  run: async ({ kept }): Promise<readonly string[]> => (await kept.run()).map(({ name }) => name),
+  depends: { kept, own: own.required },
+  run: async ({ kept, own }): Promise<readonly string[]> =>
+    (await kept.run()).map(({ name }) => name).filter((name) => name !== own),
 });
 
 /** Twelve letters: nobody can guess that in ten minutes. */
@@ -93,13 +107,13 @@ const newCode = operation({
 const invite = operation({
   label: "joins.invite",
   input: z.object({ name: z.string() }),
-  depends: { url: url.required, changeCodes, hashOf, names, newCode },
+  depends: { url: url.required, own: own.required, changeCodes, hashOf, names, newCode },
   run: async (deps, { input: { name }, clock }) => {
-    const { url, changeCodes, hashOf, names, newCode } = deps;
-    if (name === HERE || !nameShape.safeParse(name).success) {
+    const { url, own, changeCodes, hashOf, names, newCode } = deps;
+    if (name === HERE || name === own || !nameShape.safeParse(name).success) {
       return {
         kind: "no",
-        why: `Give it a name of small letters and numbers, but not "here".`,
+        why: `Give it a name of small letters and numbers, but not "${name === own ? own : HERE}".`,
       } as const;
     }
     if ((await names.run()).includes(name)) {
@@ -165,8 +179,47 @@ const remove = operation({
   },
 });
 
+/** The list of machines with this server in it. It throws when this server can not be one of them. */
+const withMe = operation({
+  label: "joins.withMe",
+  input: z.object({ all: z.custom<Kept>(), me: z.custom<Kept[number]>() }),
+  run: (_, { input: { all, me } }): Kept => {
+    const there = all.find(({ name }) => name === me.name);
+    if (there && there.folder !== me.folder) {
+      throw new Error(
+        `There is a machine "${me.name}" already, with another folder. Give this one its own TURNYARD_NAME.`,
+      );
+    }
+
+    const others = all.filter(({ name }) => name !== me.name);
+    const servers = [...others.filter(({ folder }) => folder !== undefined), me];
+    if (servers.length > 1 && servers.some(({ shares }) => !shares)) {
+      throw new Error(
+        "More than one server needs TURNYARD_NATS and TURNYARD_FILES on each of them.",
+      );
+    }
+    return there ? all.map((one) => (one.name === me.name ? me : one)) : [...all, me];
+  },
+});
+
+/** This server takes its name, and keeps it as long as it starts from the same folder. */
+const claim = operation({
+  label: "joins.claim",
+  input: z.object({
+    /** None: its store is a file in its folder, so there is no other server. */
+    place: z.optional(z.object({ folder: z.string(), shares: z.boolean() })),
+  }),
+  depends: { own: own.required, withMe, write },
+  run: async ({ own, withMe, write }, { input: { place }, clock }) => {
+    if (!place) return;
+
+    const me = { name: own, at: clock.currentTimeMillis(), ...place };
+    await write.run({ input: { change: (all) => withMe.run({ input: { all, me } }) } });
+  },
+});
+
 export const joins = capsule({
   label: "joins",
-  config: { book: bookSlot.required, url: url.required },
-  exports: { invite, join, known, names, remove },
+  config: { book: bookSlot.required, url: url.required, own: own.required },
+  exports: { invite, join, known, names, remove, claim },
 });

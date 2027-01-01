@@ -45,6 +45,11 @@ const carrySlot = tag<Operation.Handle<Promise<void>, { project: string; commit:
   label: "remote.carry",
 });
 
+/** Brings the commits in that another server kept. */
+const talkSlot = tag<Operation.Handle<Promise<void>, { project: string; way: "fetch" | "push" }>>({
+  label: "remote.talk",
+});
+
 /** Git runs this for each branch, after it has the commits and before it takes the new place. */
 const HOOK = `#!/bin/sh
 printf '%s %s %s\\n' "$1" "$2" "$3" >&3
@@ -195,6 +200,7 @@ const startGit = operation({
       // A container sees branches. The saves of other threads come by `take`.
       "transfer.hideRefs=refs/saves",
       "transfer.hideRefs=refs/pushes",
+      "transfer.hideRefs=refs/vault",
     ].flatMap((setting) => ["-c", setting]);
     const args = [...settings, services[service], "--stateless-rpc", ...more, store];
     const child = spawn("git", args, { stdio: ["pipe", "pipe", "ignore", "pipe", "pipe"] });
@@ -345,7 +351,12 @@ const pushOut = operation({
 const act = operation({
   label: "remote.act",
   input: z.custom<Effect>(),
-  depends: { project: projectSlot.required, store: storeSlot.required, pushOut },
+  depends: {
+    project: projectSlot.required,
+    store: storeSlot.required,
+    talk: talkSlot.optional,
+    pushOut,
+  },
   run: async (deps, { input: { name, data = "" } }): Promise<Acted | undefined> => {
     if (name !== PUSH) return undefined;
 
@@ -354,6 +365,7 @@ const act = operation({
     if (repo === undefined) return { end: "failed", text: "Its project has no repository." };
 
     const store = await deps.store.run({ input: { project, repo } });
+    if (deps.talk.present) await deps.talk.value.run({ input: { project, way: "fetch" } });
     return deps.pushOut.run({ input: { repo, store, branch, commit } });
   },
 });
@@ -369,6 +381,7 @@ export const remote = capsule({
     /** Asks the run of a thread, and waits for what comes of it. */
     wish: wishSlot.required,
     carry: carrySlot.optional,
+    talk: talkSlot.optional,
   },
   exports: { serve, act },
 });

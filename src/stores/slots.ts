@@ -103,6 +103,15 @@ export type Book = {
   }) => Promise<boolean>;
 };
 
+/** Files that each server can read: the saved work. One that is there never changes. */
+export type Objects = {
+  /** Brings a file there, all of it or nothing. The same name twice is the same file. */
+  readonly put: (object: { name: string; file: string }) => Promise<void>;
+  readonly get: (object: { name: string; file: string }) => Promise<void>;
+  /** The names that start with these words. */
+  readonly list: (start: string) => Promise<readonly string[]>;
+};
+
 /** Rows of one table, as JSON objects: what a copy to another store carries. */
 export type Load = {
   readonly table: "threads" | "lines" | "tasks" | "wanted" | "timers" | "list" | "papers";
@@ -115,4 +124,5 @@ export const timersSlot = tag<Resource.Handle<Timers>>({ label: "stores.timers" 
 export const liveSlot = tag<Resource.Handle<Live>>({ label: "stores.live" });
 export const limitsSlot = tag<Resource.Handle<Limits>>({ label: "stores.limits" });
 export const listSlot = tag<Resource.Handle<List>>({ label: "stores.list" });
+export const objectsSlot = tag<Resource.Handle<Objects>>({ label: "stores.objects" });
 export const bookSlot = tag<Resource.Handle<Book>>({ label: "stores.book" });

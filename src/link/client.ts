@@ -3,8 +3,8 @@ import { z } from "zod/mini";
 
 import type { Projects } from "@/host/projects";
 import { type Used, usedShape } from "@/mediator/shapes";
+import { factShape } from "@/thread/crew";
 import { askShape, type HostHears, type HostSays } from "@/thread/harness";
-import { factShape } from "@/thread/looks";
 import type { Thread } from "@/thread/shapes";
 
 import {

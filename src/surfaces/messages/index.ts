@@ -1,8 +1,9 @@
 import { capsule, operation, resource, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { isAlone, serverName } from "@/stores/alone";
 import { openBell } from "@/stores/bell";
-import { bookSlot, liveSlot } from "@/stores/slots";
+import { bookSlot, limitsSlot, liveSlot } from "@/stores/slots";
 import { mailboxShape } from "@/surfaces/mailbox";
 import { ROWS } from "@/thread/hint";
 
@@ -19,6 +20,9 @@ const HERE = 3 * 60_000;
 const AGAIN = 30_000;
 
 const REFUSED = "The maker of this phone did not take a message. Try it again later.";
+
+/** Each page says here that you use it. */
+const PAGES = "pages";
 
 const DONE = { kind: "done" } as const;
 
@@ -43,12 +47,33 @@ const ring = operation({
 const here = operation({
   label: "messages.here",
   input: z.object({ page: z.string(), thread: z.optional(z.string()), gone: z.boolean() }),
-  depends: { pages, ring },
-  run: async ({ pages, ring }, { input: { page, thread, gone }, clock }) => {
-    if (gone) pages.delete(page);
-    else pages.set(page, { thread, until: clock.currentTimeMillis() + HERE });
+  depends: { live: liveSlot.required, ring },
+  run: async ({ live, ring }, { input: { page, thread, gone }, clock }) => {
+    const until = gone ? 0 : clock.currentTimeMillis() + HERE;
+    // The server that tells your phone can be another one.
+    await live.say(PAGES, JSON.stringify({ page, thread, until }));
     await ring.run();
     return DONE;
+  },
+});
+
+const pageShape = z.object({ page: z.string(), thread: z.optional(z.string()), until: z.number() });
+
+/** Hears where you are, also from the other servers. */
+const ear = resource({
+  label: "messages.ear",
+  depends: { live: liveSlot.required, pages },
+  factory: ({ live, pages }, { defer }) => {
+    defer(
+      live.hear(PAGES, (word) => {
+        if (!word) return;
+
+        const { page, ...is } = pageShape.parse(JSON.parse(word));
+        if (is.until) pages.set(page, is);
+        else pages.delete(page);
+      }),
+    );
+    return true;
   },
 });
 
@@ -182,10 +207,11 @@ const handle = operation({
 /** One round. It answers how long the next one can wait. */
 const round = operation({
   label: "messages.round",
-  depends: { readKept, hush, phones: phonesSlot.required, findNews, handle },
-  run: async ({ readKept, hush, phones, findNews, handle }) => {
+  depends: { readKept, isAlone, hush, phones: phonesSlot.required, findNews, handle },
+  run: async ({ readKept, isAlone, hush, phones, findNews, handle }) => {
     const kept = await readKept.run();
     if (!kept?.boxes.length) return AGAIN;
+    if (!(await isAlone.run({ input: { work: "messages" } }))) return AGAIN;
 
     const known = new Set((await phones.run()).map(({ id }) => id));
     const boxes = kept.boxes.filter(({ phone }) => known.has(phone));
@@ -215,11 +241,15 @@ export const messages = capsule({
     read: readSlot.required,
     live: liveSlot.required,
     phones: phonesSlot.required,
+    limits: limitsSlot.required,
+    /** The name of this server: only one of them tells your phone. */
+    server: serverName.required,
   },
   exports: { key, want, hush, here },
   hooks: {
-    async start({ next, run, settle, closing, log, defer }) {
+    async start({ next, load, run, settle, closing, log, defer }) {
       await next();
+      await load(ear, { role: "worker", explain: "Hears where you are" });
       const tells = { role: "worker", explain: "Tells your phone" } as const;
       const rings = { role: "worker", explain: "Wakes a loop" } as const;
 

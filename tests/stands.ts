@@ -1,5 +1,8 @@
 import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { createConnection, createServer, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { SQL } from "bun";
 
@@ -67,6 +70,42 @@ export const startPostgres = async () => {
 export const startNats = (...flags: string[]) => {
   const box = start(4222, "nats:2-alpine", ...flags);
   return { ...box, url: `nats://${box.address}` };
+};
+
+/** A store that speaks the words of S3, with one empty bucket for each call of `fresh`. */
+export const startBuckets = async () => {
+  const s3 = { accessKeyId: "yard", secretAccessKey: "only for a test" };
+  const dir = await mkdtemp(join(tmpdir(), "turnyard-buckets-"));
+  const box = start(
+    7070,
+    "--volume",
+    `${dir}:/data`,
+    "--tmpfs",
+    "/meta",
+    "--env",
+    `ROOT_ACCESS_KEY=${s3.accessKeyId}`,
+    "--env",
+    `ROOT_SECRET_KEY=${s3.secretAccessKey}`,
+    "versity/versitygw:v1.12.0",
+    "posix",
+    "--sidecar",
+    "/meta",
+    "/data",
+  );
+  const endpoint = `http://${box.address}`;
+  await until(() => fetch(endpoint));
+
+  let n = 0;
+  return {
+    fresh: async () => {
+      n += 1;
+      const at = { ...s3, endpoint, region: "us-east-1" };
+      // Each folder is a bucket.
+      await mkdir(join(dir, `yard${n}`));
+      return { ...at, bucket: `yard${n}` };
+    },
+    end: box.end,
+  };
 };
 
 /** A way to an address that a test can cut, as a broken network does. */

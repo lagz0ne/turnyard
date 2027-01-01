@@ -30,8 +30,10 @@ import { type Project, projects, projectShape } from "@/host/projects";
 import { remote } from "@/host/remote";
 import { saves } from "@/host/saves";
 import { tools } from "@/host/tools";
+import { vault } from "@/host/vault";
 import { wishes } from "@/host/wishes";
 import { linkGit } from "@/link/git";
+import { hub } from "@/link/hub";
 import { joins } from "@/link/joins";
 import { linkServer } from "@/link/server";
 import { mediator } from "@/mediator";
@@ -40,6 +42,7 @@ import { serversShape } from "@/mediator/shapes";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
 import { memory } from "@/stores/memory";
+import { openStores } from "@/stores/open";
 import { papers } from "@/stores/papers";
 import type { Book, Row } from "@/stores/slots";
 import { sqlite } from "@/stores/sqlite";
@@ -104,18 +107,50 @@ const outsideOf = ({
   maker?: typeof fetch;
 }) => ({ provider: claude ?? "http://127.0.0.1:9", usual: agent, maker });
 
+/** One server of more, on the same stores. */
+type Among = { name: string; postgres: string; nats: string; files?: string | undefined };
+
 /** Its folder and its stores. A server that stops and starts again needs stores that stay. */
-const makeStores = async (kept?: string) => {
+const makeStores = async (kept?: string, among?: Among) => {
+  if (among) {
+    const home = kept ?? (await mkdtemp(join(tmpdir(), "turnyard-house-")));
+    const { name, ...at } = among;
+
+    const first = createScope();
+    const s3 = { accessKeyId: "", secretAccessKey: "" };
+    const open = await first.run(openStores, { input: { home, ...at, s3 } });
+    await first.close();
+    return { name, home, here: { live: open.live }, ...open };
+  }
+
   const here = memory();
   if (!kept) {
     const home = await mkdtemp(join(tmpdir(), "turnyard-house-"));
     const book = papers({ dir: home });
-    return { home, here, store: here, book: book.book, stores: [here, book] };
+    return {
+      name: "box",
+      home,
+      here,
+      store: here,
+      book: book.book,
+      objects: undefined,
+      place: undefined,
+      stores: [here, book],
+    };
   }
 
   const store = sqlite({ file: join(kept, "turnyard.db") });
   const book = papers({ dir: kept });
-  return { home: kept, here, store, book: book.book, stores: [here, store, book] };
+  return {
+    name: "box",
+    home: kept,
+    here,
+    store,
+    book: book.book,
+    objects: undefined,
+    place: undefined,
+    stores: [here, store, book],
+  };
 };
 
 /** Keeps what the command line writes. */
@@ -262,10 +297,21 @@ export const makeHouse = async (
     maker?: typeof fetch;
     /** The folder of a server that stopped. */
     home?: string | undefined;
+    /** It is one of more servers. */
+    among?: Among;
   } = {},
 ) => {
   const { provider, usual, maker } = outsideOf(options);
-  const { home, here, store, book, stores } = await makeStores(options.home);
+  const {
+    name,
+    home,
+    here,
+    store,
+    book,
+    objects,
+    place: seat,
+    stores,
+  } = await makeStores(options.home, options.among);
   const outside = push({ file: join(home, "pushes.jsonl") });
   const player = script({ pace: options.pace ?? 0 });
   const mine = makeGuests(options.guests);
@@ -276,11 +322,19 @@ export const makeHouse = async (
     input: work.allowed.input,
     depends: { allowed: work.allowed },
     run: ({ allowed }, { input }) =>
-      allowed.run({ input }).map((name) => (name === HERE ? "box" : name)),
+      allowed.run({ input }).map((one) => (one === HERE ? "box" : one)),
   });
   const machine = { PATH: process.env.PATH, ...options.docker };
   const { tool, fast, runs, runner } = makeRunner(home, machine, options.runner);
   const place = folders({ home, runner: runs, once: runner.once });
+  const shared = vault({
+    home,
+    git: place.git,
+    store: place.store,
+    project: work.find,
+    projects: work.list,
+    objects,
+  });
   const wanted = wishes();
   const origin = remote({
     home,
@@ -288,6 +342,8 @@ export const makeHouse = async (
     git: place.git,
     store: place.store,
     wish: wanted.tell,
+    carry: shared.carry,
+    talk: shared.talk,
   });
   const parts = npm({ lock: await readFile("bun.lock", "utf8"), wire: fetch });
   const from = { parts: parts.find, get: parts.get, there: parts.isThere };
@@ -298,7 +354,12 @@ export const makeHouse = async (
   });
   const plans = codexPlan({ program: second.load, env: { ...machine, ...options.codex } });
   const signIns = accounts({ dir: join(home, "accounts"), enter: plans.enter, pass: plans.pass });
-  const crew = joins({ book, url: "https://turnyard.example" });
+  const crew = joins({ book, url: "https://turnyard.example", own: name });
+  const first = createScope({
+    capsules: [exits({ file: process.env.TINKER_EXITS }), ...stores, crew],
+  });
+  await first.run(crew.claim, { input: { place: seat } });
+  await first.close();
   const payer = payers({
     project: work.find,
     list: work.list,
@@ -359,13 +420,19 @@ export const makeHouse = async (
     has: place.has,
     once: runner.once,
   });
+  const between = hub({
+    talk: shared.talk,
+    open: ground.open,
+    save: safe.save,
+    bring: safe.bring,
+  });
   const inside = boxes({
     ready: runner.ready,
     start: runner.start,
     end: runner.end,
     door: way,
     project: work.find,
-    place: ground.open,
+    place: between.open,
     gate: watched.open,
     pick: payer.pick,
     way: watched.openWay,
@@ -390,12 +457,12 @@ export const makeHouse = async (
     },
   });
   const box = host({
-    name: "box",
+    name,
     places: 1,
     offers,
     agents: [player.work, coder.work, other.work, third.work],
-    save: safe.save,
-    bring: safe.bring,
+    save: between.save,
+    bring: between.bring,
     check: inside.check,
     listen: wanted.listen,
     next: core.next,
@@ -406,7 +473,7 @@ export const makeHouse = async (
     now: core.now,
   });
   const looker = probe({
-    name: "box",
+    name,
     docker: tool.version,
     bwrap: fast.version,
     runner: runs,
@@ -437,6 +504,8 @@ export const makeHouse = async (
       state: core.state,
       read: core.read,
       live: here.live,
+      limits: store.limits,
+      server: name,
       pace: 20,
     }),
   );
@@ -449,6 +518,8 @@ export const makeHouse = async (
     read: core.read,
     live: here.live,
     phones: doors.list,
+    limits: store.limits,
+    server: name,
   });
   const table = desk({
     send: core.send,
@@ -517,6 +588,7 @@ export const makeHouse = async (
     project: work.find,
     store: place.store,
     newest: place.newest,
+    talk: shared.talk,
   });
   const machines = linkServer({
     join: crew.join,
@@ -575,6 +647,8 @@ export const makeHouse = async (
     place,
     safe,
     ground,
+    shared,
+    between,
     wanted,
     origin,
     plans,
