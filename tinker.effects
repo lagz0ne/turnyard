@@ -14,9 +14,11 @@ accounts.save bad name writes{}
 accounts.save bad token writes{}
 accounts.save saved writes{}
 accounts.works value writes{}
+agents.lastThought value writes{}
 api.allowed value writes{}
 api.answer value writes{}
 api.changed value writes{}
+api.drop value writes{page.grows}
 api.drop value writes{}
 api.events value writes{}
 api.forgetOne value writes{}
@@ -30,9 +32,11 @@ api.match value writes{}
 api.no value writes{}
 api.patch value writes{}
 api.phoneList value writes{}
+api.say value writes{page.grows}
 api.say value writes{}
 api.sendTask value writes{}
 api.show value writes{}
+api.stop value writes{page.grows}
 api.stop value writes{}
 api.why value writes{}
 bases.baseFor value writes{}
@@ -107,6 +111,7 @@ claude.copyOrigin value writes{}
 claude.findSession value writes{}
 claude.guard value writes{}
 claude.hear value writes{}
+claude.hearBegin value writes{}
 claude.hearBeside value writes{}
 claude.hearBlock value writes{}
 claude.hearEnded value writes{}
@@ -122,6 +127,7 @@ claude.hearState value writes{}
 claude.hearWhole value writes{}
 claude.listen value writes{}
 claude.lostWorks value writes{}
+claude.nameCall value writes{}
 claude.nameOf value writes{}
 claude.optionsOf value writes{}
 claude.play value writes{}
@@ -178,9 +184,11 @@ codex.copyOrigin value writes{}
 codex.fork value writes{}
 codex.hear value writes{}
 codex.hearAsk value writes{}
+codex.hearBegin value writes{}
 codex.hearEnd value writes{}
 codex.hearItem value writes{}
 codex.hearLine value writes{}
+codex.hearPiece value writes{}
 codex.hearStep value writes{}
 codex.inputOf value writes{}
 codex.launch value writes{}
@@ -225,6 +233,7 @@ desk.sendTask no writes{}
 desk.signedIn refused writes{}
 desk.signedIn value writes{page.starts}
 desk.startsOf value writes{}
+desk.tellThread done writes{page.grows}
 desk.tellThread done writes{}
 desk.tellThread no writes{}
 desk.wantMessages done writes{}
@@ -258,12 +267,14 @@ folders.settingOf value writes{}
 folders.store value writes{}
 folders.storesOf value writes{}
 folders.workOf value writes{}
+gate.callGit value writes{page.grows}
 gate.callGit value writes{}
 gate.callModel value writes{}
 gate.countLine value writes{}
 gate.counted value writes{}
 gate.grantOf value writes{}
 gate.headersOf value writes{}
+gate.hear value writes{page.grows}
 gate.hear value writes{}
 gate.hearFull value writes{}
 gate.nameAccount value writes{}
@@ -334,6 +345,8 @@ harness.makeCall value writes{}
 harness.newOf no writes{}
 harness.newOf send writes{}
 harness.next value writes{}
+harness.now value writes{page.grows}
+harness.now value writes{}
 harness.originOf no writes{}
 harness.originOf start writes{}
 harness.press value writes{}
@@ -350,6 +363,7 @@ harness.state value writes{}
 harness.takeNext value writes{}
 harness.tell no writes{}
 harness.tell same writes{}
+harness.tell step writes{page.grows}
 harness.tell step writes{}
 harness.tellAll value writes{page.grows}
 harness.tellAll value writes{}
@@ -428,19 +442,24 @@ relay.round value writes{}
 relay.tellOthers value writes{}
 remote.act value writes{}
 remote.advertise value writes{}
+remote.answerHook value writes{page.grows}
 remote.answerHook value writes{}
+remote.exchange value writes{page.grows}
 remote.exchange value writes{}
 remote.headOf value writes{}
 remote.noteOf value writes{}
 remote.pushOut value writes{}
 remote.refresh value writes{}
 remote.sayFault value writes{}
+remote.serve value writes{page.grows}
 remote.serve value writes{}
 remote.serviceOf value writes{}
 remote.startGit value writes{}
+remote.wishFor value writes{page.grows}
 remote.wishFor value writes{}
 run.bringIn value writes{}
 run.hear value writes{}
+run.saveAfter value writes{page.grows}
 run.saveAfter value writes{}
 run.startAgent value writes{}
 run.talkWith ask writes{page.grows}
@@ -452,6 +471,7 @@ run.talkWith value writes{page.grows}
 run.talkWith value writes{}
 run.trySave value writes{}
 run.whyOf value writes{}
+run.wishFor value writes{page.grows}
 run.wishFor value writes{}
 run.workWith ask writes{page.grows}
 run.workWith ask writes{}
@@ -556,6 +576,7 @@ why.ownReason value writes{}
 why.ownReason you writes{}
 why.places value writes{}
 wishes.listen value writes{}
+wishes.tell value writes{page.grows}
 wishes.tell value writes{}
 words.about value writes{}
 words.memoryOf value writes{}

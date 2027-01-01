@@ -1,6 +1,7 @@
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { lastThought } from "@/agents/thought";
 import type { Said } from "@/host/agent";
 
 import type { News } from "./wire";
@@ -20,6 +21,8 @@ export type Hearing = {
   readonly unread: Map<string, string>;
   /** How long its context is. */
   context: number;
+  /** What it thinks, as far as it says it. */
+  thought: string;
   /** When the account has room again, as its provider said it. */
   readonly resets: () => number;
 };
@@ -29,16 +32,8 @@ const askShape = z.object({
   arguments: z.object({ question: z.string(), choices: z.optional(z.array(z.string())) }),
 });
 
-const itemShape = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("userMessage"), clientId: z.nullish(z.string()) }),
-  z.object({
-    type: z.literal("agentMessage"),
-    text: z.string(),
-    /** Codex has a question tool of its own too. */
-    questions: z.nullish(
-      z.array(z.object({ title: z.string(), options: z.nullish(z.array(z.string())) })),
-    ),
-  }),
+/** The steps that a person wants to see. */
+const stepShapes = [
   z.object({
     type: z.literal("commandExecution"),
     command: z.string(),
@@ -59,15 +54,33 @@ const itemShape = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("webSearch"), query: z.string() }),
   z.object({ type: z.literal("imageView"), path: z.string() }),
+] as const;
+
+const itemShape = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("userMessage"), clientId: z.nullish(z.string()) }),
+  z.object({
+    type: z.literal("agentMessage"),
+    text: z.string(),
+    /** Codex has a question tool of its own too. */
+    questions: z.nullish(
+      z.array(z.object({ title: z.string(), options: z.nullish(z.array(z.string())) })),
+    ),
+  }),
+  ...stepShapes,
   z.object({ type: z.literal("contextCompaction") }),
 ]);
+
+const beginShape = z.object({
+  item: z.discriminatedUnion("type", [...stepShapes, z.object({ type: z.literal("reasoning") })]),
+});
 
 type Item = z.infer<typeof itemShape>;
 
 /** A step that a person wants to see. */
 type Step = Exclude<Item, { type: "userMessage" | "agentMessage" | "contextCompaction" }>;
 
-const pieceShape = z.object({ delta: z.string() });
+/** A new part of a thought has no words. */
+const pieceShape = z.object({ delta: z.optional(z.string()) });
 
 const turnShape = z.object({
   turn: z.object({
@@ -177,6 +190,37 @@ const hearAsk = operation({
   },
 });
 
+/** It begins a part of its work. */
+const hearBegin = operation({
+  label: "codex.hearBegin",
+  input: z.object({ params: z.unknown(), hearing: z.custom<Hearing>() }),
+  depends: { stepOf },
+  run: ({ stepOf }, { input: { params, hearing } }): Said[] => {
+    const item = beginShape.safeParse(params).data?.item;
+    if (!item) return [];
+    hearing.thought = "";
+    if (item.type === "reasoning") return [{ kind: "now", text: "Thinks" }];
+
+    const [step] = stepOf.run({ input: { item } });
+    if (!step) return [];
+    const input = step.input.replaceAll(`${hearing.work}/`, "").slice(0, SHOWN);
+    return [{ kind: "now", text: `${step.name} ${input}` }];
+  },
+});
+
+/** Words that come piece by piece: its answer, or what it thinks. */
+const hearPiece = operation({
+  label: "codex.hearPiece",
+  input: z.object({ news: z.custom<News>(), hearing: z.custom<Hearing>() }),
+  depends: { lastThought },
+  run: ({ lastThought }, { input: { news, hearing } }): Said[] => {
+    const { delta = "" } = pieceShape.parse(news.params);
+    if (news.method === "item/agentMessage/delta") return [{ kind: "grow", text: delta }];
+    hearing.thought += delta || "\n\n";
+    return [{ kind: "now", text: lastThought.run({ input: { thought: hearing.thought } }) }];
+  },
+});
+
 /** It is done with a part of its work. */
 const hearItem = operation({
   label: "codex.hearItem",
@@ -230,12 +274,17 @@ const hearEnd = operation({
 export const hear = operation({
   label: "codex.hear",
   input: z.object({ news: z.custom<News>(), hearing: z.custom<Hearing>() }),
-  depends: { hearItem, hearAsk, hearEnd },
-  run: ({ hearItem, hearAsk, hearEnd }, { input: { news, hearing } }): Said[] => {
+  depends: { hearBegin, hearPiece, hearItem, hearAsk, hearEnd },
+  run: (deps, { input: { news, hearing } }): Said[] => {
+    const { hearBegin, hearPiece, hearItem, hearAsk, hearEnd } = deps;
     const { method, params } = news;
     switch (method) {
       case "item/agentMessage/delta":
-        return [{ kind: "grow", text: pieceShape.parse(params).delta }];
+      case "item/reasoning/summaryTextDelta":
+      case "item/reasoning/summaryPartAdded":
+        return hearPiece.run({ input: { news, hearing } });
+      case "item/started":
+        return hearBegin.run({ input: { params, hearing } });
       case "item/completed": {
         const { data } = z.object({ item: itemShape }).safeParse(params);
         return data ? hearItem.run({ input: { item: data.item, hearing } }) : [];

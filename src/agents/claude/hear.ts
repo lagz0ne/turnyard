@@ -2,6 +2,7 @@ import type { SDKMessage, SDKResultMessage } from "@anthropic-ai/claude-agent-sd
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { lastThought } from "@/agents/thought";
 import type { Said } from "@/host/agent";
 import type { Work } from "@/thread/shapes";
 
@@ -45,6 +46,8 @@ export type Hearing = {
   readonly unread: Set<string>;
   /** What the person must answer. The program ends its work for it. */
   asking?: Asking | undefined;
+  /** What it thinks, as far as it says it. */
+  thought: string;
   /** When the plan has room again. */
   resets: number;
   opened: boolean;
@@ -85,6 +88,21 @@ const shortOf = operation({
   },
 });
 
+/** A call, in a few words. */
+const nameCall = operation({
+  label: "claude.nameCall",
+  input: z.object({
+    call: z.custom<Call>(),
+    hearing: z.custom<Hearing>(),
+    by: z.optional(z.string()),
+  }),
+  depends: { shortOf },
+  run: ({ shortOf }, { input: { call, hearing, by } }) => {
+    const input = shortOf.run({ input: call }).replaceAll(`${hearing.work}/`, "").slice(0, SHOWN);
+    return `${by === undefined ? "" : `${by}: `}${call.name} ${input}`;
+  },
+});
+
 type Block = z.infer<typeof block>;
 
 /** What a call gave. */
@@ -120,8 +138,8 @@ const hearBlock = operation({
     /** The subagent that says it. None: the agent itself. */
     by: z.optional(z.string()),
   }),
-  depends: { release, hearOutcome },
-  run: ({ release, hearOutcome }, { input: { raw, hearing, by } }): Said[] => {
+  depends: { release, nameCall, hearOutcome },
+  run: ({ release, nameCall, hearOutcome }, { input: { raw, hearing, by } }): Said[] => {
     const part = block.safeParse(raw).data;
     switch (part?.type) {
       case undefined:
@@ -133,9 +151,12 @@ const hearBlock = operation({
         hearing.held = part.text;
         return before;
       }
-      case "tool_use":
-        hearing.calls.set(part.id, { name: part.name, input: part.input });
-        return by === undefined ? release.run({ input: { hearing } }) : [];
+      case "tool_use": {
+        const call = { name: part.name, input: part.input };
+        hearing.calls.set(part.id, call);
+        const before = by === undefined ? release.run({ input: { hearing } }) : [];
+        return [...before, { kind: "now", text: nameCall.run({ input: { call, hearing, by } }) }];
+      }
       case "tool_result":
         return hearOutcome.run({ input: { part, hearing, by } });
     }
@@ -186,12 +207,35 @@ const hearRead = operation({
 
 type Piece = Extract<SDKMessage, { type: "stream_event" }>["event"];
 
+/** A part of its answer begins: it thinks, or it writes a call. */
+const hearBegin = operation({
+  label: "claude.hearBegin",
+  input: z.object({
+    part: z.custom<Extract<Piece, { type: "content_block_start" }>["content_block"]>(),
+    hearing: z.custom<Hearing>(),
+  }),
+  run: (_, { input: { part, hearing } }): Said[] => {
+    hearing.thought = "";
+    if (part.type === "tool_use") return [{ kind: "now", text: part.name }];
+    return part.type === "thinking" ? [{ kind: "now", text: "Thinks" }] : [];
+  },
+});
+
 const hearPiece = operation({
   label: "claude.hearPiece",
-  input: z.object({ event: z.custom<Piece>() }),
-  run: (_, { input: { event } }): Said[] => {
-    if (event.type !== "content_block_delta" || event.delta.type !== "text_delta") return [];
-    return [{ kind: "grow", text: event.delta.text }];
+  input: z.object({ event: z.custom<Piece>(), hearing: z.custom<Hearing>() }),
+  depends: { hearBegin, lastThought },
+  run: ({ hearBegin, lastThought }, { input: { event, hearing } }): Said[] => {
+    if (event.type === "content_block_start") {
+      return hearBegin.run({ input: { part: event.content_block, hearing } });
+    }
+    if (event.type !== "content_block_delta") return [];
+
+    const { delta } = event;
+    if (delta.type === "text_delta") return [{ kind: "grow", text: delta.text }];
+    if (delta.type !== "thinking_delta" || !delta.thinking) return [];
+    hearing.thought += delta.thinking;
+    return [{ kind: "now", text: lastThought.run({ input: { thought: hearing.thought } }) }];
   },
 });
 
@@ -236,7 +280,8 @@ const hearNote = operation({
   depends: { hearPiece, hearSelf },
   run: ({ hearPiece, hearSelf }, { input: { message, hearing } }): Said[] => {
     if (message.type === "stream_event") {
-      return message.parent_tool_use_id ? [] : hearPiece.run({ input: { event: message.event } });
+      if (message.parent_tool_use_id) return [];
+      return hearPiece.run({ input: { event: message.event, hearing } });
     }
 
     if (message.type === "rate_limit_event") {

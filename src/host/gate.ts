@@ -461,12 +461,15 @@ const door = resource({
   depends: { dir, hear, tunnel },
   factory: async ({ dir, hear, tunnel }, { defer }) => {
     const passes: Passes = new Map();
-    const server = createServer(
-      (ask, answer) => void hear.settle({ input: { ask, answer, passes } }),
-    );
-    server.on("connect", (ask: IncomingMessage, socket: Duplex, head: Buffer) =>
-      tunnel.run({ input: { ask, socket, head, passes } }),
-    );
+    // While the server closes, a last call can still come to this door. Nobody does its work then.
+    const server = createServer(async (ask, answer) => {
+      const heard = await hear.settle({ input: { ask, answer, passes } });
+      if (heard.status === "failed") ask.destroy();
+    });
+    server.on("connect", (ask: IncomingMessage, socket: Duplex, head: Buffer) => {
+      const opened = tunnel.settle({ input: { ask, socket, head, passes } });
+      if (opened.status === "failed") socket.destroy();
+    });
 
     await mkdir(dir, { recursive: true, mode: 0o700 });
     // A server that died left its file here.

@@ -13,8 +13,10 @@ import {
   makeRepo,
   type Options,
   slow,
+  watchWords,
 } from "./coder";
 import { makeCodexModel } from "./codex-model";
+import { SPELL } from "./model";
 
 // The real Codex, with a model that plays a script. So each test shows what the program does, and
 // costs nothing.
@@ -51,6 +53,30 @@ test("it works on the files of its thread, and the thread shows each step", slow
   expect([...model.keys]).toEqual([`Bearer ${KEY}`]);
   expect([...model.paths]).toEqual(["/v1/responses"]);
   expect(containers(house.home)).toBe("");
+});
+
+test("you see what it does, while it does it", slow, async () => {
+  const { house, send } = await begin();
+
+  const { out } = await send("a", "run ls /gate; think I look at it first.; say Bye");
+
+  expect(out).toContain("Bye");
+  expect(house.does).toContain("Bash ls /gate");
+  expect(house.does).toContain("Thinks");
+  expect(house.does).toContain("I look at it first.");
+});
+
+test("you see its words while the model writes them", slow, async () => {
+  const { house, send } = await begin();
+  await send("a", "say Hi");
+  const words = await watchWords(house, "a");
+
+  const { out } = await send("a", "spell one two three four five six seven eight");
+
+  expect(out).toContain("one two three four five six seven eight");
+  expect(words.map(({ text }) => text).join("")).toBe("one two three four five six seven eight");
+  const [first, last] = [words[0]?.at ?? 0, words.at(-1)?.at ?? 0];
+  expect(last - first).toBeGreaterThan(4 * SPELL);
 });
 
 test("it works on a ChatGPT plan, and its container has no sign-in", slow, async () => {

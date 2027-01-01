@@ -80,6 +80,7 @@ const act = operation({
         yield { kind: "want", call: { name: "push", input: rest } };
         break;
       case "wait":
+        yield { kind: "now", text: `wait ${rest}` };
         await clock.sleep(Number.parseFloat(rest) * 1000, input.until);
         yield { kind: "did", name: "wait", input: rest, end: "done" };
         break;

@@ -4,7 +4,7 @@ import type { Thread } from "@/thread/shapes";
 
 import { agentSlot } from "./agent";
 import { readSlot, saysSlot, waitSlot } from "./lease";
-import { bringSlot, growSlot, listenSlot, runOnce, saveSlot } from "./run";
+import { bringSlot, growSlot, listenSlot, nowSlot, runOnce, saveSlot } from "./run";
 
 const name = tag<string>({ label: "host.name" });
 
@@ -35,6 +35,7 @@ export const host = capsule({
     read: readSlot.required,
     says: saysSlot.required,
     grow: growSlot.required,
+    now: nowSlot.required,
   },
   hooks: {
     async start({ config, next, settle, session, closing, clock, log, defer }) {

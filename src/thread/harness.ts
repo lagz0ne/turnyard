@@ -319,6 +319,14 @@ export const grow = operation({
   },
 });
 
+/** What the agent of a thread does now. Nobody keeps it. */
+export const now = operation({
+  label: "harness.now",
+  input: z.object({ thread: z.string(), text: z.string() }),
+  depends: { tellAll },
+  run: ({ tellAll }, { input }) => tellAll.run({ input: { kind: "now", ...input } }),
+});
+
 /** The rule for a word. Only a call to the outside has one. */
 const ruleFor = operation({
   label: "harness.ruleFor",
@@ -501,6 +509,7 @@ export const harness = capsule({
     next,
     wait,
     grow,
+    now,
     row: rowOf,
     hostSays,
     hostStarts,

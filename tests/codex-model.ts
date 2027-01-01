@@ -1,6 +1,8 @@
 import { serve } from "bun";
 import { z } from "zod/mini";
 
+import { paceOf, piecesOf, sendParts } from "./model";
+
 // A model that costs nothing: it plays the script in the task, for the real Codex. The words are the
 // same as in `model.ts`:
 //
@@ -47,6 +49,13 @@ const program = (code: string) => ({
   input: code,
 });
 
+/** It thinks, and says in short what it thinks. */
+const think = (text: string) => ({
+  type: "reasoning",
+  summary: [{ type: "summary_text", text }],
+  encrypted_content: "false",
+});
+
 const say = (text: string) => ({
   type: "message",
   role: "assistant",
@@ -87,10 +96,36 @@ const answerOf = (step: string) => {
   }
 };
 
-const streamOf = (item: ReturnType<typeof answerOf>) => {
-  const id = `resp_${crypto.randomUUID()}`;
+/** One item of an answer. Its words come in pieces. */
+const partsOf = (
+  item: ReturnType<typeof answerOf> | ReturnType<typeof think>,
+  output_index: number,
+) => {
   const whole = { ...item, id: `item_${crypto.randomUUID()}` };
+  const place = { item_id: whole.id, output_index };
+  const piece = (type: string, text: string, where: object) =>
+    piecesOf(text).map((delta) => ({ type, ...place, ...where, delta }));
+  const thought = { summary_index: 0 };
 
+  return [
+    { type: "response.output_item.added", output_index, item: whole },
+    ...("summary" in item
+      ? item.summary.flatMap(({ text }) => [
+          { type: "response.reasoning_summary_part.added", ...place, ...thought },
+          ...piece("response.reasoning_summary_text.delta", text, thought),
+        ])
+      : []),
+    ...("content" in item
+      ? item.content.flatMap(({ text }) =>
+          piece("response.output_text.delta", text, { content_index: 0 }),
+        )
+      : []),
+    { type: "response.output_item.done", output_index, item: whole },
+  ];
+};
+
+const streamOf = (items: readonly Parameters<typeof partsOf>[0][], pace = 0) => {
+  const id = `resp_${crypto.randomUUID()}`;
   const usage = {
     input_tokens: 3210,
     input_tokens_details: { cached_tokens: 3000 },
@@ -100,12 +135,10 @@ const streamOf = (item: ReturnType<typeof answerOf>) => {
   };
   const events = [
     { type: "response.created", response: { id } },
-    { type: "response.output_item.added", output_index: 0, item: whole },
-    { type: "response.output_item.done", output_index: 0, item: whole },
+    ...items.flatMap(partsOf),
     { type: "response.completed", response: { id, usage } },
   ];
-  const frames = events.map((one) => `event: ${one.type}\ndata: ${JSON.stringify(one)}\n\n`);
-  return new Response(frames.join(""), { headers: { "content-type": "text/event-stream" } });
+  return sendParts(events, pace);
 };
 
 export const makeCodexModel = () => {
@@ -130,7 +163,9 @@ export const makeCodexModel = () => {
       const { steps, done } = placeIn(body.input);
       const step = steps[done] ?? "";
       await Bun.sleep(step.startsWith("slowly") ? 1000 : 0);
-      return streamOf(answerOf(step));
+      const [verb, ...thought] = step.split(" ");
+      if (verb === "think") return streamOf([think(thought.join(" ")), say("I know.")]);
+      return streamOf([answerOf(step)], paceOf(step));
     },
   });
   return {

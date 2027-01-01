@@ -211,6 +211,8 @@ const optionsOf = operation({
       canUseTool: async () => ({ behavior: "deny", message: "Nobody can allow this here." }),
       strictMcpConfig: true,
       includePartialMessages: true,
+      // It costs nothing more, and you see that it works.
+      settings: { showThinkingSummaries: true },
       hooks: { PreToolUse: [{ hooks: [first] }] },
     };
   },
@@ -403,6 +405,7 @@ const play = operation({
         work: box.work,
         calls: new Map(),
         unread: new Set(),
+        thought: "",
         resets: 0,
         opened: false,
         works: new Map(),

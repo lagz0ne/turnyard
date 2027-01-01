@@ -219,7 +219,12 @@ const heard = operation({
         return;
       case "grow": {
         const { text = "" } = grows.of({ thread }).get() ?? {};
-        grows.set({ thread, text: text + input.text });
+        grows.set({ thread, text: text + input.text, now: "" });
+        return;
+      }
+      case "now": {
+        const { text = "" } = grows.of({ thread }).get() ?? {};
+        grows.set({ thread, text, now: input.text });
         return;
       }
       case "step": {

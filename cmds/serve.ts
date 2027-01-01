@@ -183,6 +183,7 @@ await run(async ({ env, stdout, signal }) => {
     read: core.read,
     says: core.hostSays,
     grow: core.grow,
+    now: core.now,
   });
   const looker = probe({
     name: "here",

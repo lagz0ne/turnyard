@@ -44,6 +44,32 @@ export const begin = async (options: Options = {}) => {
   return { model, house, folder, send, answer };
 };
 
+type House = Awaited<ReturnType<typeof makeHouse>>;
+
+/** The words that grow in a thread, each with the time when it came. */
+export const watchWords = async (house: House, thread: string) => {
+  const gone = new AbortController();
+  closers.push(() => gone.abort());
+  const got = await fetch(new URL(`threads/${thread}/lines`, house.url), {
+    headers: { ...house.auth, accept: "text/event-stream" },
+    signal: gone.signal,
+  });
+  const words: { at: number; text: string }[] = [];
+
+  const read = async () => {
+    const text = new TextDecoder();
+
+    for await (const bytes of got.body ?? []) {
+      for (const [, word = '""'] of text.decode(bytes).matchAll(/event: grow\ndata: (.*)\n/g)) {
+        words.push({ at: performance.now(), text: String(JSON.parse(word)) });
+      }
+    }
+  };
+
+  read().catch(() => undefined);
+  return words;
+};
+
 /** The containers of this house that are there. */
 export const containers = (home: string) =>
   execFileSync("docker", ["ps", "--all", "--quiet", "--filter", `label=turnyard=${home}`])

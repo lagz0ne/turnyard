@@ -39,6 +39,7 @@ import { messages } from "@/surfaces/messages";
 import { pageDoor } from "@/surfaces/page-door";
 import { phones } from "@/surfaces/phones";
 import { harness } from "@/thread/harness";
+import { ALL, hintShape } from "@/thread/hint";
 import type { Rule } from "@/thread/shapes";
 import { traces } from "@/traces";
 
@@ -281,6 +282,7 @@ export const makeHouse = async (
     read: core.read,
     says: core.hostSays,
     grow: core.grow,
+    now: core.now,
   });
   const looker = probe({
     name: "box",
@@ -438,6 +440,11 @@ export const makeHouse = async (
   const scope = await createScope(clock ? { capsules, clock } : { capsules }).ready;
   await scope.run(signIns.save, { input: { name: "work", token: options.token ?? TOKEN } });
   const url = scope.resolve(serve.url).get()?.href ?? "";
+  const does: string[] = [];
+  scope.resolve(here.live).hear(ALL, (word) => {
+    const hint = hintShape.parse(JSON.parse(word));
+    if (hint.kind === "now") does.push(hint.text);
+  });
 
   /** One command of the command line, and what it wrote. */
   const line = async (
@@ -475,6 +482,9 @@ export const makeHouse = async (
     line,
     ask,
     url,
+    /** All that the agents said they do. */
+    does,
+    auth: { authorization: `Bearer ${KEY}` },
     home,
     /** All rows of the trace files. */
     traces: async () => {

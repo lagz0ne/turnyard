@@ -22,6 +22,8 @@ export type Said =
     }
   /** Text that still grows. The whole of it comes as `text` later. */
   | { readonly kind: "grow"; readonly text: string }
+  /** What it does now: a call that did not end, or what it thinks. Nobody keeps it. */
+  | { readonly kind: "now"; readonly text: string }
   | { readonly kind: "text"; readonly text: string }
   /** A tool call that it made itself. */
   | {

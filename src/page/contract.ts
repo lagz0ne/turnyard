@@ -66,11 +66,11 @@ const lines = data({
   key: ({ thread, page, n }) => ({ thread, page, n }),
 });
 
-/** The words after the last line. They still grow. */
+/** What came after the last line: words that still grow, and what the agent does now. */
 export const grows = data({
   label: "page.grows",
   mode: "keyed",
-  parse: z.object({ thread: z.string(), text: z.string() }),
+  parse: z.object({ thread: z.string(), text: z.string(), now: z.string() }),
   key: ({ thread }) => ({ thread }),
 });
 

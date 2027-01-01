@@ -14,6 +14,10 @@ export const growSlot = tag<Operation.Handle<Promise<void>, { thread: string; te
   label: "host.grow",
 });
 
+export const nowSlot = tag<Operation.Handle<Promise<void>, { thread: string; text: string }>>({
+  label: "host.now",
+});
+
 /** Saves the files of a thread. `also` is a save whose work is in them now. None: nothing new. */
 export const saveSlot = tag<
   Operation.Handle<Promise<Saved | undefined>, { thread: Thread; also?: string | undefined }>
@@ -75,8 +79,8 @@ type Last = Extract<Said, { kind: "ask" | "fault" | "end" }>;
 const talkWith = operation({
   label: "run.talkWith",
   input: z.object({ lease: z.custom<Lease>(), talk: z.custom<Talk>(), trace: z.string() }),
-  depends: { hear, grow: growSlot.required },
-  run: async ({ hear, grow }, { input: { lease, talk, trace } }): Promise<Last | undefined> => {
+  depends: { hear, grow: growSlot.required, now: nowSlot.required },
+  run: async ({ hear, ...live }, { input: { lease, talk, trace } }): Promise<Last | undefined> => {
     let { last: after } = lease.thread();
     let heard: Heard = { words: [] };
     let hears = false;
@@ -92,7 +96,8 @@ const talkWith = operation({
         case "end":
           return said;
         case "grow":
-          await grow.settle({ input: { thread: id, text: said.text } });
+        case "now":
+          await live[said.kind].settle({ input: { thread: id, text: said.text } });
           heard = { words: [] };
           continue;
         case "used":

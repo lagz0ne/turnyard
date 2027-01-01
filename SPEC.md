@@ -175,6 +175,8 @@ type Thread = {
 
 Text that still grows is not a line. The host sends it each 0.2 seconds, and the whole block each 5 seconds.
 
+What the agent does now is not a line either: the tool that it calls, or the last words of its thinking. A page shows it until the next line comes.
+
 **The lease**
 
 1. Each take, beat and line changes only this thread, and only if it names the last lease.

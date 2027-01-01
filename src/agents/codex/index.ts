@@ -471,6 +471,7 @@ const play = operation({
         work: box.work,
         unread: new Map(),
         context: 0,
+        thought: "",
         resets: box.resets,
       };
       const run: Said = { kind: "run", agent: "codex", version, model };

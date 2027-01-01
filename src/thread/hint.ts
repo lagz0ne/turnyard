@@ -21,6 +21,8 @@ export const hintShape = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("row"), thread: z.string() }),
   /** Text that still grows. */
   z.object({ kind: z.literal("grow"), thread: z.string(), text: z.string() }),
+  /** What its agent does now. */
+  z.object({ kind: z.literal("now"), thread: z.string(), text: z.string() }),
 ]);
 
 export type Hint = z.infer<typeof hintShape>;

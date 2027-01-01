@@ -440,6 +440,34 @@ main {
 .note {
   overflow-wrap: anywhere;
 }
+/* What it does now. The dot says that it works. */
+.now {
+  display: flex;
+  gap: 8px;
+  color: var(--mute);
+}
+.now i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 0.5lh;
+  translate: 0 -50%;
+  border-radius: 50%;
+  background: #9a6700;
+  animation: works 1.2s ease-in-out infinite alternate;
+}
+.now span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+@keyframes works {
+  to {
+    opacity: 0.25;
+  }
+}
 .close {
   display: grid;
   gap: 4px;
@@ -766,6 +794,7 @@ select {
 
 @media (prefers-reduced-motion: reduce) {
   * {
+    animation: none !important;
     transition: none !important;
   }
 }

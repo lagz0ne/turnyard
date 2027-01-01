@@ -294,6 +294,18 @@ test("a long thread comes in pages, and text shows while it grows", async () => 
   expect(phone.pasted).toEqual(["these"]);
 });
 
+test("a page shows what the agent does now, until the line of it comes", async () => {
+  const { line, open } = await makeBoth();
+  const phone = await open();
+  const thread = openThread(phone, "a");
+
+  await line(["send", "a", "wait 0.3s; say Bye"]);
+
+  await expect.poll(thread.grows, { interval: 15 }).toMatchObject({ text: "", now: "wait 0.3s" });
+  await expect.poll(thread.texts).toEqual(["Bye"]);
+  expect(thread.grows()).toBeUndefined();
+});
+
 test("steps in a row are one block, and a result that was just said shows once", async () => {
   const { open } = await makeBoth();
   const phone = await open();

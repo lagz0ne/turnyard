@@ -52,7 +52,7 @@ const bash = (command: string, run_in_background?: boolean): Use => ({
 });
 
 /** What the model answers at this step. */
-const answerOf = (step: string): { text: string; uses: readonly Use[] } => {
+const answerOf = (step: string): { thought?: string; text: string; uses: readonly Use[] } => {
   const [verb = "", ...words] = step.split(" ");
   const rest = words.join(" ");
   switch (verb) {
@@ -93,15 +93,64 @@ const answerOf = (step: string): { text: string; uses: readonly Use[] } => {
       });
       return { text: "", uses: [{ name: "AskUserQuestion", input: { questions } }] };
     }
+    case "think":
+      return { thought: rest, text: "I know.", uses: [] };
     case "slowly":
+    case "spell":
     default:
       return { text: rest || "Done.", uses: [] };
   }
 };
 
-const streamOf = (model: string, { text, uses }: ReturnType<typeof answerOf>) => {
+/** An answer of a model, each part on its own. With `pace`, they come one after the other. */
+export const sendParts = (events: readonly { readonly type: string }[], pace: number) => {
+  const text = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    async start(out) {
+      for (const one of events) {
+        out.enqueue(text.encode(`event: ${one.type}\ndata: ${JSON.stringify(one)}\n\n`));
+        if (pace) await Bun.sleep(pace);
+      }
+      out.close();
+    },
+  });
+  return new Response(body, { headers: { "content-type": "text/event-stream" } });
+};
+
+/** The pace of `spell`: a model that writes word by word. */
+export const SPELL = 100;
+
+export const paceOf = (step: string) => (step.startsWith("spell") ? SPELL : 0);
+
+/** The pieces of a text. */
+export const piecesOf = (text: string) => text.match(/\S+\s*/g) ?? [];
+
+const streamOf = (
+  model: string,
+  { thought, text, uses }: ReturnType<typeof answerOf>,
+  pace = 0,
+) => {
+  const pieces = pace ? piecesOf(text) : [text];
   const blocks = [
-    ...(text ? [{ start: { type: "text", text: "" }, delta: { type: "text_delta", text } }] : []),
+    ...(thought
+      ? [
+          {
+            start: { type: "thinking", thinking: "", signature: "" },
+            deltas: [
+              ...piecesOf(thought).map((thinking) => ({ type: "thinking_delta", thinking })),
+              { type: "signature_delta", signature: "c2lnbmVk" },
+            ],
+          },
+        ]
+      : []),
+    ...(text
+      ? [
+          {
+            start: { type: "text", text: "" },
+            deltas: pieces.map((piece) => ({ type: "text_delta", text: piece })),
+          },
+        ]
+      : []),
     ...uses.map(({ name, input }) => ({
       start: {
         type: "tool_use",
@@ -109,7 +158,7 @@ const streamOf = (model: string, { text, uses }: ReturnType<typeof answerOf>) =>
         name,
         input: {},
       },
-      delta: { type: "input_json_delta", partial_json: JSON.stringify(input) },
+      deltas: [{ type: "input_json_delta", partial_json: JSON.stringify(input) }],
     })),
   ];
   const usage = {
@@ -132,9 +181,9 @@ const streamOf = (model: string, { text, uses }: ReturnType<typeof answerOf>) =>
         usage,
       },
     },
-    ...blocks.flatMap(({ start, delta }, index) => [
+    ...blocks.flatMap(({ start, deltas }, index) => [
       { type: "content_block_start", index, content_block: start },
-      { type: "content_block_delta", index, delta },
+      ...deltas.map((delta) => ({ type: "content_block_delta", index, delta })),
       { type: "content_block_stop", index },
     ]),
     {
@@ -144,8 +193,7 @@ const streamOf = (model: string, { text, uses }: ReturnType<typeof answerOf>) =>
     },
     { type: "message_stop" },
   ];
-  const frames = events.map((one) => `event: ${one.type}\ndata: ${JSON.stringify(one)}\n\n`);
-  return new Response(frames.join(""), { headers: { "content-type": "text/event-stream" } });
+  return sendParts(events, pace);
 };
 
 /** A model that takes its time over its last words: `slowly Bye`. */
@@ -181,7 +229,7 @@ export const makeModel = () => {
       }
       const step = steps[done] ?? "";
       await thinkOver(step);
-      return streamOf(body.model, answerOf(step));
+      return streamOf(body.model, answerOf(step), paceOf(step));
     },
   });
   return {

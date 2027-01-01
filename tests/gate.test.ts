@@ -62,6 +62,8 @@ const begin = async (
   const broken = capsule({
     label: "gate.broken",
     exports: {
+      /** Work that is not done yet when the server begins to close. */
+      wait: operation({ label: "gate.waits", run: () => Bun.sleep(300) }),
       git: operation({
         label: "gate.brokenGit",
         input: z.custom<{ ask: IncomingMessage; answer: ServerResponse; thread: Caller }>(),
@@ -107,10 +109,12 @@ const begin = async (
       redirect: "manual",
       headers: { authorization: as, "x-api-key": key, "anthropic-beta": "b" },
     });
+  const wait = () => scope.run(broken.wait);
+  const leave = () => scope.close();
   const bare = (hosts: string[]) => scope.run(door.openWay, { input: { hosts } });
   const read = (name: string) => scope.run(signIns.read, { input: { name } });
   const enter = (name: string) => scope.run(signIns.enter, { input: { name } });
-  return { home, save, open, call, bare, read, enter };
+  return { home, save, open, call, bare, wait, leave, read, enter };
 };
 
 test("an account has a name, and a key or the token of a plan", async () => {
@@ -141,6 +145,29 @@ test("each pass uses its own account, and ends with its run", async () => {
   one.end();
   expect((await call(one.pass)).status).toBe(401);
   expect((await call(two.pass)).status).toBe(200);
+});
+
+test("a last call while the server closes breaks nothing", async () => {
+  const provider = makeProvider(() => Response.json({}));
+  const { home, save, open, call, wait, leave } = await begin(provider.url);
+  await save("work", "sk-ant-oat01-work");
+  const { pass } = await open("work");
+  expect((await call(pass)).status).toBe(200);
+  const works = wait();
+
+  const closes = leave();
+  await Bun.sleep(100);
+
+  // A call for the model, and a call for a way out.
+  const starts = Date.now();
+  await expect(call(pass)).rejects.toThrow();
+  const socket = connect(join(home, "gate", "gate.sock"), () =>
+    socket.write("CONNECT registry.npmjs.org:443 HTTP/1.1\r\nHost: a\r\n\r\n"),
+  );
+  expect(await text(socket)).toBe("");
+  expect(Date.now() - starts).toBeLessThan(150);
+  await Promise.all([works, closes]);
+  expect(provider.got).toHaveLength(1);
 });
 
 test("the sign-in goes to the provider only", async () => {

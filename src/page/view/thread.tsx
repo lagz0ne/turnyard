@@ -192,14 +192,25 @@ function More({ state }: { state: ThreadView }) {
   );
 }
 
-/** The words that come now. */
+/** What comes now: the words that grow, or what the agent does before them. */
 function Grows({ thread }: { thread: string }) {
-  const grows = useData(board.grows.of({ thread }));
-  return grows ? (
-    <div className="text grows">
-      <Words text={grows.text} />
-    </div>
-  ) : null;
+  const { text, now } = useData(board.grows.of({ thread })) ?? { text: "", now: "" };
+  const runs = useData(board.threads.of({ id: thread }))?.state === "runs";
+  return (
+    <>
+      {text ? (
+        <div className="text grows">
+          <Words text={text} />
+        </div>
+      ) : null}
+      {runs && (now || !text) ? (
+        <p className="now" role="status">
+          <i aria-hidden="true" />
+          <span>{now || "Works"}</span>
+        </p>
+      ) : null}
+    </>
+  );
 }
 
 /** All that a thread is, from the oldest line that you look at to the newest. */

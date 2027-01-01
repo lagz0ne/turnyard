@@ -257,6 +257,7 @@ export const makeWorld = async (
       read: core.read,
       says: core.hostSays,
       grow: core.grow,
+      now: core.now,
     });
     const parts = [store, core, player, wanted, box];
     const scope = await createScope({

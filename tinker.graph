@@ -7,6 +7,7 @@ accounts.put exits{value} faults{} reads{} writes{} calls{accounts.isFolder} use
 accounts.read exits{chatgpt,key,plan,proxy} faults{?} reads{} writes{} calls{?,accounts.isFolder} uses{} needs{await,node,tag:?} tables{} tree{accounts.isFolder if(? if) .catch if ?: ?:} own{6} depth{2} reach{1} weight{7}
 accounts.save exits{bad name,bad token,saved} faults{} reads{} writes{} calls{accounts.fileOf,accounts.put} uses{} needs{await,node,random} tables{} tree{if accounts.fileOf if accounts.put} own{2} depth{2} reach{3} weight{6}
 accounts.works exits{value} faults{} reads{} writes{} calls{accounts.read} uses{} needs{await} tables{} tree{.map(accounts.read) .flatMap(?:) .filter} own{2} depth{3} reach{2} weight{17}
+agents.lastThought exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? ?:(||)} own{2} depth{1} reach{0} weight{2}
 api.allowed exits{value} faults{} reads{} writes{} calls{} uses{} needs{bun,page} tables{} tree{??} own{0} depth{0} reach{0} weight{0}
 api.answer exits{value} faults{} reads{} writes{} calls{api.say} uses{} needs{} tables{} tree{api.say} own{0} depth{2} reach{4} weight{5}
 api.changed exits{value} faults{} reads{} writes{} calls{api.no} uses{} needs{} tables{} tree{if(api.no ?:)} own{3} depth{2} reach{1} weight{4}
@@ -91,36 +92,38 @@ bwrap.workFlag exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tab
 claude.answerTo exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map .findLast(&&) if .findLast(&&) ?:} own{4} depth{1} reach{0} weight{4}
 claude.answersFor exits{answered,open} faults{} reads{} writes{} calls{claude.answerTo} uses{} needs{} tables{} tree{for(.flatMap(?:) claude.answerTo if(.map))} own{6} depth{3} reach{1} weight{13}
 claude.brief exits{value} faults{} reads{} writes{} calls{claude.wordId,words.memoryOf,words.newsOf,words.noteOf} uses{} needs{@anthropic-ai/claude-agent-sdk,await,given,random} tables{} tree{.flatMap(?:) .filter(claude.wordId) for(&& ?:(words.memoryOf) words.noteOf) if claude.wordId if words.newsOf ?? ?:} own{9} depth{2} reach{4} weight{20}
-claude.converse exits{value} faults{} reads{} writes{} calls{claude.listen} uses{} needs{await,given} tables{} tree{for(claude.listen if for(&& if for))} own{12} depth{8} reach{19} weight{388}
+claude.converse exits{value} faults{} reads{} writes{} calls{claude.listen} uses{} needs{await,given} tables{} tree{for(claude.listen if for(&& if for))} own{12} depth{8} reach{22} weight{449}
 claude.copyOrigin exits{value} faults{} reads{} writes{} calls{claude.findSession} uses{} needs{await,node} tables{} tree{if claude.findSession if} own{2} depth{2} reach{1} weight{5}
 claude.findSession exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,node} tables{} tree{.catch for(.catch if)} own{3} depth{2} reach{0} weight{3}
 claude.guard exits{value} faults{} reads{} writes{} calls{claude.answersFor} uses{} needs{await} tables{} tree{if claude.answersFor switch(case case)} own{2} depth{3} reach{2} weight{15}
-claude.hear exits{value} faults{} reads{} writes{} calls{claude.hearNote,claude.hearRead,claude.hearResult,claude.hearWhole} uses{} needs{@anthropic-ai/claude-agent-sdk} tables{} tree{claude.hearRead if(claude.hearResult) || ?:(claude.hearWhole claude.hearNote)} own{3} depth{5} reach{17} weight{189}
+claude.hear exits{value} faults{} reads{} writes{} calls{claude.hearNote,claude.hearRead,claude.hearResult,claude.hearWhole} uses{} needs{@anthropic-ai/claude-agent-sdk} tables{} tree{claude.hearRead if(claude.hearResult) || ?:(claude.hearWhole claude.hearNote)} own{3} depth{5} reach{20} weight{220}
+claude.hearBegin exits{value} faults{} reads{} writes{} calls{} uses{} needs{@anthropic-ai/sdk} tables{} tree{if ?:} own{2} depth{1} reach{0} weight{2}
 claude.hearBeside exits{value} faults{} reads{} writes{} calls{claude.hearEnded,claude.hearStarted,claude.hearState} uses{} needs{@anthropic-ai/claude-agent-sdk,clock} tables{} tree{if(claude.hearStarted) if(claude.hearEnded) if(claude.hearState) if .some if} own{5} depth{2} reach{4} weight{27}
-claude.hearBlock exits{value} faults{} reads{} writes{} calls{claude.hearOutcome,claude.release} uses{} needs{} tables{} tree{switch(case case(if claude.release) case(?:(claude.release)) case(claude.hearOutcome))} own{5} depth{3} reach{3} weight{20}
+claude.hearBlock exits{value} faults{} reads{} writes{} calls{claude.hearOutcome,claude.nameCall,claude.release} uses{} needs{} tables{} tree{switch(case case(if claude.release) case(?:(claude.release) claude.nameCall) case(claude.hearOutcome))} own{5} depth{3} reach{4} weight{23}
 claude.hearEnded exits{value} faults{} reads{} writes{} calls{} uses{} needs{@anthropic-ai/claude-agent-sdk} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
 claude.hearInit exits{value} faults{} reads{} writes{} calls{} uses{} needs{@anthropic-ai/claude-agent-sdk} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
-claude.hearNote exits{value} faults{} reads{} writes{} calls{claude.hearPiece,claude.hearSelf} uses{} needs{@anthropic-ai/claude-agent-sdk} tables{} tree{if(?:(claude.hearPiece)) if(?:) ?:(claude.hearSelf)} own{7} depth{4} reach{8} weight{86}
+claude.hearNote exits{value} faults{} reads{} writes{} calls{claude.hearPiece,claude.hearSelf} uses{} needs{@anthropic-ai/claude-agent-sdk} tables{} tree{if(if claude.hearPiece) if(?:) ?:(claude.hearSelf)} own{7} depth{4} reach{10} weight{102}
 claude.hearOutcome exits{value} faults{} reads{} writes{} calls{claude.shortOf} uses{} needs{} tables{} tree{|| || if ?:(.map) claude.shortOf ?:} own{5} depth{2} reach{1} weight{6}
-claude.hearPiece exits{value} faults{} reads{} writes{} calls{} uses{} needs{@anthropic-ai/sdk} tables{} tree{|| if} own{2} depth{1} reach{0} weight{2}
+claude.hearPiece exits{value} faults{} reads{} writes{} calls{agents.lastThought,claude.hearBegin} uses{} needs{@anthropic-ai/sdk} tables{} tree{if(claude.hearBegin) if if || if agents.lastThought} own{5} depth{2} reach{2} weight{12}
 claude.hearRead exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&& if} own{2} depth{1} reach{0} weight{2}
 claude.hearResult exits{value} faults{} reads{} writes{} calls{claude.release,claude.stopWorks} uses{} needs{@anthropic-ai/claude-agent-sdk,clock} tables{} tree{if(claude.release claude.stopWorks) ?: if(?: || claude.stopWorks) if(claude.release)} own{7} depth{2} reach{2} weight{11}
 claude.hearSelf exits{value} faults{} reads{} writes{} calls{claude.hearBeside,claude.hearInit} uses{} needs{@anthropic-ai/claude-agent-sdk} tables{} tree{if(claude.hearInit) if(claude.hearBeside)} own{2} depth{3} reach{6} weight{50}
 claude.hearStarted exits{value} faults{} reads{} writes{} calls{claude.nameOf} uses{} needs{@anthropic-ai/claude-agent-sdk} tables{} tree{&& if claude.nameOf if} own{3} depth{1} reach{1} weight{4}
 claude.hearState exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if || if if ?:} own{5} depth{1} reach{0} weight{5}
-claude.hearWhole exits{value} faults{} reads{} writes{} calls{claude.hearBlock} uses{} needs{@anthropic-ai/claude-agent-sdk} tables{} tree{?: ?: && if if .flatMap(claude.hearBlock)} own{5} depth{4} reach{4} weight{37}
-claude.listen exits{value} faults{} reads{} writes{} calls{claude.hear,claude.stopWorks} uses{} needs{await,clock} tables{} tree{?:(Promise) .catch if(?:(claude.hear)) .catch ?:(claude.stopWorks)} own{5} depth{7} reach{18} weight{311}
+claude.hearWhole exits{value} faults{} reads{} writes{} calls{claude.hearBlock} uses{} needs{@anthropic-ai/claude-agent-sdk} tables{} tree{?: ?: && if if .flatMap(claude.hearBlock)} own{5} depth{4} reach{5} weight{42}
+claude.listen exits{value} faults{} reads{} writes{} calls{claude.hear,claude.stopWorks} uses{} needs{await,clock} tables{} tree{?:(Promise) .catch if(?:(claude.hear)) .catch ?:(claude.stopWorks)} own{5} depth{7} reach{21} weight{362}
 claude.lostWorks exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map .filter .filter .map .filter .map} own{0} depth{1} reach{0} weight{0}
+claude.nameCall exits{value} faults{} reads{} writes{} calls{claude.shortOf} uses{} needs{} tables{} tree{claude.shortOf ?:} own{1} depth{1} reach{1} weight{2}
 claude.nameOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{@anthropic-ai/claude-agent-sdk} tables{} tree{??(??) ?:} own{1} depth{1} reach{0} weight{1}
 claude.optionsOf exits{value} faults{} reads{} writes{} calls{claude.guard} uses{} needs{} tables{} tree{fn(claude.guard) ?: fn} own{1} depth{4} reach{3} weight{26}
-claude.play exits{value} faults{?} reads{} writes{} calls{claude.brief,claude.converse,claude.findSession,claude.lostWorks,claude.optionsOf,claude.start,claude.startOf,slot:claude.box,slot:claude.kit,words.about,words.nameOfWords} uses{} needs{await,given,random} tables{} tree{slot:claude.kit slot:claude.box claude.findSession claude.startOf words.about ?:(words.nameOfWords) claude.lostWorks for claude.optionsOf claude.start ?: claude.brief ?? claude.converse} own{3} depth{8} reach{38} weight{450}
+claude.play exits{value} faults{?} reads{} writes{} calls{claude.brief,claude.converse,claude.findSession,claude.lostWorks,claude.optionsOf,claude.start,claude.startOf,slot:claude.box,slot:claude.kit,words.about,words.nameOfWords} uses{} needs{await,given,random} tables{} tree{slot:claude.kit slot:claude.box claude.findSession claude.startOf words.about ?:(words.nameOfWords) claude.lostWorks for claude.optionsOf claude.start ?: claude.brief ?? claude.converse} own{3} depth{8} reach{41} weight{511}
 claude.release exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 claude.shortOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.find ?:} own{1} depth{1} reach{0} weight{1}
 claude.start exits{value} faults{} reads{} writes{} calls{claude.wordId} uses{} needs{await,given,page} tables{} tree{fn fn(.catch) if fn fn(claude.wordId)} own{1} depth{2} reach{1} weight{2}
 claude.startOf exits{value} faults{} reads{} writes{} calls{claude.copyOrigin} uses{} needs{await} tables{} tree{if ?? || if claude.copyOrigin if} own{4} depth{2} reach{2} weight{9}
 claude.stopWorks exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map} own{0} depth{1} reach{0} weight{0}
 claude.wordId exits{value} faults{} reads{} writes{} calls{} uses{} needs{node} tables{} tree{} own{0} depth{0} reach{0} weight{0}
-claude.work exits{value} faults{} reads{} writes{} calls{claude.play} uses{} needs{} tables{} tree{?:(claude.play)} own{1} depth{9} reach{39} weight{570}
+claude.work exits{value} faults{} reads{} writes{} calls{claude.play} uses{} needs{} tables{} tree{?:(claude.play)} own{1} depth{9} reach{42} weight{641}
 cli.afterOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? || if} own{2} depth{1} reach{0} weight{2}
 cli.answer exits{value} faults{} reads{} writes{} calls{cli.call,cli.changes,cli.pathOf,cli.print,cli.waitFor} uses{} needs{await} tables{} tree{cli.call cli.pathOf if cli.changes if(cli.waitFor) if(cli.print)} own{3} depth{5} reach{13} weight{132}
 cli.branch exits{value} faults{} reads{} writes{} calls{cli.doneTask,cli.sendTask} uses{} needs{await} tables{} tree{?:(cli.doneTask) cli.sendTask} own{1} depth{5} reach{16} weight{153}
@@ -162,21 +165,23 @@ cli.why exits{value} faults{} reads{} writes{} calls{cli.call,cli.explain,cli.pa
 codex.answerOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map .findLast(&&) if .findLast(&&) if} own{4} depth{1} reach{0} weight{4}
 codex.bareCommand exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? if if if} own{3} depth{1} reach{0} weight{3}
 codex.connect exits{value} faults{} reads{} writes{} calls{codex.readAll} uses{} needs{await,bun,given,node,page} tables{} tree{.on .on .on codex.readAll .then fn(Promise(if)) fn fn fn} own{3} depth{3} reach{2} weight{20}
-codex.converse exits{value} faults{} reads{} writes{} calls{codex.listen,codex.steer} uses{} needs{await,given,page} tables{} tree{while(for(for(codex.steer)) codex.listen if)} own{8} depth{6} reach{14} weight{123}
+codex.converse exits{value} faults{} reads{} writes{} calls{codex.listen,codex.steer} uses{} needs{await,given,page} tables{} tree{while(for(for(codex.steer)) codex.listen if)} own{8} depth{6} reach{17} weight{134}
 codex.copyOrigin exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,node} tables{} tree{if .catch .find if} own{2} depth{1} reach{0} weight{2}
 codex.fork exits{value} faults{} reads{} writes{} calls{codex.copyOrigin,codex.readSession} uses{} needs{await,given} tables{} tree{?? || if codex.copyOrigin if if codex.readSession} own{4} depth{1} reach{2} weight{6}
-codex.hear exits{value} faults{} reads{} writes{} calls{codex.hearAsk,codex.hearEnd,codex.hearItem} uses{} needs{} tables{} tree{switch(case case(?:(codex.hearItem)) case(codex.hearAsk) case case(codex.hearEnd) case)} own{3} depth{5} reach{7} weight{67}
+codex.hear exits{value} faults{} reads{} writes{} calls{codex.hearAsk,codex.hearBegin,codex.hearEnd,codex.hearItem,codex.hearPiece} uses{} needs{} tables{} tree{switch(case case case(codex.hearPiece) case(codex.hearBegin) case(?:(codex.hearItem)) case(codex.hearAsk) case case(codex.hearEnd) case)} own{3} depth{5} reach{10} weight{70}
 codex.hearAsk exits{value} faults{} reads{} writes{} calls{codex.release} uses{} needs{} tables{} tree{codex.release if if .map} own{2} depth{1} reach{1} weight{3}
+codex.hearBegin exits{value} faults{} reads{} writes{} calls{codex.stepOf} uses{} needs{} tables{} tree{if if codex.stepOf if} own{3} depth{2} reach{2} weight{12}
 codex.hearEnd exits{value} faults{} reads{} writes{} calls{codex.release} uses{} needs{clock,given} tables{} tree{if(?? ?: codex.release) if(codex.release) ??} own{4} depth{2} reach{1} weight{7}
 codex.hearItem exits{value} faults{} reads{} writes{} calls{codex.hearAsk,codex.hearStep,codex.release} uses{} needs{} tables{} tree{switch(case(?? for) case(codex.release if .map(??) codex.hearAsk) case case case case case(codex.hearStep))} own{5} depth{3} reach{5} weight{32}
 codex.hearLine exits{value} faults{} reads{} writes{} calls{} uses{} needs{given} tables{} tree{if if ?:} own{3} depth{1} reach{0} weight{3}
+codex.hearPiece exits{value} faults{} reads{} writes{} calls{agents.lastThought} uses{} needs{} tables{} tree{if || agents.lastThought} own{2} depth{1} reach{1} weight{4}
 codex.hearStep exits{value} faults{} reads{} writes{} calls{codex.release,codex.stepOf} uses{} needs{} tables{} tree{codex.stepOf .map(?:) codex.release} own{2} depth{2} reach{3} weight{12}
 codex.inputOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map} own{0} depth{1} reach{0} weight{0}
 codex.launch exits{value} faults{} reads{} writes{} calls{codex.connect,codex.openSession,codex.resultOf,codex.settingsOf} uses{} needs{await,given,node,page} tables{} tree{codex.settingsOf fn(.catch) if codex.connect codex.resultOf codex.openSession} own{1} depth{3} reach{10} weight{32}
-codex.listen exits{value} faults{} reads{} writes{} calls{codex.hear,codex.startTurn} uses{} needs{await,given} tables{} tree{if codex.hear .some if(if) else(codex.startTurn)} own{5} depth{5} reach{11} weight{77}
+codex.listen exits{value} faults{} reads{} writes{} calls{codex.hear,codex.startTurn} uses{} needs{await,given} tables{} tree{if codex.hear .some if(if) else(codex.startTurn)} own{5} depth{5} reach{14} weight{80}
 codex.missed exits{value} faults{} reads{} writes{} calls{codex.wordsIn,words.memoryOf,words.newsOf} uses{} needs{random} tables{} tree{codex.wordsIn .filter words.newsOf if if if(words.memoryOf)} own{3} depth{2} reach{6} weight{21}
 codex.openSession exits{value} faults{} reads{} writes{} calls{codex.fork,codex.readSession,codex.resultOf,codex.resume} uses{} needs{await,given,state} tables{} tree{??(codex.resume codex.fork) if codex.resultOf codex.readSession} own{1} depth{1} reach{5} weight{10}
-codex.play exits{value} faults{?} reads{} writes{} calls{codex.converse,codex.launch,codex.missed,codex.startTurn,slot:codex.box,slot:codex.program,words.about,words.nameOfWords} uses{} needs{await,given} tables{} tree{slot:codex.program slot:codex.box words.about codex.launch ?:(words.nameOfWords) ?: codex.missed codex.startTurn codex.converse} own{2} depth{6} reach{35} weight{169}
+codex.play exits{value} faults{?} reads{} writes{} calls{codex.converse,codex.launch,codex.missed,codex.startTurn,slot:codex.box,slot:codex.program,words.about,words.nameOfWords} uses{} needs{await,given} tables{} tree{slot:codex.program slot:codex.box words.about codex.launch ?:(words.nameOfWords) ?: codex.missed codex.startTurn codex.converse} own{2} depth{6} reach{38} weight{180}
 codex.readAll exits{value} faults{} reads{} writes{} calls{codex.hearLine} uses{} needs{await,given,node,page} tables{} tree{for(?:(codex.hearLine) if) for} own{6} depth{3} reach{1} weight{17}
 codex.readSession exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.flatMap .flatMap(??)} own{0} depth{1} reach{0} weight{0}
 codex.release exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
@@ -188,7 +193,7 @@ codex.steer exits{value} faults{} reads{} writes{} calls{codex.inputOf,codex.wor
 codex.stepOf exits{value} faults{} reads{} writes{} calls{codex.bareCommand} uses{} needs{} tables{} tree{switch(case(codex.bareCommand || ??) case(.map) case case)} own{2} depth{2} reach{1} weight{9}
 codex.wordId exits{value} faults{} reads{} writes{} calls{} uses{} needs{node} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 codex.wordsIn exits{value} faults{} reads{} writes{} calls{codex.answerOf,codex.wordId,words.noteOf} uses{} needs{} tables{} tree{.flatMap(?:) .map(??(words.noteOf)) codex.answerOf if .map(codex.wordId)} own{3} depth{2} reach{3} weight{15}
-codex.work exits{value} faults{} reads{} writes{} calls{codex.play} uses{} needs{} tables{} tree{?:(codex.play)} own{1} depth{7} reach{36} weight{261}
+codex.work exits{value} faults{} reads{} writes{} calls{codex.play} uses{} needs{} tables{} tree{?:(codex.play)} own{1} depth{7} reach{39} weight{280}
 codexPlan.enter exits{in,out} faults{} reads{} writes{} calls{codexPlan.ready} uses{} needs{await,node,signal} tables{} tree{codexPlan.ready ?:} own{1} depth{1} reach{2} weight{1}
 codexPlan.pass exits{value} faults{} reads{} writes{} calls{codexPlan.readPass,codexPlan.renew} uses{codexPlan.renewing} needs{await,clock} tables{} tree{codexPlan.readPass || if ??(codexPlan.renew) codexPlan.readPass && ?:} own{4} depth{3} reach{7} weight{25}
 codexPlan.readPass exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,node} tables{} tree{.catch if ??} own{1} depth{1} reach{0} weight{1}
@@ -198,7 +203,7 @@ codexProgram.install exits{new,source,there} faults{?} reads{} writes{} calls{co
 codexProgram.load exits{value} faults{?} reads{} writes{} calls{codexProgram.parts,slot:codexProgram.there} uses{} needs{await} tables{} tree{codexProgram.parts ?? ?? slot:codexProgram.there if} own{1} depth{1} reach{3} weight{1}
 codexProgram.look exits{value} faults{} reads{} writes{} calls{codexProgram.load} uses{} needs{await} tables{} tree{codexProgram.load} own{0} depth{1} reach{4} weight{1}
 codexProgram.parts exits{value} faults{?} reads{} writes{} calls{slot:codexProgram.find} uses{} needs{} tables{} tree{slot:codexProgram.find ??(??)} own{0} depth{0} reach{1} weight{0}
-desk.heard exits{value} faults{} reads{page.grows.of} writes{page.grows.delete,page.grows.set} calls{src/page/contract.ts#board/invalidate} uses{} needs{await} tables{} tree{switch(case(src/page/contract.ts#board/invalidate) case(??) case(if .from src/page/contract.ts#board/invalidate .map(src/page/contract.ts#board/invalidate)))} own{3} depth{2} reach{1} weight{4}
+desk.heard exits{value} faults{} reads{page.grows.of} writes{page.grows.delete,page.grows.set} calls{src/page/contract.ts#board/invalidate} uses{} needs{await} tables{} tree{switch(case(src/page/contract.ts#board/invalidate) case(??) case(??) case(if .from src/page/contract.ts#board/invalidate .map(src/page/contract.ts#board/invalidate)))} own{3} depth{2} reach{1} weight{4}
 desk.loadLines exits{value} faults{?} reads{} writes{} calls{slot:desk.read} uses{} needs{await} tables{} tree{?: slot:desk.read .map} own{1} depth{1} reach{1} weight{1}
 desk.loadRows exits{value} faults{?} reads{} writes{} calls{slot:desk.find,slot:desk.state} uses{} needs{await} tables{} tree{slot:desk.find ?:(.filter) .map(if slot:desk.state)} own{3} depth{2} reach{2} weight{4}
 desk.loadThreads exits{value} faults{?} reads{} writes{} calls{slot:desk.row,slot:desk.state} uses{} needs{await,clock} tables{} tree{slot:desk.state if slot:desk.row} own{1} depth{1} reach{2} weight{1}
@@ -299,6 +304,7 @@ harness.machines exits{value} faults{} reads{} writes{} calls{why.places} uses{h
 harness.makeCall exits{value} faults{?} reads{} writes{} calls{slot:harness.acts} uses{} needs{await} tables{} tree{for(if)} own{3} depth{2} reach{0} weight{3}
 harness.newOf exits{no,send} faults{} reads{} writes{} calls{harness.fromOf,harness.startOf,harness.wrongIn} uses{} needs{await,clock} tables{} tree{harness.wrongIn if harness.startOf if if harness.fromOf if ||} own{5} depth{4} reach{7} weight{52}
 harness.next exits{value} faults{} reads{} writes{} calls{harness.takeNext,stores.openBell} uses{} needs{await,given,page} tables{} tree{stores.openBell while(harness.takeNext if)} own{3} depth{7} reach{38} weight{506}
+harness.now exits{value} faults{} reads{} writes{} calls{harness.tellAll} uses{} needs{} tables{} tree{harness.tellAll} own{0} depth{0} reach{1} weight{0}
 harness.originOf exits{no,start} faults{} reads{} writes{} calls{harness.closeOf} uses{?} needs{await,given} tables{} tree{if harness.closeOf if(?:) if} own{5} depth{3} reach{1} weight{20}
 harness.press exits{value} faults{} reads{} writes{} calls{harness.machines,stores.openBell,why.places} uses{?,harness.looks} needs{await,clock,given,page,signal} tables{} tree{stores.openBell why.places .map(??) for(.every(??) || if(harness.machines))} own{4} depth{3} reach{3} weight{6}
 harness.pressed exits{value} faults{} reads{} writes{} calls{stores.openBell} uses{harness.looks} needs{await,clock,given,page} tables{} tree{stores.openBell for(?? || if)} own{4} depth{2} reach{1} weight{4}
@@ -315,7 +321,7 @@ harness.wait exits{value} faults{} reads{} writes{} calls{stores.openBell} uses{
 harness.why exits{value} faults{} reads{} writes{} calls{why.ownReason,why.places} uses{?} needs{await,clock,given} tables{} tree{if why.ownReason ??(why.places) .findLast ?:} own{2} depth{2} reach{5} weight{16}
 harness.wrongIn exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&& if || if} own{4} depth{1} reach{0} weight{4}
 host.past exits{value} faults{} reads{} writes{} calls{past.linesAfter,past.wordsOf} uses{} needs{await} tables{} tree{?:(past.linesAfter) past.linesAfter ?? .filter(||) .flatMap(||(past.wordsOf)) ?:} own{4} depth{2} reach{3} weight{15}
-host.run exits{value} faults{} reads{} writes{} calls{lease.open,run.saveAfter,run.whyOf,run.workWith} uses{} needs{await,given,log,obs} tables{} tree{lease.open run.workWith ?? if ?:(run.whyOf) run.saveAfter && if} own{4} depth{4} reach{21} weight{141}
+host.run exits{value} faults{} reads{} writes{} calls{lease.open,run.saveAfter,run.whyOf,run.workWith} uses{} needs{await,given,log,obs} tables{} tree{lease.open run.workWith ?? if ?:(run.whyOf) run.saveAfter && if} own{4} depth{4} reach{20} weight{139}
 kit.find exits{value} faults{?} reads{} writes{} calls{kit.place,slot:kit.there} uses{} needs{await} tables{} tree{kit.place if slot:kit.there ?:} own{2} depth{1} reach{4} weight{3}
 kit.fromSource exits{value} faults{} reads{} writes{} calls{} uses{module:claude-agent-sdk} needs{await} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 kit.install exits{new,source,there} faults{?} reads{} writes{} calls{kit.parts,kit.place,slot:kit.get} uses{} needs{await,node} tables{} tree{kit.place if slot:kit.get kit.parts} own{1} depth{1} reach{4} weight{2}
@@ -390,11 +396,11 @@ run.bringIn exits{value} faults{?} reads{} writes{} calls{past.linesAfter,slot:h
 run.hear exits{value} faults{} reads{} writes{} calls{past.linesAfter} uses{} needs{await,given} tables{} tree{.when for(if) if past.linesAfter .map .filter .map .findLast ??} own{4} depth{2} reach{2} weight{11}
 run.saveAfter exits{value} faults{} reads{} writes{} calls{run.trySave,run.whyOf} uses{} needs{await,given,log} tables{} tree{run.trySave if(&& if) run.whyOf if} own{5} depth{3} reach{3} weight{16}
 run.startAgent exits{value} faults{?} reads{} writes{} calls{host.past,past.linesAfter,slot:host.agents} uses{} needs{await} tables{} tree{?? past.linesAfter fn(host.past) for(if)} own{3} depth{3} reach{4} weight{23}
-run.talkWith exits{ask,end,fault,value} faults{?} reads{} writes{} calls{run.hear,slot:host.grow} uses{} needs{await,given,page} tables{} tree{for(if if switch(case case case case(slot:host.grow) case case case case case case case case) if(run.hear) if)} own{11} depth{4} reach{4} weight{42}
+run.talkWith exits{ask,end,fault,value} faults{?,?} reads{} writes{} calls{?,run.hear,slot:host.grow,slot:host.now} uses{} needs{await,given,page} tables{} tree{for(if if switch(case case case case case case case case case case case case case) if(run.hear) if)} own{11} depth{4} reach{3} weight{40}
 run.trySave exits{value} faults{?} reads{} writes{} calls{slot:host.save} uses{} needs{await,clock} tables{} tree{?: for(slot:host.save if if(?:))} own{9} depth{3} reach{1} weight{10}
 run.whyOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? ?:} own{1} depth{1} reach{0} weight{1}
 run.wishFor exits{value} faults{} reads{} writes{} calls{past.linesAfter} uses{} needs{await,given,page} tables{} tree{if .when if past.linesAfter .map .findLast} own{2} depth{2} reach{2} weight{9}
-run.workWith exits{ask,end,fault,value} faults{?} reads{} writes{} calls{run.bringIn,run.startAgent,run.talkWith,run.wishFor,slot:host.listen} uses{} needs{await,given} tables{} tree{?? if(run.bringIn && if) fn(.then(run.wishFor) .catch) slot:host.listen run.startAgent run.talkWith .catch} own{4} depth{4} reach{12} weight{66}
+run.workWith exits{ask,end,fault,value} faults{?} reads{} writes{} calls{run.bringIn,run.startAgent,run.talkWith,run.wishFor,slot:host.listen} uses{} needs{await,given} tables{} tree{?? if(run.bringIn && if) fn(.then(run.wishFor) .catch) slot:host.listen run.startAgent run.talkWith .catch} own{4} depth{4} reach{11} weight{64}
 saves.bring exits{value} faults{?} reads{} writes{} calls{saves.git,saves.merge,saves.write,slot:saves.once,slot:saves.open,slot:saves.project} uses{} needs{await} tables{} tree{slot:saves.project slot:saves.open saves.write ?? if saves.merge if saves.git .map slot:saves.once saves.write ??} own{2} depth{2} reach{7} weight{7}
 saves.git exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given,node,signal} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 saves.keep exits{value} faults{} reads{} writes{} calls{saves.git} uses{} needs{await,given,node,signal} tables{} tree{if saves.git} own{1} depth{1} reach{1} weight{1}
@@ -475,7 +481,7 @@ view src/page/view/parts.tsx#Say reads{} runs{src/page/contract.ts#api/thread.te
 view src/page/view/parts.tsx#Write reads{?} runs{hand.change}
 view src/page/view/thread.tsx#Back reads{?} runs{}
 view src/page/view/thread.tsx#Change reads{} runs{hand.edit,src/page/contract.ts#api/thread.tell}
-view src/page/view/thread.tsx#Grows reads{page.grows.of} runs{}
+view src/page/view/thread.tsx#Grows reads{page.grows.of,page.threads.of} runs{}
 view src/page/view/thread.tsx#More reads{?} runs{hand.change,hand.send}
 view src/page/view/thread.tsx#Own reads{?} runs{hand.clear,src/page/contract.ts#api/thread.tell}
 view src/page/view/thread.tsx#Story reads{?} runs{hand.earlier}
@@ -499,8 +505,8 @@ capsule folders exports{git=folders.git,has=folders.has,newest=folders.newest,op
 capsule gate exports{open=gate.open,openWay=gate.openWay} governs{} config{dir,git,providers,signIn,wire} hooks{}
 capsule github exports{tasksApp=github.tasksApp} governs{} config{admit,api,file,known,paper,person,site,url,wire} hooks{start}
 capsule hand exports{change=hand.change,clear=hand.clear,copy=hand.copy,drafts=hand.drafts,earlier=hand.earlier,edit=hand.edit,editing=hand.editing,look=hand.look,send=hand.send} governs{} config{paste,shelf} hooks{start}
-capsule harness exports{find=harness.find,follow=harness.follow,grow=harness.grow,hostLooked=harness.hostLooked,hostSays=harness.hostSays,hostStarts=harness.hostStarts,machines=harness.machines,next=harness.next,press=harness.press,pressed=harness.pressed,read=harness.read,row=thread.rowOf,send=harness.send,state=harness.state,tell=harness.tell,wait=harness.wait,why=harness.why} governs{} config{acts,agent,hosts,limits,list,live,queue,rule,threads,timers} hooks{start}
-capsule host exports{} governs{} config{agents,bring,grow,listen,name,next,read,save,says,starts,wait} hooks{start}
+capsule harness exports{find=harness.find,follow=harness.follow,grow=harness.grow,hostLooked=harness.hostLooked,hostSays=harness.hostSays,hostStarts=harness.hostStarts,machines=harness.machines,next=harness.next,now=harness.now,press=harness.press,pressed=harness.pressed,read=harness.read,row=thread.rowOf,send=harness.send,state=harness.state,tell=harness.tell,wait=harness.wait,why=harness.why} governs{} config{acts,agent,hosts,limits,list,live,queue,rule,threads,timers} hooks{start}
+capsule host exports{} governs{} config{agents,bring,grow,listen,name,next,now,read,save,says,starts,wait} hooks{start}
 capsule kit exports{find=kit.find,install=kit.install,load=kit.load,look=kit.look} governs{} config{arch,dir,get,given,parts,there} hooks{}
 capsule lock exports{} governs{} config{file} hooks{start}
 capsule memory exports{limits=memory.limits,list=memory.list,live=memory.live,queue=memory.queue,threads=memory.threads,timers=memory.timers} governs{} config{yard} hooks{}
@@ -543,4 +549,4 @@ serve cmds/serve.ts#thread.tell runs{desk.tellThread} onStart{desk.signedIn} onS
 outside . files{1} lines{36}
 outside docs files{10} lines{699}
 outside model files{16} lines{1581}
-outside tests files{33} lines{5395}
+outside tests files{33} lines{5575}

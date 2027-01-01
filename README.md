@@ -189,6 +189,7 @@ Scan the picture with the camera. The link works once, in the next 10 minutes. T
 
 - **The list shows first what needs you,** then what is new, then the rest.
 - **In a thread** you answer, send the next task, or tell the agent something now. You can change, move or drop a task that waits.
+- **You see what the agent does now:** its words while it writes them, the tool that it calls, or the last words of its thinking.
 - **No connection?** The page says so. What you wrote stays, and it counts once, also when you send it two times.
 - **Lost the phone?** `turnyard phones` shows who is signed in, and `turnyard phones --forget <id>` signs it out.
 - On a wide screen, the list stays beside the thread.
