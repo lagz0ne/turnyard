@@ -12,11 +12,12 @@ import { push } from "@/agents/push";
 import { script } from "@/agents/script";
 import { host } from "@/host";
 import { accounts } from "@/host/accounts";
+import { bases } from "@/host/bases";
 import { boxes } from "@/host/boxes";
 import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
-import { projects, projectShape } from "@/host/projects";
+import { type Project, projects, projectShape } from "@/host/projects";
 import { remote } from "@/host/remote";
 import { saves } from "@/host/saves";
 import { wishes } from "@/host/wishes";
@@ -34,9 +35,17 @@ const KEY = "the key";
 /** The sign-in of the account. No container may see it. */
 export const TOKEN = "sk-ant-oat01-false";
 
-const projectOf = (what: { repo?: string; hosts?: string[]; image?: string; rule?: Rule }) => {
-  const { repo, hosts, image, rule: push = "yes" } = what;
-  return projectShape.parse({ repo, hosts, image, push, account: "work" });
+type What = {
+  repo?: string;
+  hosts?: string[];
+  image?: string;
+  rule?: Rule;
+  base?: Project["base"];
+};
+
+const projectOf = (what: What) => {
+  const { repo, hosts, image, base, rule: push = "yes" } = what;
+  return projectShape.parse({ repo, hosts, image, base, push, account: "work" });
 };
 
 const providerOf = ({ claude = "http://127.0.0.1:9" }: { claude?: string }) => claude;
@@ -64,6 +73,7 @@ export const makeHouse = async (
     /** What its container can reach. */
     hosts?: string[];
     image?: string;
+    base?: Project["base"];
     /** The sign-in of its account, in place of a plan. */
     token?: string;
     /** What the command `docker` gets, in place of the real one. */
@@ -79,12 +89,6 @@ export const makeHouse = async (
   const machine = { PATH: process.env.PATH, ...options.docker };
   const tool = docker({ home, env: machine });
   const place = folders({ home, once: tool.once });
-  const safe = saves({
-    project: work.find,
-    open: place.open,
-    has: place.has,
-    once: tool.once,
-  });
   const wanted = wishes();
   const origin = remote({
     home,
@@ -102,6 +106,23 @@ export const makeHouse = async (
     token: signIns.read,
     git: origin.serve,
   });
+  const ground = bases({
+    home,
+    door: way,
+    project: work.find,
+    way: watched.openWay,
+    once: tool.once,
+    git: place.git,
+    newest: place.newest,
+    has: place.has,
+    place: place.open,
+  });
+  const safe = saves({
+    project: work.find,
+    open: ground.open,
+    has: place.has,
+    once: tool.once,
+  });
   const inside = boxes({
     command: tool.command,
     ready: tool.ready,
@@ -109,7 +130,7 @@ export const makeHouse = async (
     door: way,
     env: machine,
     project: work.find,
-    place: place.open,
+    place: ground.open,
     gate: watched.open,
   });
   const program = kit({});
@@ -170,6 +191,7 @@ export const makeHouse = async (
     tool,
     place,
     safe,
+    ground,
     wanted,
     origin,
     signIns,

@@ -6,6 +6,7 @@ import { z } from "zod/mini";
 
 import type { Thread } from "@/thread/shapes";
 
+import type { Work } from "./docker";
 import type { Place } from "./folders";
 import type { Grant, Pass } from "./gate";
 import type { Project } from "./projects";
@@ -23,7 +24,9 @@ const commandSlot = tag<Operation.Handle<Promise<string>, { args: string[] }>>({
 
 const readySlot = tag<Operation.Handle<Promise<void>, { image: string }>>({ label: "boxes.ready" });
 
-const flagsSlot = tag<Operation.Handle<string[], { name: string; mounts: string[] }>>({
+const flagsSlot = tag<
+  Operation.Handle<string[], { name: string; mounts: string[]; work?: Work | undefined }>
+>({
   label: "boxes.flags",
 });
 
@@ -33,10 +36,13 @@ const door = tag<string>({ label: "boxes.door" });
 const projectSlot = tag<Operation.Handle<Project, { name: string }>>({ label: "boxes.project" });
 
 const placeSlot = tag<
-  Operation.Handle<Promise<Place>, { thread: Thread; repo?: string | undefined; image: string }>
+  Operation.Handle<
+    Promise<Place>,
+    { thread: Thread; repo?: string | undefined; image: string; until?: AbortSignal | undefined }
+  >
 >({ label: "boxes.place" });
 
-const gateSlot = tag<Operation.Handle<Promise<Pass>, { grant: Grant }>>({
+const gateSlot = tag<Operation.Handle<Promise<Pass>, { grant: Required<Grant> }>>({
   label: "boxes.gate",
 });
 
@@ -46,7 +52,7 @@ const GRACE = 5000;
 const PORT = 4000;
 
 /** In the container, this port is the door. Tools know addresses, not files. */
-const ENTRY = `socat TCP-LISTEN:${PORT},bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:/gate/gate.sock 2>/dev/null &
+export const ENTRY = `socat TCP-LISTEN:${PORT},bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:/gate/gate.sock 2>/dev/null &
 exec "$0" "$@"`;
 
 export type Program = {
@@ -68,7 +74,6 @@ const start = operation({
   run: (deps, { input: { name, image, place, program } }): ChildProcessWithoutNullStreams => {
     const { command, args } = program;
     const mounts = [
-      `${place.work}:/work`,
       `${place.state}:/home/agent`,
       `${deps.door}:/gate:ro`,
       `${dirname(command)}:/opt/agent:ro`,
@@ -80,7 +85,7 @@ const start = operation({
       ([key, value]) => value !== undefined && !["HOME", "PATH"].includes(key),
     );
     const flags = [
-      ...deps.flags.run({ input: { name, mounts } }),
+      ...deps.flags.run({ input: { name, mounts, work: place.work } }),
       "--interactive",
       "--env=HOME=/home/agent",
       // Only the names: each user of this machine can read the words of a command.
@@ -118,6 +123,24 @@ const end = operation({
       clearTimeout(late);
     }
     await remove();
+  },
+});
+
+/** Each program in a container finds the gate with these. */
+export const proxyEnv = operation({
+  label: "boxes.proxyEnv",
+  input: z.object({ pass: z.string() }),
+  run: (_, { input: { pass } }) => {
+    const proxy = `http://run:${pass}@127.0.0.1:${PORT}`;
+    return {
+      LANG: "C.UTF-8",
+      HTTPS_PROXY: proxy,
+      HTTP_PROXY: proxy,
+      https_proxy: proxy,
+      http_proxy: proxy,
+      NO_PROXY: "127.0.0.1",
+      no_proxy: "127.0.0.1",
+    };
   },
 });
 
@@ -165,30 +188,33 @@ export type Box = {
 /** A container for one run of a thread. */
 const open = operation({
   label: "boxes.open",
-  input: z.object({ thread: z.custom<Thread>() }),
+  input: z.object({
+    thread: z.custom<Thread>(),
+    until: z.optional(z.instanceof(AbortSignal)),
+  }),
   depends: {
     ready: readySlot.required,
     project: projectSlot.required,
     place: placeSlot.required,
     gate: gateSlot.required,
+    proxyEnv,
     gitEnv,
     start,
     end,
   },
-  run: async (deps, { input: { thread }, random }): Promise<Box> => {
+  run: async (deps, { input: { thread, until }, random }): Promise<Box> => {
     const { repo, account, hosts, image } = deps.project.run({ input: { name: thread.project } });
     await deps.ready.run({ input: { image } });
-    const place = await deps.place.run({ input: { thread, repo, image } });
+    const place = await deps.place.run({ input: { thread, repo, image, until } });
     const {
       pass,
       kind,
       end: endPass,
     } = await deps.gate.run({
-      input: { grant: { account, hosts, thread } },
+      input: { grant: { hosts, run: { account, thread } } },
     });
 
     const name = `turnyard-${random.uuid()}`;
-    const proxy = `http://run:${pass}@127.0.0.1:${PORT}`;
     const url = `http://127.0.0.1:${PORT}`;
     let child: ChildProcessWithoutNullStreams | undefined;
     let ending: Promise<void> | undefined;
@@ -204,13 +230,7 @@ const open = operation({
       env: {
         ...place.env,
         ...deps.gitEnv.run({ input: { code: place.code, url, pass } }),
-        LANG: "C.UTF-8",
-        HTTPS_PROXY: proxy,
-        HTTP_PROXY: proxy,
-        https_proxy: proxy,
-        http_proxy: proxy,
-        NO_PROXY: "127.0.0.1",
-        no_proxy: "127.0.0.1",
+        ...deps.proxyEnv.run({ input: { pass } }),
       },
       start: (program) => (child = deps.start.run({ input: { name, image, place, program } })),
       end: () => {

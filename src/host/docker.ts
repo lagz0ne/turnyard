@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { userInfo } from "node:os";
 import { promisify } from "node:util";
 
@@ -10,6 +11,17 @@ import { z } from "zod/mini";
 /** The folder of this server. Its containers have it as their label. */
 const home = tag<string>({ label: "docker.home" });
 
+/** Two folders that a container sees as one. It reads `base`, and what it writes goes into `files`. */
+export type Layers = {
+  readonly base: string;
+  readonly files: string;
+  /** Linux needs it for its own work. It is on the same disk. */
+  readonly work: string;
+};
+
+/** What a container sees as /work. */
+export type Work = string | Layers;
+
 /** What the command gets of the environment. */
 const env = tag<Readonly<Record<string, string | undefined>>>({ label: "docker.env" });
 
@@ -18,11 +30,16 @@ const SHORT = 120_000;
 
 const command = operation({
   label: "docker.command",
-  input: z.object({ args: z.array(z.string()), fault: z.optional(z.string()) }),
+  input: z.object({
+    args: z.array(z.string()),
+    fault: z.optional(z.string()),
+    /** More for its environment: the words of a command are no place for a pass. */
+    more: z.optional(z.record(z.string(), z.string())),
+  }),
   depends: { env: env.required },
-  run: async ({ env }, { input: { args, fault = "Docker does not work here." } }) => {
+  run: async ({ env }, { input: { args, fault = "Docker does not work here.", more } }) => {
     const { stdout } = await promisify(execFile)("docker", args, {
-      env,
+      env: { ...env, ...more },
       maxBuffer: 64 * 1024 * 1024,
     }).catch((error: unknown) => {
       const said = z.object({ stderr: z.string() }).safeParse(error);
@@ -75,18 +92,47 @@ const ready = operation({
   },
 });
 
+/** How a container gets /work. Docker makes one folder of two layers, so this server needs no rights
+ * for it. Each thread has one volume, also when two containers use it at the same time. */
+const workFlag = operation({
+  label: "docker.workFlag",
+  input: z.object({ work: z.custom<Work>(), looks: z.boolean() }),
+  depends: { home: home.required },
+  run: ({ home }, { input: { work, looks } }) => {
+    if (typeof work === "string") return ["--volume", `${work}:/work${looks ? ":ro" : ""}`];
+
+    const { base, files, work: own } = work;
+    const name = createHash("sha256").update(files).digest("hex").slice(0, 24);
+    const all = [
+      ["type=volume", `src=turnyard-${name}`, "dst=/work"],
+      ["volume-driver=local", `volume-label=turnyard=${home}`],
+      ["volume-opt=type=overlay", "volume-opt=device=overlay"],
+      [`"volume-opt=o=lowerdir=${base},upperdir=${files},workdir=${own}"`],
+      looks ? ["readonly"] : [],
+    ];
+    return ["--mount", all.flat().join(",")];
+  },
+});
+
+const workIn = {
+  work: z.optional(z.custom<Work>()),
+  /** It cannot write in /work. */
+  looks: z.optional(z.boolean()),
+};
+
 /** What each container gets: no network, no rights, and our label. */
 const flags = operation({
   label: "docker.flags",
-  input: z.object({ name: z.string(), mounts: z.array(z.string()) }),
-  depends: { home: home.required },
-  run: ({ home }, { input: { name, mounts } }) => {
+  input: z.object({ name: z.string(), mounts: z.array(z.string()), ...workIn }),
+  depends: { home: home.required, workFlag },
+  run: ({ home, workFlag }, { input: { name, mounts, work, looks = false } }) => {
     const { uid, gid } = userInfo();
     return [
       ["--rm", "--init", "--pull=never", "--network=none"],
       ["--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=4096"],
       ["--name", name, "--label", `turnyard=${home}`, "--user", `${uid}:${gid}`],
       ["--workdir=/work"],
+      work === undefined ? [] : workFlag.run({ input: { work, looks } }),
       mounts.flatMap((mount) => ["--volume", mount]),
     ].flat();
   },
@@ -100,24 +146,35 @@ const once = operation({
     mounts: z.array(z.string()),
     script: z.string(),
     args: z.array(z.string()),
+    ...workIn,
+    /** It gets this time, in place of two minutes. */
+    limit: z.optional(z.number()),
+    env: z.optional(z.record(z.string(), z.string())),
+    fault: z.optional(z.string()),
+    /** It ends at once when this is over. */
+    until: z.optional(z.instanceof(AbortSignal)),
   }),
   depends: { ready, flags, command },
   run: async ({ ready, flags, command }, { input, clock, random }) => {
-    const { image, mounts, script, args } = input;
+    const { image, mounts, script, args, work, looks, limit = SHORT, env = {}, until } = input;
+    const { fault = "A step with the files failed." } = input;
     await ready.run({ input: { image } });
     const name = `turnyard-${random.uuid()}`;
     const over = new AbortController();
-    const late = clock.sleep(SHORT, over.signal).then(
-      () => command.run({ input: { args: ["rm", "--force", name] } }),
-      () => undefined,
-    );
+    const stop = () => command.run({ input: { args: ["rm", "--force", name] } });
+    const late = clock.sleep(limit, over.signal).then(stop, () => undefined);
+    const gone = () => void stop().catch(() => undefined);
+    until?.addEventListener("abort", gone, { once: true });
 
     try {
-      const all = ["run", ...flags.run({ input: { name, mounts } }), image, "sh", "-c", script];
-      return await command.run({
-        input: { args: [...all, "sh", ...args], fault: "A step with the files failed." },
-      });
+      until?.throwIfAborted();
+      const box = flags.run({ input: { name, mounts, work, looks } });
+      // Only the names, as the values are in the environment.
+      const names = Object.keys(env).flatMap((key) => ["--env", key]);
+      const all = ["run", ...box, ...names, image, "sh", "-c", script, "sh", ...args];
+      return await command.run({ input: { args: all, fault, more: env } });
     } finally {
+      until?.removeEventListener("abort", gone);
       over.abort();
       await late;
     }

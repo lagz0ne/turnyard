@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
@@ -8,6 +8,8 @@ import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { Thread } from "@/thread/shapes";
+
+import type { Work } from "./docker";
 
 // Each thread has its own folder, so two agents never write in one place. A folder is a small Git
 // clone: it reads the old objects from the store of its repository, and writes only its own.
@@ -17,7 +19,19 @@ const home = tag<string>({ label: "folders.home" });
 /** A short script in a container of its own. */
 export type Once = Operation.Handle<
   Promise<string>,
-  { image: string; mounts: string[]; script: string; args: string[] }
+  {
+    image: string;
+    /** What it sees as /work. With `looks`, it cannot write there. */
+    work?: Work | undefined;
+    looks?: boolean | undefined;
+    mounts: string[];
+    script: string;
+    args: string[];
+    env?: Record<string, string> | undefined;
+    limit?: number | undefined;
+    fault?: string | undefined;
+    until?: AbortSignal | undefined;
+  }
 >;
 
 const onceSlot = tag<Once>({ label: "folders.once" });
@@ -85,7 +99,7 @@ const make = operation({
 /** What a thread has on this machine. */
 export type Place = {
   /** The files of its work. */
-  readonly work: string;
+  readonly work: Work;
   /** The home folder of its agent. It stays between runs. */
   readonly state: string;
   /** The same of the thread that it branched from. */
@@ -170,7 +184,9 @@ const paths = operation({
     const name = dirOf.run({ input: { id: thread.id } });
     const from = thread.origin && dirOf.run({ input: { id: thread.origin.thread } });
     return {
-      work: join(home, "threads", name),
+      // A folder of its own, or a layer over a base.
+      plain: join(home, "threads", name),
+      layer: join(home, "layers", name),
       state: join(home, "agents", name),
       own: join(home, "own", name),
       origin: from && join(home, "agents", from),
@@ -232,6 +248,75 @@ git read-tree -u --reset "$save"
 if [ -n "$head" ]; then git read-tree "$head"; else git read-tree --empty; fi
 git update-index -q --refresh || true`;
 
+/** The newest commit of a repository, and the store that has it. */
+const newest = operation({
+  label: "folders.newest",
+  input: z.object({ project: z.string(), repo: z.string() }),
+  depends: { storesOf, openStores, git },
+  run: async ({ storesOf, openStores, git }, { input }) => {
+    const { code = "", saves } = storesOf.run({ input });
+    await openStores.run({ input: { repo: input.repo, code, saves } });
+    await git.run({ input: { args: ["-C", code, "fetch", "--quiet", "--prune"] } });
+    return { code, commit: await git.run({ input: { args: ["-C", code, "rev-parse", "HEAD"] } }) };
+  },
+});
+
+/** A base, for a thread that has no folder yet. */
+export type Base = {
+  /** Its files. Nobody writes there. */
+  readonly files: string;
+  /** The commit that it was made from, and the one that the thread starts with. */
+  readonly made: string;
+  readonly commit: string;
+};
+
+/** From the commit of a base to the newest one. Only the changed files go into the own layer. */
+const TO_NEWEST = `set -eu
+git fetch --quiet --prune origin
+git remote set-head origin --auto > /dev/null
+git reset --quiet --hard "$1"
+shift
+`;
+
+const markShape = z.object({ files: z.string(), layer: z.string() });
+
+/** The layers of a thread. None: it has a plain folder, or none yet. */
+const layersOf = operation({
+  label: "folders.layersOf",
+  input: z.object({ layer: z.string() }),
+  run: async (_, { input: { layer } }): Promise<Work | undefined> => {
+    const mark = await readFile(join(layer, "mark"), "utf8").catch(() => undefined);
+    if (mark === undefined) return undefined;
+    const { files, layer: own } = markShape.parse(JSON.parse(mark));
+    return { base: files, files: join(layer, own, "files"), work: join(layer, own, "work") };
+  },
+});
+
+/** A new layer over a base. It counts when its mark is there. */
+const layOver = operation({
+  label: "folders.layOver",
+  input: z.object({
+    layer: z.string(),
+    base: z.custom<Base>(),
+    fill: z.custom<(work: Work, before: string) => Promise<void>>(),
+  }),
+  run: async (_, { input: { layer, base, fill }, random }): Promise<Work> => {
+    const own = random.uuid();
+    const work = {
+      base: base.files,
+      files: join(layer, own, "files"),
+      work: join(layer, own, "work"),
+    };
+    for (const dir of [work.files, work.work]) await mkdir(dir, { recursive: true });
+    await fill(work, base.made === base.commit ? "" : TO_NEWEST);
+
+    const mark = join(layer, own, "mark");
+    await writeFile(mark, JSON.stringify({ files: base.files, layer: own }));
+    await rename(mark, join(layer, "mark"));
+    return work;
+  },
+});
+
 /** A new folder with the newest commit of the repository. With none, it is empty. */
 const fresh = operation({
   label: "folders.fresh",
@@ -250,32 +335,50 @@ const fresh = operation({
   },
 });
 
+/** The files of a thread, when it has a folder on this machine. */
+const workOf = operation({
+  label: "folders.workOf",
+  input: z.object({ plain: z.string(), layer: z.string() }),
+  depends: { isThere, layersOf },
+  run: async ({ isThere, layersOf }, { input: { plain, layer } }): Promise<Work | undefined> => {
+    const there = await isThere.run({ input: { path: plain } });
+    return there ? plain : layersOf.run({ input: { layer } });
+  },
+});
+
 /** The place of a thread. The first time, its folder is new, or it has the files of the save that
  * the thread branched from. */
 const open = operation({
   label: "folders.open",
-  input: z.object({ ...placeIn, image: z.string() }),
-  depends: { fresh, isThere, nameOf, paths, openStores, once: onceSlot.required },
-  run: async (deps, { input: { thread, repo, image } }): Promise<Place> => {
-    const all = deps.paths.run({ input: { thread, repo } });
-    const { work, state, own, saves, code } = all;
-    for (const dir of [dirname(work), state, own]) await mkdir(dir, { recursive: true });
+  input: z.object({ ...placeIn, image: z.string(), base: z.optional(z.custom<Base>()) }),
+  depends: { fresh, workOf, layOver, nameOf, paths, openStores, once: onceSlot.required },
+  run: async (deps, { input: { thread, repo, image, base } }): Promise<Place> => {
+    const { plain, layer, ...all } = deps.paths.run({ input: { thread, repo } });
+    const { state, own, saves, code } = all;
+    for (const dir of [dirname(plain), state, own]) await mkdir(dir, { recursive: true });
     await deps.openStores.run({ input: { repo, code, saves } });
 
     const reads = code === undefined ? [saves] : [code, saves];
     // It can look at the save of another thread.
     const sees = { GIT_ALTERNATE_OBJECT_DIRECTORIES: join(saves, "objects") };
     const place = { ...all, reads, env: { ...(await deps.nameOf.run()), ...sees } };
-    if (await deps.isThere.run({ input: { path: work } })) return place;
+    const work = await deps.workOf.run({ input: { plain, layer } });
+    if (work !== undefined) return { ...place, work };
 
     const save = thread.origin?.save;
-    const fromSave = async (half: string) => {
-      const mounts = [`${half}:/work`, ...reads.map((path) => `${path}:${path}:ro`)];
-      const args = [save ?? "", saves];
-      await deps.once.run({ input: { image, mounts, script: FROM_SAVE, args } });
+    const fill = async (half: Work, before: string) => {
+      const script = before + (save ? FROM_SAVE : "");
+      if (!script) return;
+      const mounts = reads.map((path) => `${path}:${path}:ro`);
+      // The script of a base reads a commit, and the one of a save takes that and a store.
+      const args = before ? [base?.commit ?? "", save ?? "", saves] : [save ?? "", saves];
+      await deps.once.run({ input: { image, work: half, mounts, script, args } });
     };
-    await deps.fresh.run({ input: { work, code, fill: save ? fromSave : undefined } });
-    return place;
+    if (base) return { ...place, work: await deps.layOver.run({ input: { layer, base, fill } }) };
+
+    const fromSave = (half: string) => fill(half, "");
+    await deps.fresh.run({ input: { work: plain, code, fill: save ? fromSave : undefined } });
+    return { ...place, work: plain };
   },
 });
 
@@ -283,9 +386,9 @@ const open = operation({
 const has = operation({
   label: "folders.has",
   input: z.object({ thread: z.custom<Thread>() }),
-  depends: { paths, isThere },
-  run: ({ paths, isThere }, { input }) =>
-    isThere.run({ input: { path: paths.run({ input }).work } }),
+  depends: { paths, workOf },
+  run: async ({ paths, workOf }, { input }) =>
+    (await workOf.run({ input: paths.run({ input }) })) !== undefined,
 });
 
 export const folders = capsule({
@@ -295,5 +398,5 @@ export const folders = capsule({
     /** Runs a script in a container: files of an agent never meet the Git of this machine. */
     once: onceSlot.required,
   },
-  exports: { open, has, store, git },
+  exports: { open, has, newest, store, git },
 });

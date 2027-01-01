@@ -2,7 +2,7 @@
 
 You write tasks. Coding agents do them, one at a time in each thread. What needs you comes back to you.
 
-**Built:** the core, the API and the command line (step 1), and the first part of step 2: the real Claude Code, in a container for each thread, with a gate that keeps your sign-in, a save of its files after each run, and a Git push that waits for your yes. A shared base and subagents come next. See [SPEC.md](SPEC.md) for all steps.
+**Built:** the core, the API and the command line (step 1), and the first part of step 2: the real Claude Code, in a container for each thread, with one shared base of packages, with a gate that keeps your sign-in, a save of its files after each run, and a Git push that waits for your yes. Subagents come next. See [SPEC.md](SPEC.md) for all steps.
 
 ## Install
 
@@ -68,7 +68,18 @@ It takes the token of `claude setup-token` too, for your own plan on your own ma
 }
 ```
 
-**4. Start.** A thread is in the project `home` if you do not say `--project`:
+**4. Say how to install the packages.** You can leave this out. With it, a new thread starts with them at once:
+
+```json
+"base": {
+  "run": "bun install",
+  "files": ["bun.lock"]
+}
+```
+
+The server runs this once, in a container. All threads read the result, and each one writes only in its own layer. When `bun.lock` changes in the newest commit, the next new thread gets a new base.
+
+**5. Start.** A thread is in the project `home` if you do not say `--project`:
 
 ```sh
 TURNYARD_AGENT=claude turnyard serve
@@ -82,6 +93,7 @@ turnyard send shop --wait \
 | `repo`       | The Git repository of its threads: an address or a path.                           | empty folders        |
 | `account`    | Who pays: the name from `turnyard login`.                                          | you must name one    |
 | `hosts`      | What a container can reach over HTTPS. For another port: `"localhost:5432"`.       | `registry.npmjs.org` |
+| `base`       | What each new thread starts with: a command, and the files that name the packages. | only the code        |
 | `push`       | `git push` of an agent: `ask` you, `yes` or `no`.                                  | `ask`                |
 | `image`      | Its container. Start your own `FROM turnyard`, so that it has what an agent needs. | `turnyard`           |
 
@@ -149,3 +161,7 @@ bun run test    # only the tests
 ```
 
 The tests stop the whole server at each call that it makes, in three ways. They also kill the real program in the middle of its work. The real Claude Code runs in them too, with a model that plays a script, so they cost nothing and need no account. They need Docker and the image.
+
+## Licence
+
+There is none. You can read the code. All rights stay with its author.

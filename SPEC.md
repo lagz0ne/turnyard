@@ -202,7 +202,7 @@ Text that still grows is not a line. The host sends it each 0.2 seconds, and the
 
 **A folder has two layers.**
 
-- **Base:** the code of one commit, with its packages installed. A host makes it once. Nobody can write to it, so all threads on the host share it.
+- **Base:** the code, with its packages installed. A host makes it once. Nobody can write to it, so all threads on the host share it.
 - **Own layer:** what this thread changed. It starts empty, so a new thread starts at once.
 
 **After each run, the host saves the folder.** A save is a Git commit with our name on it. It does not touch your Git branch. It holds only the changed files, and they go to our server too. So a dead machine does not take your work with it.
@@ -223,7 +223,7 @@ take({ from: "shop-1a", to: "shop-1" })
 | Thing | Where | Who writes |
 |---|---|---|
 | Git store of a project | One on each host. | Only the host program. |
-| Base | One for each commit and lock file, on the host. | Only the host program, once. |
+| Base | One for each set of packages, on the host. | Only the host program, once. |
 | Own layer | One for each thread, on a disk that lives longer than the container. | The agent. |
 | Saves | In the Git store, and as a small pack in the `files` slot. | Only the host program. |
 | Copies that you add, and what `give` hands out | In the `files` slot, under their hash. | The server. |
@@ -245,7 +245,8 @@ type Save = {
 ```
 
 - On Linux the two layers are an overlay mount. On other machines the folder is a copy-on-write copy.
-- Nothing may change a base while a thread uses it. A new commit or lock file makes a new base, and new threads use it. The host makes it in the background.
+- The project says which command installs the packages, and which files name them. When one of these files changes in the newest commit, the next new thread waits for a new base.
+- Nothing may change a base while a thread uses it. When only the code is newer, a new thread starts from the same base, and the changed files go into its own layer.
 - An agent that installs a package writes into its own layer.
 - The container has its own `.git`. It reads old objects from the Git store of the host, and cannot write there.
 - The host saves with its own index and settings, in a container. It never runs Git with the settings from the agent's folder, because they can hold commands.

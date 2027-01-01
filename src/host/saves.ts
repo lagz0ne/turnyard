@@ -131,13 +131,10 @@ const write = operation({
   run: async ({ once, keep }, { input }): Promise<Saved | undefined> => {
     const { thread, image, place, before = "", also = "" } = input;
     const { work, own, reads } = place;
-    const mounts = [
-      `${work}:/work:ro`,
-      `${own}:/own`,
-      ...reads.map((path) => `${path}:${path}:ro`),
-    ];
+    const mounts = [`${own}:/own`, ...reads.map((path) => `${path}:${path}:ro`)];
     const args = [before, also, String(LEFT), ...reads];
-    const take = () => once.run({ input: { image, mounts, script: SAVE, args } });
+    const take = () =>
+      once.run({ input: { image, work, looks: true, mounts, script: SAVE, args } });
     const said = await take().catch(async () => {
       // Its index can be broken. It is only there to be fast.
       await rm(join(own, "index"), { force: true });
@@ -225,9 +222,9 @@ const bring = operation({
     const names = await deps.git.run({
       input: { store, args: ["diff-tree", "-r", "-z", "--name-only", ours, tree] },
     });
-    const mounts = [`${work}:/work`, `${own}:/own`, ...reads.map((path) => `${path}:${path}:ro`)];
+    const mounts = [`${own}:/own`, ...reads.map((path) => `${path}:${path}:ro`)];
     await deps.once.run({
-      input: { image, mounts, script: WRITE, args: [ours, tree, ...reads] },
+      input: { image, work, mounts, script: WRITE, args: [ours, tree, ...reads] },
     });
     const saved = await deps.write.run({
       input: { thread, image, place, before: ours, also: theirs },

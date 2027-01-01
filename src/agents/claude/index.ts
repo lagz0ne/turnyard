@@ -26,7 +26,9 @@ import { answersFor } from "./person";
 /** None: the one that Claude Code takes by itself. */
 const model = tag<string | undefined>({ label: "claude.model", default: undefined });
 
-const boxSlot = tag<Operation.Handle<Promise<Box>, { thread: Thread }>>({
+const boxSlot = tag<
+  Operation.Handle<Promise<Box>, { thread: Thread; until?: AbortSignal | undefined }>
+>({
   label: "claude.box",
 });
 
@@ -363,7 +365,7 @@ const play = operation({
     const { thread, lines, until } = input;
     const { session = random.uuid() } = thread;
     const kit = await deps.kit.run();
-    const box = await deps.box.run({ input: { thread } });
+    const box = await deps.box.run({ input: { thread, until } });
     try {
       const known = await deps.findSession.run({ input: { state: box.state, session } });
       const start = await deps.startOf.run({

@@ -1,7 +1,9 @@
 import { mkdtemp, readdir, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 
 import { exits } from "@tinkered/cli/test";
 import { capsule, createScope, operation } from "@tinkered/core";
@@ -60,7 +62,7 @@ const begin = async (provider: string) => {
   const save = (name: string, token: string) => scope.run(signIns.save, { input: { name, token } });
   const open = (account: string, id = "a") =>
     scope.run(door.open, {
-      input: { grant: { account, hosts: [], thread: { id, project: "home" } } },
+      input: { grant: { hosts: [], run: { account, thread: { id, project: "home" } } } },
     });
   const call = (pass: string, path = "/v1/messages", as = `Bearer ${pass}`, key = "mine") =>
     fetch(`http://gate${path}`, {
@@ -70,7 +72,8 @@ const begin = async (provider: string) => {
       redirect: "manual",
       headers: { authorization: as, "x-api-key": key, "anthropic-beta": "b" },
     });
-  return { home, save, open, call };
+  const bare = (hosts: string[]) => scope.run(door.openWay, { input: { hosts } });
+  return { home, save, open, call, bare };
 };
 
 test("an account has a name, and a key or the token of a plan", async () => {
@@ -160,4 +163,31 @@ test("when Git breaks, the container hears why", async () => {
 
   const { pass: late } = await open("work", "late");
   await expect(call(late, "/git/git-receive-pack").then((one) => one.text())).rejects.toThrow();
+});
+
+test("a pass with no account gets only the listed addresses", async () => {
+  const { url, got } = makeProvider(() => Response.json({}));
+  const { home, call, bare } = await begin(url);
+  const far = createServer((socket) => socket.end("far"));
+  const port = await new Promise<number>((resolve) => {
+    far.listen(0, "127.0.0.1", () =>
+      resolve(z.object({ port: z.number() }).parse(far.address()).port),
+    );
+  });
+  closers.push(() => far.close());
+
+  const { pass } = await bare([`127.0.0.1:${port}`]);
+  expect((await call(pass)).status).toBe(401);
+  expect(got).toEqual([]);
+
+  const through = async (to: string) => {
+    const socket = connect(join(home, "gate", "gate.sock"));
+    const words = Buffer.from(`run:${pass}`).toString("base64");
+    socket.write(
+      `CONNECT ${to} HTTP/1.1\r\nHost: ${to}\r\nProxy-Authorization: Basic ${words}\r\n\r\n`,
+    );
+    return text(socket);
+  };
+  expect(await through(`127.0.0.1:${port}`)).toMatch(/200 OK[^]*far$/);
+  expect(await through("127.0.0.1:1")).toContain("403");
 });

@@ -35,10 +35,12 @@ const gitSlot = tag<
   Operation.Handle<Promise<void>, { ask: IncomingMessage; answer: ServerResponse; thread: Caller }>
 >({ label: "gate.git" });
 
+type Run = { readonly account: string; readonly thread: Caller };
+
 export type Grant = {
-  readonly account: string;
   readonly hosts: readonly string[];
-  readonly thread: Caller;
+  /** Whose run it is, and who pays. None: it gets only the listed addresses. */
+  readonly run?: Run;
 };
 
 type Passes = Map<string, Grant>;
@@ -147,7 +149,7 @@ const sendOn = operation({
 const callIn = {
   ask: z.custom<IncomingMessage>(),
   answer: z.custom<ServerResponse>(),
-  grant: z.custom<Grant>(),
+  run: z.custom<Run>(),
 };
 
 const callGit = operation({
@@ -160,7 +162,7 @@ const callGit = operation({
       input: {
         ask,
         answer,
-        grant: { thread },
+        run: { thread },
       },
       log,
     },
@@ -179,14 +181,14 @@ const callModel = operation({
   label: "gate.callModel",
   input: z.object(callIn),
   depends: { placeOf, sendOn, refuse },
-  run: async ({ placeOf, sendOn, refuse }, { input: { ask, answer, grant } }) => {
+  run: async ({ placeOf, sendOn, refuse }, { input: { ask, answer, run } }) => {
     const url = placeOf.run({ input: { method: ask.method, path: ask.url } });
     if (!url) {
       const why = "The gate has only model calls and Git.";
       return refuse.run({ input: { answer, status: 403, why } });
     }
 
-    const sent = await sendOn.settle({ input: { ask, answer, url, account: grant.account } });
+    const sent = await sendOn.settle({ input: { ask, answer, url, account: run.account } });
     if (sent.status !== "failed") return;
     const why = sent.error instanceof Error ? sent.error.message : "";
     refuse.run({ input: { answer, status: 502, why: `The gate got no answer. ${why}` } });
@@ -208,10 +210,12 @@ const hear = operation({
     const grant =
       grantOf.run({ input: { words: authorization, passes } }) ??
       grantOf.run({ input: { words: `Bearer ${String(key)}`, passes } });
-    if (!grant) return refuse.run({ input: { answer, status: 401, why: "This pass is over." } });
+    if (!grant?.run) {
+      return refuse.run({ input: { answer, status: 401, why: "This pass is over." } });
+    }
 
     const call = ask.url?.startsWith("/git/") ? callGit : callModel;
-    await call.run({ input: { ask, answer, grant } });
+    await call.run({ input: { ask, answer, run: grant.run } });
   },
 });
 
@@ -282,15 +286,27 @@ export type Pass = {
 /** A pass for one run. */
 const open = operation({
   label: "gate.open",
-  input: z.object({ grant: z.custom<Grant>() }),
+  input: z.object({ grant: z.custom<Required<Grant>>() }),
   depends: { passes: door, token: tokenSlot.required, isKey },
   run: async ({ passes, token, isKey }, { input: { grant }, random }): Promise<Pass> => {
     // It has the form of a sign-in, so that an agent works as it does with one.
-    const signIn = await token.run({ input: { name: grant.account } });
+    const signIn = await token.run({ input: { name: grant.run.account } });
     const kind = isKey.run({ input: { token: signIn } }) ? "key" : "plan";
     const pass = `sk-ant-${kind === "key" ? "api03" : "oat01"}-pass-${random.uuid()}`;
     passes.set(pass, grant);
     return { pass, kind, end: () => void passes.delete(pass) };
+  },
+});
+
+/** A pass that gets only the listed addresses: no model, and no Git of ours. */
+const openWay = operation({
+  label: "gate.openWay",
+  input: z.object({ hosts: z.array(z.string()) }),
+  depends: { passes: door },
+  run: async ({ passes }, { input: { hosts }, random }): Promise<Omit<Pass, "kind">> => {
+    const pass = random.uuid();
+    passes.set(pass, { hosts });
+    return { pass, end: () => void passes.delete(pass) };
   },
 });
 
@@ -305,5 +321,5 @@ export const gate = capsule({
     /** The Git remote of each folder. */
     git: gitSlot.required,
   },
-  exports: { open },
+  exports: { open, openWay },
 });

@@ -12,6 +12,7 @@ import { push } from "@/agents/push";
 import { script } from "@/agents/script";
 import { host } from "@/host";
 import { accounts } from "@/host/accounts";
+import { bases } from "@/host/bases";
 import { boxes } from "@/host/boxes";
 import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
@@ -61,12 +62,6 @@ await run(async ({ env, stdout, signal }) => {
   const machine = { PATH, HOME, DOCKER_HOST };
   const tool = docker({ home, env: machine });
   const place = folders({ home, once: tool.once });
-  const safe = saves({
-    project: work.find,
-    open: place.open,
-    has: place.has,
-    once: tool.once,
-  });
   const wanted = wishes();
   const origin = remote({
     home,
@@ -78,6 +73,23 @@ await run(async ({ env, stdout, signal }) => {
   const signIns = accounts({ dir: join(home, "accounts") });
   const way = join(home, "gate");
   const watched = gate({ dir: way, provider, wire: fetch, token: signIns.read, git: origin.serve });
+  const ground = bases({
+    home,
+    door: way,
+    project: work.find,
+    way: watched.openWay,
+    once: tool.once,
+    git: place.git,
+    newest: place.newest,
+    has: place.has,
+    place: place.open,
+  });
+  const safe = saves({
+    project: work.find,
+    open: ground.open,
+    has: place.has,
+    once: tool.once,
+  });
   const inside = boxes({
     command: tool.command,
     ready: tool.ready,
@@ -85,7 +97,7 @@ await run(async ({ env, stdout, signal }) => {
     door: way,
     env: machine,
     project: work.find,
-    place: place.open,
+    place: ground.open,
     gate: watched.open,
   });
   const packed = {
@@ -155,6 +167,7 @@ await run(async ({ env, stdout, signal }) => {
       tool,
       place,
       safe,
+      ground,
       wanted,
       origin,
       signIns,

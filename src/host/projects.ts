@@ -15,6 +15,9 @@ export const projectShape = z.strictObject({
   hosts: z._default(z.array(z.string()), ["registry.npmjs.org"]),
   /** What happens when an agent runs `git push`. */
   push: z._default(z.enum(["ask", "yes", "no"]), "ask"),
+  /** What each new thread starts with. The host runs it once, and all threads share the result. It
+   * runs again when one of these files is another one in the newest commit. */
+  base: z.optional(z.strictObject({ run: z.string(), files: z.array(z.string()) })),
   /** What the agent finds in its container. */
   image: z._default(z.string(), "turnyard"),
 });
