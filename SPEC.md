@@ -649,7 +649,7 @@ model
 
 - The host has its own key, and the server keeps only the hash. You choose its projects.
 - A new thread goes to a host with the project, the agent, the account and a free place.
-- **Probe:** the sign of life comes with each beat. A look (version, sign-in, models, skills) comes at join, after an update, each 30 minutes, or when you press. It makes no model call and loads no settings of the project. A real try runs only when you press.
+- **Probe:** the sign of life comes with each beat. A look (version, sign-in, models, skills) comes at join, after an update, each 30 minutes, or when you press. Each line says that a part works, or what to do. It makes no model call and loads no settings of the project. A real try runs only when you press.
 
 **Two parts on each host, and each does one thing**
 

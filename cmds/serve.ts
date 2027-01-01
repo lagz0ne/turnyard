@@ -17,6 +17,7 @@ import { boxes } from "@/host/boxes";
 import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
+import { probe } from "@/host/probe";
 import { projects, settingsShape } from "@/host/projects";
 import { remote } from "@/host/remote";
 import { saves } from "@/host/saves";
@@ -140,6 +141,17 @@ await run(async ({ env, stdout, signal }) => {
     says: core.hostSays,
     grow: core.grow,
   });
+  const looker = probe({
+    name: "here",
+    docker: tool.version,
+    image: tool.image,
+    agent: program.look,
+    signIn: signIns.read,
+    needs: work.needs,
+    wire: fetch,
+    looked: core.hostLooked,
+    pressed: core.pressed,
+  });
   const calls = api({
     key,
     send: core.send,
@@ -149,13 +161,15 @@ await run(async ({ env, stdout, signal }) => {
     read: core.read,
     follow: core.follow,
     why: core.why,
+    hosts: core.machines,
+    press: core.press,
   });
   const door = serve({
     port,
     // Only this machine. A page or a phone comes in through your own proxy.
     hostname: "127.0.0.1",
     handlers: [calls],
-    paths: ["/threads", "/threads/*"],
+    paths: ["/threads", "/threads/*", "/hosts", "/hosts/*"],
     stdout,
   });
   return createScope({
@@ -182,6 +196,7 @@ await run(async ({ env, stdout, signal }) => {
       program,
       coder,
       box,
+      looker,
       calls,
     ],
   });

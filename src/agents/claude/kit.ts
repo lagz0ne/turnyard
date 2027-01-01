@@ -153,6 +153,21 @@ const find = operation({
   },
 });
 
+/** Which version is here, and if this server can use it. */
+const look = operation({
+  label: "kit.look",
+  depends: { place, find, given },
+  run: async ({ place, find, given }) => {
+    const at = place.run();
+    if (at === undefined) return "from the source";
+    const version = basename(at);
+    if (!(await find.run())) throw new Error(`${version} is not here. Run: turnyard setup`);
+
+    if (given === undefined) throw new Error(`${version} is new here. Start the server again.`);
+    return version;
+  },
+});
+
 const load = operation({
   label: "kit.load",
   depends: { place, arch, fromSource, given },
@@ -173,5 +188,5 @@ const load = operation({
 export const kit = capsule({
   label: "kit",
   config: { dir, lock, registry, wire, given, arch },
-  exports: { install, find, load },
+  exports: { install, find, look, load },
 });

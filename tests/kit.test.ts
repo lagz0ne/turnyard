@@ -62,6 +62,7 @@ const begin = async (change: (body: Buffer) => Buffer = (body) => body) => {
     return {
       install: () => scope.run(own.install),
       find: () => scope.run(own.find),
+      look: () => scope.run(own.look),
       load: () => scope.run(own.load),
     };
   };
@@ -70,9 +71,10 @@ const begin = async (change: (body: Buffer) => Buffer = (body) => body) => {
 
 test("setup gets the packages of our lock file once, and then the agent can start", async () => {
   const { open, asked, dir, registry } = await begin();
-  const { install, find, load } = await open();
+  const { install, find, look, load } = await open();
   expect(await find()).toBeUndefined();
   await expect(load()).rejects.toThrow("Run: turnyard setup");
+  await expect(look()).rejects.toThrow("1.2.3 is not here. Run: turnyard setup");
 
   expect(await install()).toEqual({ kind: "new", version: "1.2.3" });
   expect(await install()).toEqual({ kind: "there", version: "1.2.3" });
@@ -82,9 +84,12 @@ test("setup gets the packages of our lock file once, and then the agent can star
     "/zod/-/zod-1.2.3.tgz",
   ]);
 
+  await expect(look()).rejects.toThrow("1.2.3 is new here. Start the server again.");
+
   // The start file loads the code, and gives it to the next scope.
   const given: unknown = await import((await find()) ?? "");
   const started = await open({ given });
+  expect(await started.look()).toBe("1.2.3");
   const { query, program = "" } = await started.load();
   expect(query).toBeTypeOf("function");
   expect(await readFile(program, "utf8")).toBe("the program");

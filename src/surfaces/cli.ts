@@ -4,6 +4,7 @@ import { capsule, operation, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { rowShape } from "@/stores/slots";
+import { factShape } from "@/thread/looks";
 import { type Body, type Line, lineShape, type Thread, threadShape } from "@/thread/shapes";
 import type { Why } from "@/thread/why";
 
@@ -30,6 +31,8 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
       --wait
   turnyard list [--project <name>]     all threads: which one needs you?
   turnyard why <thread>                why does it wait?
+  turnyard hosts [--look]              what works on each machine, and what is missing?
+      --look       look now, not at the last look
   turnyard read <thread> [--after <n>] all lines after line n
       --follow     and then each new line
   turnyard stop <thread>               end the turn; the list waits
@@ -542,6 +545,52 @@ const why = operation({
   },
 });
 
+const hostShape = z.object({
+  name: z.string(),
+  most: z.number(),
+  has: z.array(z.object({ id: z.string(), title: z.string() })),
+  looked: z.optional(z.number()),
+  facts: z.optional(z.array(factShape)),
+});
+
+const hostsShape = z.object({ now: z.number(), hosts: z.array(hostShape) });
+
+/** One host, for a person. */
+const showHost = operation({
+  label: "cli.showHost",
+  input: z.object({ now: z.number(), host: hostShape }),
+  run: (_, { input: { now, host } }) => {
+    const { name, most, has, looked, facts = [] } = host;
+    const width = Math.max(0, ...facts.map((fact) => fact.name.length));
+    const age = Math.round((now - (looked ?? now)) / 1000);
+    const ago = age < 120 ? `${age} seconds` : `${Math.round(age / 60)} minutes`;
+    return [
+      `${name}: ${has.length} of ${most} places taken`,
+      ...has.map(({ id, title }) => `    ${id}  ${title}`),
+      looked === undefined ? "  It did not look yet." : `  ${ago} ago:`,
+      ...facts.map((fact) => {
+        const state = fact.ok ? "ok     " : "missing";
+        return `  ${state}  ${fact.name.padEnd(width)}  ${fact.text}`;
+      }),
+    ].join("\n");
+  },
+});
+
+const hosts = operation({
+  label: "cli.hosts",
+  input: words,
+  depends: { call, showHost, print },
+  run: async ({ call, showHost, print }, { input: { flags } }) => {
+    const press = { method: "POST", path: "/hosts/look" };
+    const got = await call.run({ input: flags.look ? press : { path: "/hosts" } });
+    const { now, hosts } = hostsShape.parse(await got.json());
+
+    const text = hosts.map((host) => showHost.run({ input: { now, host } })).join("\n");
+    print.run({ input: { text: flags.json ? JSON.stringify({ now, hosts }) : text } });
+    return 0;
+  },
+});
+
 const afterOf = operation({
   label: "cli.afterOf",
   input: words,
@@ -668,6 +717,7 @@ const commands = {
   answer: { least: 2, options: { wait: yes, json } },
   list: { least: 0, options: { project: text, json } },
   why: { least: 1, options: { json } },
+  hosts: { least: 0, options: { look: yes, json } },
   read: { least: 1, options: { after: text, follow: yes, json } },
   stop: { least: 1, options: { json } },
   go: { least: 1, options: { json } },
@@ -683,6 +733,7 @@ const names = z.enum([
   "answer",
   "list",
   "why",
+  "hosts",
   "read",
   "stop",
   "go",
@@ -726,6 +777,7 @@ const command = operation({
     answer,
     list,
     why,
+    hosts,
     read,
     stop,
     go,

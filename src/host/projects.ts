@@ -54,8 +54,21 @@ const rule = operation({
   },
 });
 
+/** What all projects need on a machine, each one once. */
+const needs = operation({
+  label: "projects.needs",
+  depends: { all: all.required },
+  run: ({ all }) => {
+    const each = Object.values(all);
+    return {
+      images: [...new Set(each.map((one) => one.image))],
+      accounts: [...new Set(each.map((one) => one.account))],
+    };
+  },
+});
+
 export const projects = capsule({
   label: "projects",
   config: { all: all.required },
-  exports: { find, rule },
+  exports: { find, rule, needs },
 });

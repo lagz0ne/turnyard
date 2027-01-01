@@ -78,17 +78,34 @@ const sweep = operation({
   },
 });
 
+/** The version of Docker. */
+const version = operation({
+  label: "docker.version",
+  depends: { command },
+  run: ({ command }) =>
+    command.run({ input: { args: ["version", "--format", "{{.Server.Version}}"] } }),
+});
+
+/** The id of an image. */
+const image = operation({
+  label: "docker.image",
+  input: z.object({ image: z.string() }),
+  depends: { command },
+  run: async ({ command }, { input: { image } }) => {
+    const [id] = (await command.run({ input: { args: ["images", "--quiet", image] } })).split("\n");
+    if (id) return id;
+    throw new Error(`There is no image "${image}". For ours, run: turnyard setup`);
+  },
+});
+
 /** Docker works, no old container runs, and the image is there. */
 const ready = operation({
   label: "docker.ready",
   input: z.object({ image: z.string() }),
-  depends: { sweep, command },
-  run: async ({ sweep, command }, { input: { image } }) => {
+  depends: { sweep, image },
+  run: async ({ sweep, image }, { input }) => {
     await sweep.run();
-    const found = await command.run({ input: { args: ["images", "--quiet", image] } });
-
-    if (found) return;
-    throw new Error(`There is no image "${image}". For ours, run: turnyard setup`);
+    await image.run({ input });
   },
 });
 
@@ -184,5 +201,5 @@ const once = operation({
 export const docker = capsule({
   label: "docker",
   config: { home: home.required, env: env.required },
-  exports: { command, ready, flags, once },
+  exports: { command, version, image, ready, flags, once },
 });

@@ -99,6 +99,12 @@ turnyard send shop --wait \
   "Fix the slow search"
 ```
 
+Does something not work? This looks at the machine, and says what to do. It makes no model call:
+
+```sh
+turnyard hosts --look
+```
+
 | In a project | What                                                                               | If you say nothing   |
 | ------------ | ---------------------------------------------------------------------------------- | -------------------- |
 | `repo`       | The Git repository of its threads: an address or a path.                           | empty folders        |

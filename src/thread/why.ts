@@ -70,7 +70,7 @@ const ownReason = operation({
 });
 
 /** Who has the places of each host. */
-const places = operation({
+export const places = operation({
   label: "why.places",
   depends: { hosts: hosts.required, limits: limitsSlot.required, list: listSlot.required },
   run: async ({ hosts, limits, list }) => {

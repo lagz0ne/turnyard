@@ -5,6 +5,7 @@ import { z } from "zod/mini";
 import type { Row } from "@/stores/slots";
 import type { Changed } from "@/thread/change";
 import { type News, type Said, saidShape } from "@/thread/harness";
+import type { Machines } from "@/thread/looks";
 import type { Line, Thread } from "@/thread/shapes";
 import type { Why } from "@/thread/why";
 
@@ -46,6 +47,10 @@ const followSlot = tag<
 >({ label: "api.follow" });
 
 const whySlot = tag<Op<Promise<Why | undefined>, { thread: string }>>({ label: "api.why" });
+
+const hostsSlot = tag<Op<Promise<Machines>, void>>({ label: "api.hosts" });
+
+const pressSlot = tag<Op<Promise<Machines>, void>>({ label: "api.press" });
 
 /** An open page hears something at least this often, so that nobody closes the line. */
 const PULSE = 15_000;
@@ -202,6 +207,20 @@ const why = operation({
   },
 });
 
+const hosts = operation({
+  label: "api.hostList",
+  input: asked,
+  depends: { hosts: hostsSlot.required },
+  run: async ({ hosts }) => Response.json(await hosts.run()),
+});
+
+const look = operation({
+  label: "api.look",
+  input: asked,
+  depends: { press: pressSlot.required },
+  run: async ({ press }) => Response.json(await press.run()),
+});
+
 /** Each line as an event, with its number. A client that comes back says the last one it has. */
 const events = operation({
   label: "api.events",
@@ -278,6 +297,8 @@ const routes: readonly (readonly [method: string, path: string, op: Route])[] = 
   ["POST", "/threads/:thread/answers", answer],
   ["POST", "/threads/:thread/stop", stop],
   ["POST", "/threads/:thread/go", go],
+  ["GET", "/hosts", hosts],
+  ["POST", "/hosts/look", look],
 ];
 
 /** The parts of a path that fit a route. */
@@ -327,6 +348,8 @@ export const api = capsule({
     read: readSlot.required,
     follow: followSlot.required,
     why: whySlot.required,
+    hosts: hostsSlot.required,
+    press: pressSlot.required,
   },
   hooks: {
     async start({ next, closing, log }): Promise<Handler> {

@@ -1,0 +1,180 @@
+import { capsule, operation, tag, type Operation } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import type { Fact } from "@/thread/looks";
+import { LOOK } from "@/thread/numbers";
+
+import type { SignIn } from "./accounts";
+
+// The look at this machine: what works, and what you must do for the rest. It makes no model call,
+// so it costs nothing, and it starts nothing of a project.
+
+type Ask<I> = Operation.Handle<Promise<string>, I>;
+
+const name = tag<string>({ label: "probe.name" });
+
+/** Each answers what is there, or it fails and says what to do. */
+const dockerSlot = tag<Ask<void>>({ label: "probe.docker" });
+const imageSlot = tag<Ask<{ image: string }>>({ label: "probe.image" });
+const agentSlot = tag<Ask<void>>({ label: "probe.agent" });
+
+const signInSlot = tag<Operation.Handle<Promise<SignIn>, { name: string }>>({
+  label: "probe.signIn",
+});
+
+const needsSlot = tag<Operation.Handle<{ images: string[]; accounts: string[] }, void>>({
+  label: "probe.needs",
+});
+
+/** Only a start file has the network. */
+const wire = tag<typeof fetch>({ label: "probe.wire" });
+
+const lookedSlot = tag<
+  Operation.Handle<Promise<void>, { host: string; facts: Fact[]; press: number }>
+>({ label: "probe.looked" });
+
+const pressedSlot = tag<
+  Operation.Handle<
+    Promise<number>,
+    { host: string; after: number; most: number; until: AbortSignal }
+  >
+>({ label: "probe.pressed" });
+
+/** A part that does not answer in this time does not work. */
+const SLOW = 10_000;
+
+const kinds = { key: "an API key", plan: "the token of a plan" };
+
+const lookAccount = operation({
+  label: "probe.lookAccount",
+  input: z.object({ account: z.string() }),
+  depends: { signIn: signInSlot.required, wire: wire.required },
+  run: async ({ signIn, wire }, { input: { account }, signal }) => {
+    const known = await signIn.run({ input: { name: account } });
+    if (known.kind !== "proxy") return kinds[known.kind];
+
+    // Each answer is good: it is there. The key does not go out for this.
+    const got = await wire(known.url, { redirect: "manual", signal }).catch(() => undefined);
+    await got?.body?.cancel();
+    if (!got) throw new Error(`Its proxy ${known.url} does not answer.`);
+    return `the proxy ${known.url}`;
+  },
+});
+
+type Part =
+  | { readonly kind: "docker" | "agent" }
+  | { readonly kind: "image" | "account"; readonly name: string };
+
+const askPart = operation({
+  label: "probe.askPart",
+  input: z.object({ part: z.custom<Part>() }),
+  depends: {
+    docker: dockerSlot.required,
+    image: imageSlot.required,
+    agent: agentSlot.required,
+    lookAccount,
+  },
+  run: ({ docker, image, agent, lookAccount }, { input: { part }, signal }) => {
+    switch (part.kind) {
+      case "docker":
+        return docker.run({ signal });
+      case "agent":
+        return agent.run({ signal });
+      case "image":
+        return image.run({ input: { image: part.name }, signal });
+      case "account":
+        return lookAccount.run({ input: { account: part.name }, signal });
+    }
+  },
+});
+
+const titles = { docker: "Docker", agent: "Claude Code" };
+
+/** One line of the look. */
+const factOf = operation({
+  label: "probe.factOf",
+  input: z.object({ part: z.custom<Part>() }),
+  depends: { askPart },
+  run: async ({ askPart }, { input: { part }, clock, signal }): Promise<Fact> => {
+    const name = "name" in part ? `${part.kind} ${part.name}` : titles[part.kind];
+    const over = new AbortController();
+    const until = AbortSignal.any([over.signal, signal]);
+    const late = clock.sleep(SLOW, until).then(
+      () => undefined,
+      () => undefined,
+    );
+
+    try {
+      const text = await Promise.race([askPart.run({ input: { part }, signal: until }), late]);
+      return text === undefined
+        ? { name, ok: false, text: "It does not answer." }
+        : { name, ok: true, text };
+    } catch (error) {
+      return { name, ok: false, text: error instanceof Error ? error.message : "It failed." };
+    } finally {
+      over.abort();
+    }
+  },
+});
+
+const look = operation({
+  label: "probe.look",
+  depends: { needs: needsSlot.required, factOf },
+  run: ({ needs, factOf }): Promise<Fact[]> => {
+    const { images, accounts } = needs.run();
+    const parts: Part[] = [
+      { kind: "docker" },
+      { kind: "agent" },
+      ...images.map((name) => ({ kind: "image", name }) as const),
+      ...accounts.map((name) => ({ kind: "account", name }) as const),
+    ];
+    return Promise.all(parts.map((part) => factOf.run({ input: { part } })));
+  },
+});
+
+export const probe = capsule({
+  label: "probe",
+  config: {
+    name: name.required,
+    docker: dockerSlot.required,
+    image: imageSlot.required,
+    agent: agentSlot.required,
+    /** The sign-in of an account. */
+    signIn: signInSlot.required,
+    /** The images and accounts of all projects. */
+    needs: needsSlot.required,
+    wire: wire.required,
+    // The two calls to the server.
+    looked: lookedSlot.required,
+    pressed: pressedSlot.required,
+  },
+  hooks: {
+    async start({ config, next, settle, closing, clock, log, defer }) {
+      await next();
+      const looks = { role: "worker", explain: "Looks at this machine" } as const;
+      const { name: host } = config;
+
+      const work = async () => {
+        let after = 0;
+        while (!closing.aborted) {
+          const got = await settle(look, {}, looks);
+          const facts = got.status === "success" ? got.value : [];
+          await settle(config.looked, { input: { host, facts, press: after } }, looks);
+
+          const input = { host, after, most: LOOK, until: closing };
+          const heard = await settle(config.pressed, { input }, looks);
+          if (heard.status === "success") after = heard.value;
+          else {
+            log.warn("probe: the server does not answer");
+            await clock.sleep(1000, closing).catch(() => undefined);
+          }
+        }
+      };
+
+      const working = work();
+      defer(async () => {
+        await working;
+      });
+    },
+  },
+});

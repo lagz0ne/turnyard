@@ -5,6 +5,7 @@ import { openBell } from "@/stores/bell";
 import { limitsSlot, listSlot, liveSlot, queueSlot, threadsSlot, timersSlot } from "@/stores/slots";
 
 import { type Acted, actSlot, calls, change, type Changed, hosts } from "./change";
+import { hostLooked, machines, press, pressed } from "./looks";
 import { LEASE, REPAIR } from "./numbers";
 import { relayRound } from "./relay";
 import type {
@@ -490,6 +491,10 @@ export const harness = capsule({
     grow,
     hostSays,
     hostStarts,
+    hostLooked,
+    pressed,
+    machines,
+    press,
   },
   hooks: {
     async start({ load, run, settle, next, closing, log, defer }) {

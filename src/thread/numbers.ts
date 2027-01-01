@@ -20,5 +20,9 @@ export const RETRY = 10 * SECOND;
 export const PLACES = 3;
 /** How often the server looks for work that got lost between the stores. */
 export const REPAIR = 5 * SECOND;
+/** How often a host looks at itself. */
+export const LOOK = 30 * 60 * SECOND;
+/** A press waits this long for the hosts. */
+export const LOOKED = 15 * SECOND;
 /** How long traces are kept, in days. */
 export const TRACE_DAYS = 14;
