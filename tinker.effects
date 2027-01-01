@@ -1,5 +1,8 @@
 # tinker.effects 1
-accounts.read value writes{}
+accounts.fileOf value writes{}
+accounts.read key writes{}
+accounts.read plan writes{}
+accounts.read proxy writes{}
 accounts.save bad name writes{}
 accounts.save bad token writes{}
 accounts.save saved writes{}
@@ -128,13 +131,14 @@ gate.callGit value writes{}
 gate.callModel value writes{}
 gate.grantOf value writes{}
 gate.hear value writes{}
-gate.isKey value writes{}
+gate.nameAccount value writes{}
 gate.open key writes{}
 gate.open plan writes{}
 gate.openWay value writes{}
 gate.placeOf value writes{}
 gate.refuse value writes{}
 gate.sendOn value writes{}
+gate.signed value writes{}
 gate.tunnel value writes{}
 harness.after value writes{}
 harness.callOutside value writes{}

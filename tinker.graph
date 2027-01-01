@@ -1,6 +1,7 @@
 # tinker.graph 6
-accounts.read exits{value} faults{} reads{} writes{} calls{} uses{} needs{node} tables{} tree{.catch} own{0} depth{1} reach{0} weight{0}
-accounts.save exits{bad name,bad token,saved} faults{} reads{} writes{} calls{} uses{} needs{await,node,random} tables{} tree{if if} own{2} depth{1} reach{0} weight{2}
+accounts.fileOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if &&} own{2} depth{1} reach{0} weight{2}
+accounts.read exits{key,plan,proxy} faults{} reads{} writes{} calls{} uses{} needs{await,node} tables{} tree{.catch if ?:} own{2} depth{1} reach{0} weight{2}
+accounts.save exits{bad name,bad token,saved} faults{} reads{} writes{} calls{accounts.fileOf} uses{} needs{await,node,random} tables{} tree{if accounts.fileOf if} own{2} depth{1} reach{1} weight{4}
 api.allowed exits{value} faults{} reads{} writes{} calls{} uses{} needs{bun,page} tables{} tree{??} own{0} depth{0} reach{0} weight{0}
 api.answer exits{value} faults{} reads{} writes{} calls{api.say} uses{} needs{} tables{} tree{api.say} own{0} depth{2} reach{4} weight{5}
 api.changed exits{value} faults{} reads{} writes{} calls{api.no} uses{} needs{} tables{} tree{if(api.no ?:)} own{3} depth{2} reach{1} weight{4}
@@ -121,15 +122,16 @@ folders.store exits{value} faults{} reads{} writes{} calls{folders.openStores,fo
 folders.storesOf exits{value} faults{} reads{} writes{} calls{folders.hashOf} uses{} needs{} tables{} tree{?:(folders.hashOf) folders.hashOf &&} own{2} depth{1} reach{1} weight{2}
 folders.workOf exits{value} faults{} reads{} writes{} calls{folders.isThere,folders.layersOf} uses{} needs{await} tables{} tree{folders.isThere ?:(folders.layersOf)} own{1} depth{2} reach{2} weight{4}
 gate.callGit exits{value} faults{?} reads{} writes{} calls{slot:gate.git} uses{} needs{await,log,node} tables{} tree{slot:gate.git if if ?:} own{3} depth{1} reach{1} weight{3}
-gate.callModel exits{value} faults{} reads{} writes{} calls{gate.placeOf,gate.refuse,gate.sendOn} uses{} needs{await,node} tables{} tree{gate.placeOf if(gate.refuse) gate.sendOn if ?: gate.refuse} own{3} depth{2} reach{5} weight{14}
+gate.callModel exits{value} faults{} reads{} writes{} calls{gate.placeOf,gate.refuse,gate.sendOn} uses{} needs{await,node} tables{} tree{gate.placeOf if(gate.refuse) gate.sendOn if ?: gate.refuse} own{3} depth{3} reach{6} weight{21}
 gate.grantOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
 gate.hear exits{value} faults{?} reads{} writes{} calls{?,gate.grantOf,gate.refuse} uses{} needs{await,node} tables{} tree{??(gate.grantOf gate.grantOf) if(gate.refuse) ?:} own{2} depth{2} reach{2} weight{6}
-gate.isKey exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
-gate.open exits{key,plan} faults{?} reads{} writes{} calls{gate.isKey,slot:gate.token} uses{gate.door} needs{await,random} tables{} tree{slot:gate.token gate.isKey ?: ?: fn} own{2} depth{1} reach{2} weight{2}
+gate.nameAccount exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
+gate.open exits{key,plan} faults{?} reads{} writes{} calls{slot:gate.signIn} uses{gate.door} needs{await,random} tables{} tree{slot:gate.signIn ?: ?: fn} own{2} depth{1} reach{1} weight{2}
 gate.openWay exits{value} faults{} reads{} writes{} calls{} uses{gate.door} needs{await,random} tables{} tree{fn} own{0} depth{1} reach{0} weight{0}
 gate.placeOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{|| if} own{2} depth{1} reach{0} weight{2}
 gate.refuse exits{value} faults{} reads{} writes{} calls{} uses{} needs{node} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
-gate.sendOn exits{value} faults{?} reads{} writes{} calls{gate.isKey,slot:gate.token} uses{} needs{await,given,node} tables{} tree{for(&& if) slot:gate.token gate.isKey if else .once .filter .filter if else} own{8} depth{2} reach{2} weight{8}
+gate.sendOn exits{value} faults{?} reads{} writes{} calls{gate.refuse,gate.signed,slot:gate.signIn} uses{} needs{await,given,node} tables{} tree{for(&& if) slot:gate.signIn gate.signed if(gate.refuse) .once .filter .filter if else} own{7} depth{3} reach{4} weight{18}
+gate.signed exits{value} faults{} reads{} writes{} calls{gate.nameAccount} uses{} needs{} tables{} tree{switch(case case case(?:(gate.nameAccount)))} own{3} depth{3} reach{1} weight{8}
 gate.tunnel exits{value} faults{} reads{} writes{} calls{gate.grantOf} uses{} needs{node} tables{} tree{.on gate.grantOf ??(??) ?: if connect .on .on} own{2} depth{1} reach{1} weight{3}
 harness.after exits{value} faults{} reads{} writes{} calls{} uses{?,harness.calls} needs{await,given} tables{} tree{if && if if} own{4} depth{1} reach{0} weight{4}
 harness.callOutside exits{value} faults{} reads{} writes{} calls{harness.change,harness.makeCall} uses{} needs{await,clock,log,obs,page,signal} tables{} tree{if .then .then harness.makeCall if harness.change} own{2} depth{5} reach{36} weight{294}
@@ -256,7 +258,7 @@ capsule claude exports{work=claude.work} governs{} config{box,kit,linger,model} 
 capsule cli exports{command=cli.command} governs{} config{by,key,stderr,stdout,terminal,url,wire} hooks{}
 capsule docker exports{command=docker.command,flags=docker.flags,once=docker.once,ready=docker.ready} governs{} config{env,home} hooks{}
 capsule folders exports{git=folders.git,has=folders.has,newest=folders.newest,open=folders.open,store=folders.store} governs{} config{home,once} hooks{}
-capsule gate exports{open=gate.open,openWay=gate.openWay} governs{} config{dir,git,provider,token,wire} hooks{}
+capsule gate exports{open=gate.open,openWay=gate.openWay} governs{} config{dir,git,provider,signIn,wire} hooks{}
 capsule harness exports{find=harness.find,follow=harness.follow,grow=harness.grow,hostSays=harness.hostSays,hostStarts=harness.hostStarts,next=harness.next,read=harness.read,send=harness.send,state=harness.state,tell=harness.tell,wait=harness.wait,why=harness.why} governs{} config{acts,agent,hosts,limits,list,live,queue,rule,threads,timers} hooks{start}
 capsule host exports{} governs{} config{agents,bring,grow,listen,name,next,read,save,says,starts,wait} hooks{start}
 capsule kit exports{find=kit.find,install=kit.install,load=kit.load} governs{} config{arch,dir,given,lock,registry,wire} hooks{}
@@ -278,4 +280,4 @@ hook traces#start reads{} writes{} runs{traces.clean,traces.save} wraps{} uses{}
 outside . files{1} lines{36}
 outside docs files{10} lines{699}
 outside model files{16} lines{1581}
-outside tests files{18} lines{2839}
+outside tests files{18} lines{2888}

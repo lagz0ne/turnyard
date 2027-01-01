@@ -147,6 +147,16 @@ test("login keeps a token that only you can read", async () => {
     note: "This is no API key, and no token of `claude setup-token`.\n",
   });
   expect((await callWith("sk-ant-oat01-false", "login", "../key")).code).toBe(2);
+
+  const proxy = ["--proxy", "http://127.0.0.1:8317"];
+  expect((await callWith("door-key", "login", "mine", ...proxy, "--as", "work")).code).toBe(0);
+  expect(await readFile(join(home, "accounts", "mine"), "utf8")).toBe(
+    '{"url":"http://127.0.0.1:8317","key":"door-key","as":"work"}',
+  );
+  expect(await callWith("door-key", "login", "mine", "--proxy", "here")).toMatchObject({
+    code: 2,
+    note: "This is no address of a proxy, no name or no key of it.\n",
+  });
   expect(await readFile(file, "utf8")).toBe("sk-ant-oat01-false");
 });
 

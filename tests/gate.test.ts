@@ -23,12 +23,13 @@ afterEach(async () => {
 });
 
 const makeProvider = (answer: (request: Request) => Response | Promise<Response>) => {
-  const got: { path: string; headers: Headers }[] = [];
+  const got: { path: string; headers: Headers; body: string }[] = [];
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
-    fetch: (request) => {
-      got.push({ path: new URL(request.url).pathname, headers: request.headers });
+    fetch: async (request) => {
+      const { headers, url } = request;
+      got.push({ path: new URL(url).pathname, headers, body: await request.clone().text() });
       return answer(request);
     },
   });
@@ -53,22 +54,29 @@ const begin = async (provider: string) => {
       }),
     },
   });
-  const door = gate({ dir, provider, wire: fetch, token: signIns.read, git: broken.git });
+  const door = gate({ dir, provider, wire: fetch, signIn: signIns.read, git: broken.git });
   const scope = await createScope({
     capsules: [exits({ file: process.env.TINKER_EXITS }), signIns, broken, door],
   }).ready;
   closers.push(() => scope.close());
 
-  const save = (name: string, token: string) => scope.run(signIns.save, { input: { name, token } });
+  const save = (name: string, token: string, proxy?: { url: string; as?: string }) =>
+    scope.run(signIns.save, { input: { name, token, proxy } });
   const open = (account: string, id = "a") =>
     scope.run(door.open, {
       input: { grant: { hosts: [], run: { account, thread: { id, project: "home" } } } },
     });
-  const call = (pass: string, path = "/v1/messages", as = `Bearer ${pass}`, key = "mine") =>
+  const call = (
+    pass: string,
+    path = "/v1/messages",
+    as = `Bearer ${pass}`,
+    key = "mine",
+    body = "{}",
+  ) =>
     fetch(`http://gate${path}`, {
       unix: join(dir, "gate.sock"),
       method: "POST",
-      body: "{}",
+      body,
       redirect: "manual",
       headers: { authorization: as, "x-api-key": key, "anthropic-beta": "b" },
     });
@@ -150,6 +158,45 @@ test("an API key goes out as a key, and a container shows its pass as one", asyn
   expect((await call("", "/v1/messages", "", pass)).status).toBe(200);
   expect(got[0]?.headers.get("x-api-key")).toBe("sk-ant-api03-paid");
   expect(got[0]?.headers.get("authorization")).toBeNull();
+});
+
+test("a proxy gets its own key, and the name of the account before the model", async () => {
+  const { url, got } = makeProvider(() => Response.json({}));
+  const { save, open, call } = await begin("http://127.0.0.1:9");
+  expect(await save("work", "door-key\n", { url: `${url}/one/`, as: "work" })).toEqual({
+    kind: "saved",
+  });
+  const { pass, kind } = await open("work");
+  const ask = (model: string) =>
+    call("", "/v1/messages?beta=true", "", pass, `{"z":1,"model":"${model}","a":[2.50,"é"]}`);
+
+  expect(kind).toBe("key");
+  expect((await ask("claude-opus-5-6")).status).toBe(200);
+  expect(got[0]?.path).toBe("/one/v1/messages");
+  expect(got[0]?.headers.get("authorization")).toBe("Bearer door-key");
+  expect(got[0]?.headers.get("x-api-key")).toBeNull();
+  // The order of its parts stays, so the cache of the provider can work.
+  expect(got[0]?.body).toBe('{"z":1,"model":"work/claude-opus-5-6","a":[2.5,"é"]}');
+
+  // A container cannot choose another account.
+  const other = await ask("home/claude-opus-5-6");
+  expect(other.status).toBe(403);
+  expect(await other.text()).toContain("A call cannot name an account.");
+  expect(got).toHaveLength(1);
+});
+
+test("a proxy with one account gets each call as it is", async () => {
+  const { url, got } = makeProvider(() => Response.json({}));
+  const { save, open, call } = await begin("http://127.0.0.1:9");
+  expect(await save("work", "", { url })).toEqual({ kind: "bad token" });
+  expect(await save("work", "door-key", { url: "my proxy" })).toEqual({ kind: "bad token" });
+  expect(await save("work", "door-key", { url, as: "a/b" })).toEqual({ kind: "bad token" });
+  await save("work", "door-key", { url });
+  const { pass } = await open("work");
+
+  const body = '{"model":"any/model", "b": 1}';
+  expect((await call("", "/v1/messages", "", pass, body)).status).toBe(200);
+  expect(got[0]?.body).toBe(body);
 });
 
 test("when Git breaks, the container hears why", async () => {

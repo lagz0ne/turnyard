@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { text } from "node:stream/consumers";
+import { parseArgs } from "node:util";
 
 import { run } from "@tinkered/bun";
 import { createScope } from "@tinkered/core";
@@ -10,16 +11,26 @@ import { accounts } from "@/host/accounts";
 
 import { envShape } from "./env";
 
-// `turnyard login <account>`: takes an API key or the token of a plan, and keeps it here.
+// `turnyard login <account>`: takes an API key or the token of a plan, and keeps it here. With
+// `--proxy <address> [--as <name>]` it takes the key of your proxy, which has the real sign-in.
 
 await run(async ({ env, args, stdout, stderr, exit, signal }) => {
-  const [, name = ""] = args;
+  const options = { proxy: { type: "string" }, as: { type: "string" } } as const;
+  const { values, positionals } = parseArgs({ args: [...args], options, allowPositionals: true });
+
+  const [, name = ""] = positionals;
+  const { proxy: url, as } = values;
+  const proxy = url === undefined ? undefined : { url, as };
   const mine = accounts({ dir: join(envShape.parse(env).TURNYARD_HOME, "accounts") });
   const scope = createScope({ signal, capsules: [mine] });
 
   let token: string;
   if (process.stdin.isTTY) {
-    stdout.write("Paste an API key, or the token of `claude setup-token`. You will not see it.\n");
+    const what = proxy
+      ? "the key of your proxy"
+      : "an API key, or the token of `claude setup-token`";
+    stdout.write(`Paste ${what}. You will not see it.\n`);
+
     // The screen does not get what you type.
     const output = new Writable({ write: (_, __, done) => done() });
     const line = createInterface({ input: process.stdin, output, terminal: true });
@@ -27,7 +38,7 @@ await run(async ({ env, args, stdout, stderr, exit, signal }) => {
     line.close();
   } else token = await text(process.stdin);
 
-  const saved = await scope.run(mine.save, { input: { name, token }, signal });
+  const saved = await scope.run(mine.save, { input: { name, token, proxy }, signal });
   switch (saved.kind) {
     case "saved":
       stdout.write(`"${name}" is signed in on this machine.\n`);
@@ -38,7 +49,11 @@ await run(async ({ env, args, stdout, stderr, exit, signal }) => {
       exit(2);
       break;
     case "bad token":
-      stderr.write("This is no API key, and no token of `claude setup-token`.\n");
+      stderr.write(
+        proxy
+          ? "This is no address of a proxy, no name or no key of it.\n"
+          : "This is no API key, and no token of `claude setup-token`.\n",
+      );
       exit(2);
       break;
   }

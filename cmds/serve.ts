@@ -72,7 +72,13 @@ await run(async ({ env, stdout, signal }) => {
   });
   const signIns = accounts({ dir: join(home, "accounts") });
   const way = join(home, "gate");
-  const watched = gate({ dir: way, provider, wire: fetch, token: signIns.read, git: origin.serve });
+  const watched = gate({
+    dir: way,
+    provider,
+    wire: fetch,
+    signIn: signIns.read,
+    git: origin.serve,
+  });
   const ground = bases({
     home,
     door: way,

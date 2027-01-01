@@ -55,6 +55,17 @@ turnyard login work
 
 It takes the token of `claude setup-token` too, for your own plan on your own machine. Our gate sends that token in place of Claude Code. [Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance) allow a plan only in its own programs, and it can close an account. So this is your own risk.
 
+A proxy of your own can have the sign-in instead, such as [LiteLLM](https://docs.litellm.ai/) or [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI). Then you paste the key of the proxy:
+
+```sh
+turnyard login work --as work \
+  --proxy http://127.0.0.1:8317
+```
+
+- With `--as`, our gate writes this name before the model, as in `work/claude-opus-5-6`. So each account of ours uses one account of the proxy, and a container cannot choose another one.
+- In CLIProxyAPI, set `force-model-prefix: true`, and give each account its own `prefix`. If two accounts have the same one, it moves to the second when the first is full.
+- CLIProxyAPI signs in to a plan as if it were Claude Code. The rules above do not allow that, and some of its users report closed accounts.
+
 **3. Name your project** in `~/.turnyard/turnyard.json`:
 
 ```json
