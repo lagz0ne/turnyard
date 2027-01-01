@@ -77,6 +77,19 @@ test("a list that waits: edit, move, drop, stop, go", async () => {
   expect(words).toEqual(["three", "zwei"]);
 });
 
+test("you choose the account that pays for a thread", async () => {
+  const { line } = await house({ more: { own: "sk-ant-api03-own" } });
+  await line(["send", "a", "Look", "--agent", "claude", "--at", "2099-01-01T02:00:00"]);
+  expect((await line(["use", "a", "own"])).out).toBe("own pays for a, from the next run on.\n");
+  expect((await line(["use", "a", "other"])).note).toBe(
+    'The project "home" has no account "other". It has: work, own.\n',
+  );
+  expect((await line(["use", "b", "own"])).note).toBe('There is no thread "b".\n');
+
+  await line(["send", "b", "say hi", "--agent", "script"]);
+  expect((await line(["use", "b", "own"])).note).toBe('The agent "script" has no account.\n');
+});
+
 test("a task can wait for its time, or fail and wait longer", async () => {
   const { line } = await house();
   await line(["send", "late", "say hi", "--at", "2099-01-01T02:00:00"]);

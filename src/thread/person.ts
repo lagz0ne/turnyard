@@ -289,3 +289,15 @@ export const drop = operation({
     });
   },
 });
+
+/** Another account pays, from the next run on. A turn that waits for its next try tries now. */
+export const use = operation({
+  label: "thread.use",
+  input: z.object({ ...given, input: z.custom<InputOf<"use">>() }),
+  depends: { step },
+  run: ({ step }, { input: { thread, now, input } }): Step | Same => {
+    const { account } = input;
+    if (thread.account === account) return { kind: "same" };
+    return step.run({ input: { thread: { ...thread, account, notBefore: undefined }, now } });
+  },
+});

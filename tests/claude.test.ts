@@ -271,3 +271,47 @@ test("with an API key it works the same way", slow, async () => {
   expect(out).toContain("hello");
   expect([...model.keys]).toEqual(["sk-ant-api03-false"]);
 });
+
+const OWN = "sk-ant-api03-own";
+
+test("a backup pays when its account ended, and the session goes on", slow, async () => {
+  const { model, house, send } = await begin({ more: { own: OWN }, backup: { ended: "own" } });
+  await send("a", "say One");
+
+  model.refuse(`Bearer ${TOKEN}`);
+  const { code, out } = await send("a", "say Two");
+
+  expect(code).toBe(0);
+  expect(out).toContain('! The account "work" does not take calls any more. Now "own" pays.');
+  expect(out).toContain("- done. Two");
+  expect([...model.keys]).toEqual([`Bearer ${TOKEN}`, OWN]);
+  expect(model.heard()).toContain("say One");
+  // It says so once.
+  expect((await send("a", "say Three")).out).not.toContain("does not take calls");
+  expect((await house.line(["read", "a"])).out.match(/Now "own" pays/g)).toHaveLength(1);
+});
+
+test("an API key pays while the plan is full", slow, async () => {
+  const { model, send } = await begin({ more: { own: OWN }, backup: { full: "own" } });
+  model.fillPlan(`Bearer ${TOKEN}`, Math.floor(Date.now() / 1000) + 3600);
+
+  const { code, out } = await send("a", "say Hello");
+
+  expect(code).toBe(0);
+  expect(out).toContain('! The account "work" is full. Now "own" pays.');
+  expect(out).toContain("- done. Hello");
+});
+
+test("you choose the account of a thread", slow, async () => {
+  const { model, house, send } = await begin({ more: { own: OWN } });
+  await send("a", "say One");
+  expect((await house.line(["use", "a", "other"])).note).toContain('has no account "other"');
+  expect((await house.line(["use", "a", "own"])).out).toBe(
+    "own pays for a, from the next run on.\n",
+  );
+
+  expect((await send("a", "say Two")).out).toContain("own pays");
+  expect([...model.keys]).toEqual([`Bearer ${TOKEN}`, OWN]);
+  expect(model.heard()).toContain("say One");
+  expect((await send("b", "say Three")).out).toContain("work pays");
+});

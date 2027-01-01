@@ -222,3 +222,23 @@ test("stop ends the turn, and the list waits for go", async () => {
   write({ kind: "end", text: "Done." });
   expect(state()).toMatchObject({ turn: undefined, waiting: [] });
 });
+
+test("a backup is named once, when it starts to pay", async () => {
+  const { say, send, write, take, state } = await makeThread();
+  const run = { kind: "run", agent: "claude", version: "1", model: "m", trace: "t" } as const;
+  const instead = { account: "work", why: "ended" } as const;
+  send("t1");
+  take();
+  const first = write({ ...run, account: "own", instead });
+  expect(first).toMatchObject({ lines: [{ body: { account: "own", instead } }] });
+  expect(state()).toMatchObject({ payer: "own" });
+  const second = write({ ...run, account: "own", instead });
+  expect(second).toMatchObject({ lines: [{ body: { account: "own", instead: undefined } }] });
+
+  // You choose another one: the next try does not wait any more.
+  write({ kind: "fault", why: "full", again: 3_600_000 });
+  expect(state()?.notBefore).toBeDefined();
+  expect(say({ kind: "use", account: "home" })).toMatchObject({ kind: "step", lines: [] });
+  expect(state()).toMatchObject({ account: "home", notBefore: undefined });
+  expect(say({ kind: "use", account: "home" })).toEqual({ kind: "same" });
+});

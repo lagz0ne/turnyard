@@ -42,7 +42,7 @@ test("it works on the files of its thread, and the thread shows each step", slow
 
   expect(out).toContain("- done. Bye");
   expect(code).toBe(0);
-  expect(out).toMatch(/\(codex 0\.\d+\.\d+, [\w.-]+, on box\)/);
+  expect(out).toMatch(/\(codex 0\.\d+\.\d+, [\w.-]+, on box, work pays\)/);
   expect(out).toContain("Bash touch one: ");
   expect(out).toContain("Write new.txt: hello");
   expect(out).toContain("Bash ls /none: failed. ");
@@ -225,4 +225,30 @@ test("an account works only in its own agent", slow, async () => {
 
   await writeFile(join(house.home, "accounts", "work"), KEY);
   expect((await house.line(["hosts", "--look"])).out).toMatch(/ok +Codex +0\.\d+/);
+});
+
+test("another account starts a new session, with the text of the thread", slow, async () => {
+  const { model, house, send } = await begin({
+    more: { own: "sk-proj-own", spare: "sk-proj-spare" },
+    backup: { ended: "spare" },
+  });
+  const sessions = async () =>
+    new Set((await house.line(["read", "a", "--json"])).out.match(/"session":"[^"]+"/g));
+  await send("a", "say One");
+  await house.line(["use", "a", "own"]);
+  expect((await send("a", "say Two")).out).toContain("- done. Two");
+  expect(model.heard()).toContain("say One");
+  expect(await sessions()).toHaveProperty("size", 2);
+
+  model.refuse("Bearer sk-proj-own");
+  const { code, out } = await send("a", "say Three");
+  expect(code).toBe(0);
+  expect(out).toContain('! The account "own" does not take calls any more. Now "spare" pays.');
+  expect(model.heard()).toContain("say Two");
+  expect([...model.keys]).toEqual([`Bearer ${KEY}`, "Bearer sk-proj-own", "Bearer sk-proj-spare"]);
+
+  // A branch from there cannot read the old thoughts either.
+  await house.line(["use", "a", "own"]);
+  const made = await house.line(["branch", "a", "b", "script: say Four", "--wait"]);
+  expect(made.out).toContain("- done. Four");
 });

@@ -146,13 +146,18 @@ export const makeCodexModel = () => {
   const keys = new Set<string>();
   const paths = new Set<string>();
   let full = 0;
+  const refused = new Set<string>();
 
   const server = serve({
     port: 0,
     hostname: "127.0.0.1",
     fetch: async (request) => {
       paths.add(new URL(request.url).pathname);
-      keys.add(request.headers.get("authorization") ?? "");
+      const key = request.headers.get("authorization") ?? "";
+      keys.add(key);
+      if (refused.has(key)) {
+        return Response.json({ error: { message: "Invalid sign-in." } }, { status: 401 });
+      }
       const body = bodyShape.parse(await request.json());
       asked.push(body);
       if (full) {
@@ -176,6 +181,8 @@ export const makeCodexModel = () => {
     heard: () => (asked.at(-1)?.input ?? []).flatMap(wordsOf).join("\n"),
     keys,
     paths,
+    /** This account ended. */
+    refuse: (key: string) => void refused.add(key),
     /** From now on the plan is full, until this second. */
     fill: (until: number) => {
       full = until;

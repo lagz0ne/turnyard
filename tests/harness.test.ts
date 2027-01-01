@@ -69,6 +69,40 @@ test("send and tell answer the new state, the same, or why not", async () => {
   expect(await scope.run(core.find, { input: { project: "other" } })).toEqual([]);
 });
 
+test("a thread takes only an account that it can have", async () => {
+  const { send, tell, state } = await calm();
+  await send("a", "a1", "say hi");
+  expect(await tell("a", { kind: "use", account: "other" })).toEqual({
+    kind: "no",
+    why: 'There is no "other".',
+  });
+
+  expect(await tell("a", { kind: "use", account: "own" })).toMatchObject({ kind: "step" });
+  expect(await tell("a", { kind: "use", account: "own" })).toMatchObject({ kind: "same" });
+  expect(await state("a")).toMatchObject({ account: "own" });
+  expect(await tell("b", { kind: "use", account: "own" })).toMatchObject({ kind: "no" });
+});
+
+// An error that nobody catches fails the run of the tests, also without an assert here.
+test("a server can close at each moment of a run", { timeout: 20_000 }, async () => {
+  const turns = async (n: number) => {
+    for (let i = 0; i < n; i += 1) await Promise.resolve();
+  };
+
+  for (let n = 0; n < 400; n += 1) {
+    const world = await makeWorld({});
+    const { scope, core } = world.at();
+    const said = { kind: "use", account: "own" } as const;
+
+    await scope.run(core.send, { input: { thread: "a", id: "a1", by: "duke", text: "say hi" } });
+    await turns(n);
+    const got = await scope.run(core.tell, { input: { thread: "a", said } });
+    expect(got.kind).toBe("step");
+    await turns(n % 20);
+    await world.close();
+  }
+});
+
 test("why: each reason has its own words", async () => {
   const push = Promise.withResolvers<Acted>();
   const { world, send, tell, reason, scope, core } = await calm({ act: () => push.promise });

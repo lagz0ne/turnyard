@@ -3,7 +3,6 @@ accounts.enterPlan bad name writes{}
 accounts.enterPlan not in writes{}
 accounts.enterPlan saved writes{}
 accounts.fileOf value writes{}
-accounts.fit value writes{}
 accounts.isFolder value writes{}
 accounts.put value writes{}
 accounts.read chatgpt writes{}
@@ -38,6 +37,7 @@ api.sendTask value writes{}
 api.show value writes{}
 api.stop value writes{page.grows}
 api.stop value writes{}
+api.use value writes{}
 api.why value writes{}
 bases.baseFor value writes{}
 bases.dirOf value writes{}
@@ -161,6 +161,7 @@ cli.phones value writes{}
 cli.print value writes{}
 cli.printer value writes{}
 cli.read value writes{}
+cli.runOf value writes{}
 cli.send value writes{}
 cli.sendTask value writes{}
 cli.show value writes{}
@@ -172,12 +173,14 @@ cli.stop value writes{}
 cli.take value writes{}
 cli.timeOf value writes{}
 cli.tokensOf value writes{}
+cli.use value writes{}
 cli.waitFor value writes{}
 cli.waitSent value writes{}
 cli.watch value writes{}
 cli.why value writes{}
 codex.answerOf value writes{}
 codex.bareCommand value writes{}
+codex.canRead value writes{}
 codex.connect value writes{}
 codex.converse value writes{}
 codex.copyOrigin value writes{}
@@ -273,10 +276,12 @@ gate.callGit value writes{}
 gate.callModel value writes{}
 gate.countLine value writes{}
 gate.counted value writes{}
+gate.fullUntil value writes{}
 gate.grantOf value writes{}
 gate.headersOf value writes{}
 gate.hear value writes{page.grows}
 gate.hear value writes{}
+gate.hearFull full writes{}
 gate.hearFull value writes{}
 gate.nameAccount value writes{}
 gate.open key writes{}
@@ -287,6 +292,10 @@ gate.refuse value writes{}
 gate.sendOn value writes{}
 gate.signed value writes{}
 gate.tunnel value writes{}
+gate.wordOf full writes{}
+gate.wordOf refused writes{}
+gate.wordOf value writes{}
+gate.wordOf works writes{}
 github.answer value writes{}
 github.ask value writes{}
 github.back value writes{}
@@ -353,6 +362,7 @@ harness.originOf start writes{}
 harness.press value writes{}
 harness.pressed value writes{}
 harness.read value writes{}
+harness.refusal value writes{}
 harness.ruleFor value writes{}
 harness.savedThread value writes{}
 harness.send no writes{}
@@ -420,6 +430,18 @@ npm.get there writes{}
 npm.isThere value writes{}
 past.linesAfter value writes{}
 past.wordsOf value writes{}
+payers.choose value writes{}
+payers.fit value writes{}
+payers.heard value writes{}
+payers.look value writes{}
+payers.pick value writes{}
+payers.readIn chatgpt writes{}
+payers.readIn key writes{}
+payers.readIn plan writes{}
+payers.readIn proxy writes{}
+payers.readIn value writes{}
+payers.secretOf value writes{}
+payers.spareFor value writes{}
 phones.admit value writes{}
 phones.ask value writes{}
 phones.forget value writes{}
@@ -532,6 +554,7 @@ thread.nextTask value writes{}
 thread.outcome same writes{}
 thread.outcome step writes{}
 thread.rowOf value writes{}
+thread.runs step writes{}
 thread.send no writes{}
 thread.send same writes{}
 thread.send step writes{}
@@ -544,6 +567,8 @@ thread.stopped step writes{}
 thread.take no writes{}
 thread.take step writes{}
 thread.took step writes{}
+thread.use same writes{}
+thread.use step writes{}
 thread.want no writes{}
 thread.want step writes{}
 thread.wantsHost value writes{}

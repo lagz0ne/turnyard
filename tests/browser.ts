@@ -20,11 +20,13 @@ const env = {
   TURNYARD_PORT: "4721",
   TURNYARD_PUBLIC: url,
   TURNYARD_GITHUB: "lagz0ne",
+  // Nobody is there: no call of this test leaves the machine.
+  ANTHROPIC_BASE_URL: "http://127.0.0.1:9",
   USER: "you",
   NODE_EXTRA_CA_CERTS: join(home, "door.crt"),
 };
 
-const projects = { home: { accounts: ["work"] }, shop: { accounts: ["work"] } };
+const projects = { home: { accounts: ["work"] }, shop: { accounts: ["work", "own"] } };
 await Bun.write(join(home, "turnyard.json"), JSON.stringify({ projects }));
 
 const [key, cert] = [join(home, "door.key"), join(home, "door.crt")];
@@ -80,6 +82,20 @@ const ownMaker = () => {
       return mail;
     },
   });
+};
+
+/** You change who pays for a thread of a real agent. Its task is for a later year. */
+const payers = async (page: Page) => {
+  const task = ["--project", "shop", "--agent", "claude", "--at", "2099-01-01T02:00:00"];
+  const account = page.getByLabel("The account that pays");
+
+  await call("send", "later", "Look at the shop", ...task);
+  await page.goto(`${url}/t/later`);
+  must((await account.inputValue()) === "work", "the first account pays");
+  await account.selectOption("own");
+  await page.waitForFunction(() => document.querySelector("select")?.value === "own");
+  await look(page, "account");
+  must((await call("use", "later", "own")).includes("own pays for later"), "the command");
 };
 
 /** A message comes to the real script of the page, and you tap it. */
@@ -249,9 +265,18 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   await page.getByRole("region", { name: "rests" }).waitFor();
   await shows("zwei");
   await look(page, "wide");
+  await page.setViewportSize({ width: 390, height: 780 });
+  await payers(page);
 };
 
 if (pictures) await mkdir(pictures, { recursive: true });
+
+for (const name of ["work", "own"]) {
+  const secret = new Blob([`sk-ant-api03-${name}`]);
+  const login = Bun.spawn([join(process.cwd(), file), "login", name], { env, stdin: secret });
+  await login.exited;
+}
+
 let server = await serve();
 
 const browser = await chromium.launch({

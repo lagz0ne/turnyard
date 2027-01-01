@@ -15,6 +15,7 @@ const orders = [
   }),
   z.object({ kind: z.literal("move"), task: z.string(), before: z.optional(z.string()) }),
   z.object({ kind: z.literal("drop"), task: z.string() }),
+  z.object({ kind: z.literal("use"), account: z.string().check(z.minLength(1)) }),
 ] as const;
 
 export const saidShape = z.discriminatedUnion("kind", [

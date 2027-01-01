@@ -47,6 +47,7 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
       --follow     and then each new line
   turnyard stop <thread>               end the turn; the list waits
   turnyard go <thread>                 go on with the list
+  turnyard use <thread> <account>      this account pays, from the next run on
   turnyard edit <thread> <task> <words>
   turnyard move <thread> <task> [--before <task>]
   turnyard drop <thread> <task>
@@ -136,17 +137,32 @@ const startOf = operation({
     prompt === undefined ? "  (starts)" : `  (starts, with our words ${prompt})`,
 });
 
+/** What runs, and who pays. */
+const runOf = operation({
+  label: "cli.runOf",
+  input: z.object({ body: z.custom<Extract<Body, { kind: "run" }>>() }),
+  run: (_, { input: { body } }) => {
+    const { agent, version, model, host, account, instead } = body;
+    const pays = account === undefined ? "" : `, ${account} pays`;
+    const runs = `  (${agent} ${version}, ${model}, on ${host}${pays})`;
+    if (!instead) return runs;
+
+    const why = { ended: "does not take calls any more", full: "is full" }[instead.why];
+    return `! The account "${instead.account}" ${why}. Now "${account}" pays.\n${runs}`;
+  },
+});
+
 /** One line of a thread, for a person. */
 const show = operation({
   label: "cli.show",
   input: z.object({ thread: z.string(), body: z.custom<Body>() }),
-  depends: { tokensOf, startOf },
-  run: ({ tokensOf, startOf }, { input: { thread, body } }): string => {
+  depends: { tokensOf, startOf, runOf },
+  run: ({ tokensOf, startOf, runOf }, { input: { thread, body } }): string => {
     switch (body.kind) {
       case "task":
         return `> ${body.task.text}`;
       case "run":
-        return `  (${body.agent} ${body.version}, ${body.model}, on ${body.host})`;
+        return runOf.run({ input: { body } });
       case "session":
         return startOf.run({ input: { prompt: body.prompt } });
       case "text":
@@ -745,6 +761,18 @@ const go = operation({
   },
 });
 
+const use = operation({
+  label: "cli.use",
+  input: words,
+  depends: { simple },
+  run: ({ simple }, { input: words }) => {
+    const [thread = "", account = ""] = words.args;
+    const parts = ["threads", thread, "use"];
+    const done = `${account} pays for ${thread}, from the next run on.`;
+    return simple.run({ input: { words, method: "POST", parts, body: { account }, done } });
+  },
+});
+
 const edit = operation({
   label: "cli.edit",
   input: words,
@@ -801,6 +829,7 @@ const commands = {
   read: { least: 1, options: { after: text, follow: yes, json } },
   stop: { least: 1, options: { json } },
   go: { least: 1, options: { json } },
+  use: { least: 2, options: { json } },
   edit: { least: 3, options: { json } },
   move: { least: 2, options: { before: text, json } },
   drop: { least: 2, options: { json } },
@@ -819,6 +848,7 @@ const names = z.enum([
   "read",
   "stop",
   "go",
+  "use",
   "edit",
   "move",
   "drop",
@@ -865,6 +895,7 @@ const command = operation({
     read,
     stop,
     go,
+    use,
     edit,
     move,
     drop,

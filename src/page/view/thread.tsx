@@ -146,6 +146,37 @@ function Waiting({ thread, tasks }: { thread: string; tasks: readonly Task[] }) 
   );
 }
 
+/** Who pays for this thread. The cost of a change is in the list, so you see it before you pick. */
+function Pays({ state: { id: thread, project, agent, account } }: { state: ThreadView }) {
+  const tell = useRun(api["thread.tell"]);
+  const starts = useData(board.starts) ?? [];
+  const mine = starts.find((one) => one.project === project && one.agent === agent);
+  const accounts = mine?.accounts ?? [];
+  if (accounts.length < 2) return <span>{agent}</span>;
+
+  return (
+    <span>
+      <select
+        aria-label="The account that pays"
+        value={account ?? accounts[0]}
+        disabled={tell.isPending}
+        onChange={(event) =>
+          tell.run({ input: { thread, tap: { kind: "use", account: event.target.value } } })
+        }
+      >
+        <optgroup label="After a change, it reads all again">
+          {accounts.map((name) => (
+            <option key={name} value={name}>
+              {agent} · {name}
+            </option>
+          ))}
+        </optgroup>
+      </select>
+      <Why said={tell.data} error={tell.error} />
+    </span>
+  );
+}
+
 function More({ state }: { state: ThreadView }) {
   const { id: thread } = state;
   const send = useRun(hand.send);
@@ -177,7 +208,7 @@ function More({ state }: { state: ThreadView }) {
               Tell it now
             </label>
           ) : (
-            <span>{state.agent}</span>
+            <Pays state={state} />
           )}
           {busy && !draft?.text ? (
             <Say className="go stop" aria-label="Stop" thread={thread} tap={{ kind: "stop" }}>

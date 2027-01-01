@@ -15,10 +15,16 @@ const planSlots = {
   enter: tag<Operation.Handle<Promise<{ kind: "in" | "out" }>, { home: string }>>({
     label: "accounts.enter",
   }),
-  pass: tag<Operation.Handle<Promise<{ token: string; id: string } | undefined>, { home: string }>>(
-    { label: "accounts.pass" },
-  ),
+  pass: tag<
+    Operation.Handle<
+      Promise<{ token: string; id: string } | undefined>,
+      { home: string; refused?: string | undefined }
+    >
+  >({ label: "accounts.pass" }),
 };
+
+/** A plan that does not renew any more. Someone must sign in again. */
+export class Ended extends Error {}
 
 /** A name is a file name too, so it can be no path. */
 const nameShape = z.string().check(z.regex(/^[a-z0-9][a-z0-9-]*$/i));
@@ -137,15 +143,19 @@ const enter = operation({
 /** Read for each call, so a new sign-in works at once. */
 const read = operation({
   label: "accounts.read",
-  input: z.object({ name: nameShape }),
+  input: z.object({
+    name: nameShape,
+    /** The provider did not take this pass. A plan renews it. */
+    refused: z.optional(z.string()),
+  }),
   depends: { dir: dir.required, isFolder, pass: planSlots.pass.required },
-  run: async ({ dir, isFolder, pass }, { input: { name } }): Promise<SignIn> => {
+  run: async ({ dir, isFolder, pass }, { input: { name, refused } }): Promise<SignIn> => {
     const home = join(dir, name);
     if (await isFolder.run({ input: { path: home } })) {
-      const known = await pass.run({ input: { home } });
+      const known = await pass.run({ input: { home, refused } });
       if (known) return { kind: "chatgpt", token: known.token, id: known.id, agent: "codex" };
       const way = `turnyard login ${name} --chatgpt`;
-      throw new Error(`ChatGPT did not renew the sign-in "${name}". If it stays so, run: ${way}`);
+      throw new Ended(`ChatGPT did not renew the sign-in "${name}". If it stays so, run: ${way}`);
     }
 
     const file = await readFile(home, "utf8").catch(() => {
@@ -154,20 +164,6 @@ const read = operation({
     if (file.startsWith("{")) return { kind: "proxy", ...proxyShape.parse(JSON.parse(file)) };
     const agent = file.startsWith("sk-ant-") ? "claude" : "codex";
     return { kind: file.startsWith("sk-ant-oat") ? "plan" : "key", token: file, agent };
-  },
-});
-
-/** The first of these accounts that works in this agent. */
-const fit = operation({
-  label: "accounts.fit",
-  input: z.object({ names: z.array(z.string()), agent: z.enum(coders) }),
-  depends: { read },
-  run: async ({ read }, { input: { names, agent } }) => {
-    for (const name of names) {
-      const known = await read.run({ input: { name } });
-      if (known.agent === agent) return name;
-    }
-    throw new Error(`No account of this project works in ${agent}: ${names.join(", ")}.`);
   },
 });
 
@@ -191,5 +187,5 @@ export const accounts = capsule({
     enter: planSlots.enter.required,
     pass: planSlots.pass.required,
   },
-  exports: { save, enter, read, fit, works },
+  exports: { save, enter, read, works },
 });

@@ -1,0 +1,201 @@
+import { capsule, operation, resource, tag, type Operation } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import type { Payer } from "@/thread/shapes";
+
+import { type Coder, coders, Ended, type SignIn } from "./accounts";
+import type { Project } from "./projects";
+
+// Who pays for a run. The project names its accounts, and you can pick one of them for a thread.
+// When the provider refuses an account, or says that it is full, the backup of the project pays.
+// What an account cannot do is only known here, in memory: a server that starts again tries it.
+
+const projectSlot = tag<Operation.Handle<Project, { name: string }>>({ label: "payers.project" });
+
+/** The sign-in of an account. A pass that the provider refused is renewed first, if it can be. */
+const signInSlot = tag<Operation.Handle<Promise<SignIn>, { name: string; refused?: string }>>({
+  label: "payers.signIn",
+});
+
+/** What a provider said about an account. */
+export type Word =
+  | { readonly kind: "works" }
+  | { readonly kind: "refused" }
+  | { readonly kind: "full"; readonly until: number };
+
+type Trouble = {
+  /** The provider does not take this sign-in. Another one in its place can work. */
+  readonly refused?: string;
+  /** No room until this time. */
+  readonly until: number;
+};
+
+const troubles = resource({
+  label: "payers.troubles",
+  factory: () => new Map<string, Trouble>(),
+});
+
+const secretOf = operation({
+  label: "payers.secretOf",
+  input: z.object({ signIn: z.custom<SignIn>() }),
+  run: (_, { input: { signIn } }) => (signIn.kind === "proxy" ? signIn.key : signIn.token),
+});
+
+/** The gate heard this about an account. */
+const heard = operation({
+  label: "payers.heard",
+  input: z.object({ account: z.string(), signIn: z.custom<SignIn>(), word: z.custom<Word>() }),
+  depends: { troubles, secretOf, read: signInSlot.required },
+  run: async ({ troubles, secretOf, read }, { input: { account, signIn, word } }) => {
+    switch (word.kind) {
+      case "works":
+        troubles.delete(account);
+        return;
+      case "full":
+        troubles.set(account, { until: word.until });
+        return;
+      case "refused": {
+        const refused = secretOf.run({ input: { signIn } });
+        if (troubles.get(account)?.refused === refused) return;
+        troubles.set(account, { refused, until: 0 });
+        // It renews at most once for each pass.
+        await read.settle({ input: { name: account, refused } });
+      }
+    }
+  },
+});
+
+type Look = {
+  readonly agent: Coder;
+  readonly state: "works" | "ended" | "full";
+  /** You pay for each call, so it has no limit that is full. */
+  readonly key: boolean;
+};
+
+/** The sign-in of an account. None: it is a plan that ended. One that nobody signed in to is an
+ * error, and no backup hides it. */
+const readIn = operation({
+  label: "payers.readIn",
+  input: z.object({ account: z.string() }),
+  depends: { read: signInSlot.required },
+  run: async ({ read }, { input: { account } }): Promise<SignIn | undefined> => {
+    const got = await read.settle({ input: { name: account } });
+    if (got.status === "success") return got.value;
+    if (got.status === "failed" && got.error instanceof Ended) return undefined;
+    throw got.status === "failed" ? got.error : new Error("The server closes.");
+  },
+});
+
+/** Can this account pay now? */
+const look = operation({
+  label: "payers.look",
+  input: z.object({ account: z.string() }),
+  depends: { troubles, secretOf, readIn },
+  run: async (deps, { input: { account }, clock }): Promise<Look> => {
+    const signIn = await deps.readIn.run({ input: { account } });
+    if (!signIn) return { agent: "codex", state: "ended", key: false };
+
+    const { kind, agent } = signIn;
+    const { refused, until = 0 } = deps.troubles.get(account) ?? {};
+    const ended = refused === deps.secretOf.run({ input: { signIn } });
+    const full = until > clock.currentTimeMillis() ? "full" : "works";
+    return { agent, state: ended ? "ended" : full, key: ["key", "proxy"].includes(kind) };
+  },
+});
+
+/** The first of these accounts that works in this agent. */
+const fit = operation({
+  label: "payers.fit",
+  input: z.object({ names: z.array(z.string()), agent: z.enum(coders) }),
+  depends: { look },
+  run: async ({ look }, { input: { names, agent } }) => {
+    for (const account of names) {
+      const known = await look.run({ input: { account } });
+      if (known.agent === agent) return { account, state: known.state };
+    }
+    throw new Error(`No account of this project works in ${agent}: ${names.join(", ")}.`);
+  },
+});
+
+/** The backup, when it can pay now. */
+const spareFor = operation({
+  label: "payers.spareFor",
+  input: z.object({
+    account: z.optional(z.string()),
+    agent: z.enum(coders),
+    why: z.enum(["ended", "full"]),
+  }),
+  depends: { look },
+  run: async ({ look }, { input: { account, agent, why } }) => {
+    if (account === undefined) return undefined;
+    const known = await look.run({ input: { account } });
+    if (known.agent !== agent) return undefined;
+    if (why === "full" && !known.key) {
+      throw new Error(`The backup for a full plan must be an API key, and "${account}" is a plan.`);
+    }
+    return known.state === "works" ? account : undefined;
+  },
+});
+
+export type Picked = Payer & {
+  readonly account: string;
+  /** When this account gets full, the next run has another one. */
+  readonly spare: boolean;
+};
+
+/** Who pays for the next run of a thread. */
+const pick = operation({
+  label: "payers.pick",
+  input: z.object({
+    project: z.string(),
+    agent: z.enum(coders),
+    /** Your choice. One that the project does not name any more does not count. */
+    choice: z.optional(z.string()),
+  }),
+  depends: { project: projectSlot.required, fit, spareFor },
+  run: async (deps, { input: { project, agent, choice } }): Promise<Picked> => {
+    const { accounts, backup = {} } = deps.project.run({ input: { name: project } });
+    const names = accounts.toSorted((a, b) => Number(b === choice) - Number(a === choice));
+    const { account, state } = await deps.fit.run({ input: { names, agent } });
+    const [ended, full] = await Promise.all([
+      deps.spareFor.run({ input: { account: backup.ended, agent, why: "ended" } }),
+      deps.spareFor.run({ input: { account: backup.full, agent, why: "full" } }),
+    ]);
+
+    const other = { works: undefined, ended, full }[state];
+    if (state === "works" || other === undefined || other === account) {
+      return { account, spare: full !== undefined && full !== account };
+    }
+    return { account: other, instead: { account, why: state }, spare: false };
+  },
+});
+
+/** You choose an account for a thread. It answers why not, or nothing. An account that had trouble
+ * gets a new chance. */
+const choose = operation({
+  label: "payers.choose",
+  input: z.object({ project: z.string(), agent: z.string(), account: z.string() }),
+  depends: { project: projectSlot.required, look, troubles },
+  run: async (deps, { input: { project, agent, account } }): Promise<string | undefined> => {
+    if (!z.safeParse(z.enum(coders), agent).success) return `The agent "${agent}" has no account.`;
+
+    const known = deps.project.settle({ input: { name: project } });
+    const accounts = known.status === "success" ? known.value.accounts : [];
+    if (!accounts.includes(account)) {
+      return `The project "${project}" has no account "${account}". It has: ${accounts.join(", ")}.`;
+    }
+
+    deps.troubles.delete(account);
+    const got = await deps.look.settle({ input: { account } });
+    if (got.status !== "success") {
+      return got.status === "failed" && got.error instanceof Error ? got.error.message : "No.";
+    }
+    return got.value.agent === agent ? undefined : `"${account}" works only in ${got.value.agent}.`;
+  },
+});
+
+export const payers = capsule({
+  label: "payers",
+  config: { project: projectSlot.required, signIn: signInSlot.required },
+  exports: { pick, choose, heard },
+});

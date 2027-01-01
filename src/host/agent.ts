@@ -1,18 +1,18 @@
 import { tag, type Operation } from "@tinkered/core";
 
-import type { Call, Line, Task, Thread, Tokens, Work } from "@/thread/shapes";
+import type { Call, Line, Payer, Task, Thread, Tokens, Work } from "@/thread/shapes";
 
 // What an agent is for the host. An adapter turns a real agent into this.
 
 /** What an agent says, one after the other. */
 export type Said =
   /** What really runs. From here on it hears words. Nothing comes back for what it says before. */
-  | {
+  | ({
       readonly kind: "run";
       readonly agent: string;
       readonly version: string;
       readonly model: string;
-    }
+    } & Payer)
   /** Its own session, before it does anything. The thread keeps it for the next run. */
   | {
       readonly kind: "session";

@@ -76,7 +76,7 @@ export const openLease = operation({
       if (next.rev <= thread.rev) return;
 
       thread = next;
-      if (!isMine.run({ input: { thread, lease: lease.n } })) over.abort();
+      if (!until.aborted && !isMine.run({ input: { thread, lease: lease.n } })) over.abort();
       change.resolve();
       change = Promise.withResolvers<void>();
     };

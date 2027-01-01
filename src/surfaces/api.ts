@@ -182,6 +182,14 @@ const drop = operation({
   run: ({ say }, { input }) => say.run({ input: { kind: "drop", asked: input } }),
 });
 
+/** Another account pays from now on. */
+const use = operation({
+  label: "api.use",
+  input: asked,
+  depends: { say },
+  run: ({ say }, { input }) => say.run({ input: { kind: "use", asked: input } }),
+});
+
 const list = operation({
   label: "api.list",
   input: asked,
@@ -336,6 +344,7 @@ const routes: readonly (readonly [method: string, path: string, op: Route])[] = 
   ["DELETE", "/threads/:thread/tasks/:task", drop],
   ["POST", "/threads/:thread/answers", answer],
   ["POST", "/threads/:thread/stop", stop],
+  ["POST", "/threads/:thread/use", use],
   ["POST", "/threads/:thread/go", go],
   ["GET", "/hosts", hosts],
   ["POST", "/hosts/look", look],

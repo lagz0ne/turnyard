@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 
 import { lastThought } from "@/agents/thought";
 import type { Said } from "@/host/agent";
-import type { Work } from "@/thread/shapes";
+import type { Payer, Work } from "@/thread/shapes";
 
 import { hearBeside, stopWorks } from "./beside";
 import type { Asking } from "./person";
@@ -48,8 +48,10 @@ export type Hearing = {
   asking?: Asking | undefined;
   /** What it thinks, as far as it says it. */
   thought: string;
+  /** Who pays. */
+  readonly payer: Payer;
   /** When the plan has room again. */
-  resets: number;
+  readonly resets: () => number;
   opened: boolean;
   /** Its last message: a branch can start there. */
   point?: string | undefined;
@@ -169,7 +171,7 @@ const hearResult = operation({
   input: z.object({ message: z.custom<SDKResultMessage>(), hearing: z.custom<Hearing>() }),
   depends: { release, stopWorks },
   run: ({ release, stopWorks }, { input: { message, hearing }, clock }): Said[] => {
-    const { asking, resets } = hearing;
+    const { asking } = hearing;
     if (asking) {
       const before = release.run({ input: { hearing } });
       return [...before, ...stopWorks.run({ input: { hearing } }), { kind: "ask", ...asking }];
@@ -177,6 +179,7 @@ const hearResult = operation({
 
     const text = message.subtype === "success" ? message.result : message.errors.join("; ");
     if (message.is_error) {
+      const resets = hearing.resets();
       const again = resets ? Math.max(0, resets - clock.currentTimeMillis()) : undefined;
       const why = text || message.subtype;
       return [...stopWorks.run({ input: { hearing } }), { kind: "fault", why, again }];
@@ -251,7 +254,7 @@ const hearInit = operation({
     if (hearing.opened) return [];
     hearing.opened = true;
     const { claude_code_version: version, model } = message;
-    return [{ kind: "run", agent: "claude", version, model }];
+    return [{ kind: "run", agent: "claude", version, model, ...hearing.payer }];
   },
 });
 
@@ -282,11 +285,6 @@ const hearNote = operation({
     if (message.type === "stream_event") {
       if (message.parent_tool_use_id) return [];
       return hearPiece.run({ input: { event: message.event, hearing } });
-    }
-
-    if (message.type === "rate_limit_event") {
-      const { status, resetsAt = 0 } = message.rate_limit_info;
-      hearing.resets = status === "rejected" ? resetsAt * 1000 : 0;
     }
 
     return message.type === "system" ? hearSelf.run({ input: { message, hearing } }) : [];

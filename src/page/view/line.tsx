@@ -54,6 +54,24 @@ const ENDS = { done: "Done", stopped: "Stopped", skipped: "Skipped" } as const;
 
 type Ended = Extract<LineView["body"], { kind: "close" }>;
 
+type Ran = Extract<LineView["body"], { kind: "run" }>;
+
+/** What runs, and who pays. A backup is a thing that you must know. */
+function Run({ body }: { body: Ran }) {
+  const { agent, version, model, host, account, instead } = body;
+  const why = { ended: "does not take calls any more", full: "is full" };
+  return (
+    <>
+      {instead ? (
+        <p className="bad">
+          The account "{instead.account}" {why[instead.why]}. Now "{account}" pays.
+        </p>
+      ) : null}
+      <Note>{[agent, version, model, host, account].filter(Boolean).join(" · ")}</Note>
+    </>
+  );
+}
+
 /** The end of a task, with its result. */
 function End({ at, body: { end, text } }: { at: number; body: Ended }) {
   // It never began, so it is not the end of what you see above.
@@ -84,11 +102,7 @@ function Line({ line: { at, body } }: { line: LineView }) {
         </div>
       );
     case "run":
-      return (
-        <Note>
-          {body.agent} {body.version} · {body.model} · {body.host}
-        </Note>
-      );
+      return <Run body={body} />;
     case "session":
       return null;
     case "text":

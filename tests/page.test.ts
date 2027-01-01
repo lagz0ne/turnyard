@@ -1,11 +1,12 @@
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { page } from "@/page";
+import { api } from "@/page/contract";
 import { blocks, groups, hand, link, pages } from "@/page/hand";
 import { WAITING } from "@/thread/numbers";
 import type { Tap } from "@/thread/said";
 
-import { makeHouse } from "./house";
+import { makeHouse, TOKEN } from "./house";
 import { enter, makePhone, makeShelf } from "./phone";
 
 // The page on a phone and the server, over a real port. Only the drawing is not here.
@@ -329,8 +330,8 @@ test("a new thread can start with each agent that its project has an account for
   await expect
     .poll(() => starts())
     .toEqual([
-      { project: "home", agent: "script" },
-      { project: "home", agent: "codex" },
+      { project: "home", agent: "script", accounts: [] },
+      { project: "home", agent: "codex", accounts: ["work"] },
     ]);
 
   phone.scope.run(hand.change, { input: { for: "", text: "hello" } });
@@ -339,4 +340,18 @@ test("a new thread can start with each agent that its project has an account for
   expect(got).toMatchObject({ kind: "done" });
   const { threads } = JSON.parse((await line(["list", "--json"])).out);
   expect(threads).toMatchObject([{ project: "home", agent: "codex" }]);
+});
+
+test("a phone changes the account of a thread, and hears why not", async () => {
+  const { open, line } = await makeBoth({ token: TOKEN, more: { own: "sk-ant-api03-own" } });
+  await line(["send", "a", "Look", "--agent", "claude", "--at", "2099-01-01T02:00:00"]);
+  const phone = await open();
+  const { state } = openThread(phone, "a");
+  await expect.poll(() => state()?.agent).toBe("claude");
+
+  const use = (account: string) =>
+    phone.scope.run(api["thread.tell"], { input: { thread: "a", tap: { kind: "use", account } } });
+  expect(await use("other")).toMatchObject({ kind: "no" });
+  await use("own");
+  await expect.poll(() => state()?.account).toBe("own");
 });

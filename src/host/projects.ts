@@ -6,12 +6,16 @@ import type { Rule } from "@/thread/shapes";
 // What you decide for each project. A project that is not in the list gets no agent: so the work of
 // one never uses the account of another.
 
-export const projectShape = z.strictObject({
+const fields = z.strictObject({
   /** The Git repository of its threads: an address or a path. None: each folder starts empty. */
   repo: z.optional(z.string()),
   /** The accounts that can pay for its model calls. A run uses the first one that works in its
    * agent, and never one that is not here. See `turnyard login`. */
   accounts: z.array(z.string()).check(z.minLength(1)),
+  /** Who pays when an account ended, or when its plan is full. Each one is in the list too. */
+  backup: z.optional(
+    z.strictObject({ ended: z.optional(z.string()), full: z.optional(z.string()) }),
+  ),
   /** The addresses that a container can reach, over HTTPS. Another port needs its number. */
   hosts: z._default(z.array(z.string()), ["registry.npmjs.org"]),
   /** What happens when an agent runs `git push`. */
@@ -22,6 +26,14 @@ export const projectShape = z.strictObject({
   /** What the agent finds in its container. */
   image: z._default(z.string(), "turnyard"),
 });
+
+export const projectShape = fields.check(
+  z.refine(
+    ({ accounts, backup = {} }) =>
+      Object.values(backup).every((name) => name === undefined || accounts.includes(name)),
+    { error: "A backup must be one of the accounts of its project.", path: ["backup"] },
+  ),
+);
 
 export type Project = z.infer<typeof projectShape>;
 

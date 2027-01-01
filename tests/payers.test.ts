@@ -1,0 +1,208 @@
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+import { exits } from "@tinkered/cli/test";
+import { capsule, createScope, operation } from "@tinkered/core";
+import { afterEach, expect, test } from "vite-plus/test";
+
+import { codexPlan } from "@/agents/codex/plan";
+import { accounts, type Coder } from "@/host/accounts";
+import { payers, type Word } from "@/host/payers";
+import { projects, settingsShape } from "@/host/projects";
+
+import { makeRenewer, signIn } from "./chatgpt";
+
+// Who pays for the next run, after all that a provider can say about an account.
+
+const closers: (() => unknown)[] = [];
+
+afterEach(async () => {
+  for (const close of closers.splice(0).toReversed()) await close();
+});
+
+const KEY = "sk-ant-api03-key";
+const PLAN = "sk-ant-oat01-plan";
+
+/** One project with these accounts, and what each one has as its sign-in. */
+const begin = async (
+  shop: { accounts: string[]; backup?: { ended?: string; full?: string } },
+  secrets: Record<string, string>,
+  env: Record<string, string> = {},
+) => {
+  const home = await mkdtemp(join(tmpdir(), "turnyard-payers-"));
+  const official = capsule({
+    label: "payers.official",
+    exports: {
+      load: operation({
+        label: "payers.load",
+        run: () => Promise.resolve({ file: resolve("node_modules/.bin/codex") }),
+      }),
+    },
+  });
+  const work = projects({ all: settingsShape.parse({ projects: { shop } }).projects });
+  const plans = codexPlan({ program: official.load, env });
+  const signIns = accounts({ dir: join(home, "accounts"), enter: plans.enter, pass: plans.pass });
+  const payer = payers({ project: work.find, signIn: signIns.read });
+  const scope = await createScope({
+    capsules: [exits({ file: process.env.TINKER_EXITS }), official, work, plans, signIns, payer],
+  }).ready;
+  closers.push(() => scope.close());
+
+  const save = (name: string, token: string, proxy?: { url: string }) =>
+    scope.run(signIns.save, { input: { name, token, proxy } });
+  for (const [name, token] of Object.entries(secrets)) await save(name, token);
+
+  return {
+    home,
+    save,
+    pick: (choice?: string, agent: Coder = "claude") =>
+      scope.run(payer.pick, { input: { project: "shop", agent, choice } }),
+    choose: (account: string, agent = "claude", project = "shop") =>
+      scope.run(payer.choose, { input: { project, agent, account } }),
+    hear: async (account: string, word: Word) => {
+      const known = await scope.run(signIns.read, { input: { name: account } });
+      await scope.run(payer.heard, { input: { account, signIn: known, word } });
+    },
+  };
+};
+
+const refused = { kind: "refused" } as const;
+const works = { kind: "works" } as const;
+const full = (ms: number) => ({ kind: "full", until: Date.now() + ms }) as const;
+
+test("the first account that fits pays, or the one that you chose", async () => {
+  const { pick, choose } = await begin(
+    { accounts: ["work", "other", "codex"] },
+    { work: PLAN, other: KEY, codex: "sk-proj-a" },
+  );
+  expect(await pick()).toEqual({ account: "work", spare: false });
+  expect(await pick("other")).toEqual({ account: "other", spare: false });
+  expect(await pick(undefined, "codex")).toEqual({ account: "codex", spare: false });
+  // The project does not name it any more, or it works in another agent.
+  expect(await pick("old")).toEqual({ account: "work", spare: false });
+  expect(await pick("codex")).toEqual({ account: "work", spare: false });
+
+  expect(await choose("other")).toBeUndefined();
+  expect(await choose("old")).toContain('The project "shop" has no account "old".');
+  expect(await choose("work", "claude", "blog")).toContain('The project "blog" has no account');
+  expect(await choose("codex")).toBe('"codex" works only in codex.');
+  expect(await choose("work", "script")).toBe('The agent "script" has no account.');
+});
+
+test("a backup pays when an account ended, until it works again", async () => {
+  const { pick, hear, save, choose } = await begin(
+    { accounts: ["work", "key"], backup: { ended: "key" } },
+    { work: PLAN, key: KEY },
+  );
+  const other = { account: "key", instead: { account: "work", why: "ended" }, spare: false };
+
+  await hear("work", refused);
+  expect(await pick()).toEqual(other);
+
+  // You sign in again: another sign-in is in its place.
+  await save("work", `${PLAN}-new`);
+  expect(await pick()).toEqual({ account: "work", spare: false });
+
+  await hear("work", refused);
+  await hear("work", refused);
+  expect(await pick()).toEqual(other);
+  // You choose it once more: then it gets a new chance.
+  expect(await choose("work")).toBeUndefined();
+  expect(await pick("work")).toEqual({ account: "work", spare: false });
+
+  await hear("work", refused);
+  await hear("work", works);
+  expect(await pick()).toEqual({ account: "work", spare: false });
+});
+
+test("with no backup that can pay, the account tries again", async () => {
+  const { pick, hear } = await begin(
+    { accounts: ["work", "key"], backup: { ended: "key" } },
+    { work: PLAN, key: KEY },
+  );
+  await hear("work", full(60_000));
+  expect(await pick()).toEqual({ account: "work", spare: false });
+
+  await hear("key", refused);
+  await hear("work", refused);
+  expect(await pick()).toEqual({ account: "work", spare: false });
+});
+
+test("a full plan waits, or an API key pays until it has room", async () => {
+  const { pick, hear } = await begin(
+    { accounts: ["work", "key"], backup: { full: "key" } },
+    { work: PLAN, key: KEY },
+  );
+  expect(await pick()).toEqual({ account: "work", spare: true });
+
+  await hear("work", full(60_000));
+  expect(await pick()).toEqual({
+    account: "key",
+    instead: { account: "work", why: "full" },
+    spare: false,
+  });
+  await hear("work", full(-1));
+  expect(await pick()).toEqual({ account: "work", spare: true });
+});
+
+test("a proxy can pay for a full plan too", async () => {
+  const { pick, hear, save } = await begin(
+    { accounts: ["work", "door"], backup: { full: "door" } },
+    { work: PLAN },
+  );
+  await save("door", "door-key", { url: "http://127.0.0.1:9" });
+  expect(await pick()).toEqual({ account: "work", spare: true });
+  await hear("work", full(60_000));
+  expect(await pick()).toMatchObject({ account: "door" });
+});
+
+test("a second plan never pays for a full one", async () => {
+  const { pick } = await begin(
+    { accounts: ["work", "home"], backup: { full: "home" } },
+    { work: PLAN, home: PLAN },
+  );
+  await expect(pick()).rejects.toThrow('must be an API key, and "home" is a plan');
+});
+
+test("a project cannot name a backup that is not one of its accounts", () => {
+  const shop = { accounts: ["work"], backup: { ended: "home" } };
+  expect(settingsShape.safeParse({ projects: { shop } }).error?.issues[0]?.message).toBe(
+    "A backup must be one of the accounts of its project.",
+  );
+});
+
+test("nobody signed in: no backup hides that", async () => {
+  const { pick, choose } = await begin(
+    { accounts: ["work", "key"], backup: { ended: "key" } },
+    { key: KEY },
+  );
+  await expect(pick()).rejects.toThrow("turnyard login work");
+  expect(await choose("work")).toContain("turnyard login work");
+});
+
+test("a ChatGPT plan that was refused renews once, and ends when it cannot", async () => {
+  const renewer = makeRenewer();
+  closers.push(renewer.close);
+  const { home, pick, hear } = await begin(
+    { accounts: ["plan", "key"], backup: { ended: "key" } },
+    { key: "sk-proj-a" },
+    renewer.env,
+  );
+  const folder = join(home, "accounts", "plan");
+  await signIn(folder, 864_000);
+  await hear("plan", refused);
+  expect(renewer.asked).toEqual(["again-0"]);
+  expect(await pick(undefined, "codex")).toEqual({ account: "plan", spare: false });
+
+  renewer.end();
+  await hear("plan", refused);
+  await hear("plan", refused);
+  expect(renewer.asked).toHaveLength(2);
+  const other = { account: "key", instead: { account: "plan", why: "ended" }, spare: false };
+  expect(await pick(undefined, "codex")).toEqual(other);
+
+  // Its folder is there, and nobody is signed in.
+  await writeFile(join(folder, "auth.json"), "{}");
+  expect(await pick(undefined, "codex")).toEqual(other);
+});

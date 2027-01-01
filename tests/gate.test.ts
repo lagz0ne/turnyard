@@ -11,8 +11,9 @@ import { afterEach, expect, test } from "vite-plus/test";
 import { z } from "zod/mini";
 
 import { codexPlan } from "@/agents/codex/plan";
-import { accounts, type Coder } from "@/host/accounts";
+import { accounts, type Coder, type SignIn } from "@/host/accounts";
 import { gate } from "@/host/gate";
+import type { Word } from "@/host/payers";
 import type { Caller } from "@/host/wishes";
 
 import { makeRenewer, signIn } from "./chatgpt";
@@ -59,11 +60,21 @@ const begin = async (
   });
   const plans = codexPlan({ program: official.load, env: plan });
   const signIns = accounts({ dir: join(home, "accounts"), enter: plans.enter, pass: plans.pass });
+  /** What the gate heard about each account. */
+  const news: [string, Word][] = [];
   const broken = capsule({
     label: "gate.broken",
     exports: {
       /** Work that is not done yet when the server begins to close. */
       wait: operation({ label: "gate.waits", run: () => Bun.sleep(300) }),
+      news: operation({
+        label: "gate.heardNews",
+        input: z.custom<{ account: string; signIn: SignIn; word: Word }>(),
+        run: (_, { input: { account, word } }) => {
+          news.push([account, word]);
+          return Promise.resolve();
+        },
+      }),
       git: operation({
         label: "gate.brokenGit",
         input: z.custom<{ ask: IncomingMessage; answer: ServerResponse; thread: Caller }>(),
@@ -79,6 +90,7 @@ const begin = async (
     providers: { claude: provider, codex: provider, chatgpt: `${provider}/plan/` },
     wire: fetch,
     signIn: signIns.read,
+    news: broken.news,
     git: broken.git,
   });
   const scope = await createScope({
@@ -114,12 +126,14 @@ const begin = async (
   const bare = (hosts: string[]) => scope.run(door.openWay, { input: { hosts } });
   const read = (name: string) => scope.run(signIns.read, { input: { name } });
   const enter = (name: string) => scope.run(signIns.enter, { input: { name } });
-  return { home, save, open, call, bare, wait, leave, read, enter };
+  return { home, save, open, call, bare, wait, leave, read, enter, news };
 };
 
 test("an account has a name, and a key or the token of a plan", async () => {
-  const { home, save } = await begin("http://127.0.0.1:9");
+  const { home, save, read } = await begin("http://127.0.0.1:9");
   expect(await save("work", " sk-ant-oat01-a\n")).toEqual({ kind: "saved" });
+  expect(await read("work")).toEqual({ kind: "plan", token: "sk-ant-oat01-a", agent: "claude" });
+
   expect(await save("../work", "sk-ant-oat01-a")).toEqual({ kind: "bad name" });
   expect(await save("home", "my words")).toEqual({ kind: "bad token" });
   expect(await readdir(join(home, "accounts"))).toEqual(["work"]);
@@ -366,6 +380,37 @@ test("a full account says when it has room, in its words or beside them", async 
   // The agent hears it too.
   expect(await full.json()).toEqual({ error: { resets_at: 4_000_000_000 } });
   expect(resets()).toBe(4_000_000_000_000);
+});
+
+test("the gate hears what each answer says about the account", async () => {
+  let answer = () => Response.json({});
+  const { url } = makeProvider(() => answer());
+  const { save, open, call, news } = await begin(url);
+  await save("work", "sk-ant-oat01-work");
+  const { pass, resets } = await open("work");
+
+  const hears = async (status: number, body = "{}", headers = {}) => {
+    answer = () => new Response(body, { status, headers });
+    await (await call(pass)).text();
+    return news.splice(0);
+  };
+  const plan = {
+    "anthropic-ratelimit-unified-status": "rejected",
+    "anthropic-ratelimit-unified-reset": "4000000000",
+  };
+
+  expect(await hears(200)).toEqual([["work", { kind: "works" }]]);
+  expect(await hears(401)).toEqual([["work", { kind: "refused" }]]);
+  expect(await hears(403, "OAuth token has been revoked.")).toEqual([
+    ["work", { kind: "refused" }],
+  ]);
+  const until = 4_000_000_000_000;
+  expect(await hears(429, "{}", plan)).toEqual([["work", { kind: "full", until }]]);
+  expect(resets()).toBe(until);
+  // These say nothing about the account: a model that is not yours, too many calls, a fault.
+  expect(await hears(403)).toEqual([]);
+  expect(await hears(429, "{}", { "retry-after": "1" })).toEqual([]);
+  expect(await hears(500)).toEqual([]);
 });
 
 test("a proxy is for one agent", async () => {

@@ -635,8 +635,8 @@ use({ thread: "shop-1",
 ```
 
 - **An account that is not in the list is never used,** also not as a backup. So the work of a customer cannot go to your private account.
-- **When an account ends,** the next run uses the backup, and we tell you once. When the account works again, new threads use it again.
-- **When a plan is full,** the turn waits, or it uses an API key that you pay for. It never goes to a second plan.
+- **When an account ends,** the next run uses the backup, and we tell you once. When you sign in again, the thread goes back to its own account.
+- **When a plan is full,** the turn waits, or it uses an API key that you pay for, until the plan has room. It never goes to a second plan.
 
 - An API key stays on our server and works on each host.
 - A Claude or ChatGPT plan stays on the machine where you signed in. Our server never gets it.
@@ -712,11 +712,13 @@ requests:
 
 - With an API key, the gate on our server adds the key.
 - A container sees no account. A switch changes the account in the gate, from the next run on. Session, folder and tasks stay.
+- Codex cannot read the thoughts that another account paid for. So after a switch it starts a new session, with the words of the thread.
 - Before a switch, the page says the cost: the next call has no cache.
 - A switch stays inside one agent.
-- "Ended" means that the provider refuses the sign-in, and a renew fails too. The backup keeps the session, the folder and the tasks.
-- With no backup, the thread asks you.
-- An account is a plan or an API key. The backup must be in the list of the project. If not, the project is refused when you save it.
+- "Ended" means that the provider refuses the sign-in, and a renew fails too. The turn goes on with the backup, in the same folder.
+- Each run names the account that paid for it. An account that you choose gets a new try, also when it had ended.
+- With no backup, the turn tries again later, and after five tries the thread asks you.
+- An account is a plan or an API key. The backup must be in the list of the project, and work in the same agent. For a full plan it must be an API key or a proxy. If it is not in the list, the server does not start.
 - With two kinds of agents, the first account in the list that fits the agent is used.
 - A plan works only for its owner, and only in its own agent.
 

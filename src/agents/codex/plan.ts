@@ -100,14 +100,17 @@ const renewing = resource({
 /** It must not end in the middle of a call. */
 const SPARE = 10 * 60_000;
 
-/** The pass for a call. None: you must sign in again. */
+/** The pass for a call. One that ends soon, or that was refused, renews first. None: you must sign
+ * in again. */
 const pass = operation({
   label: "codexPlan.pass",
-  input: homeIn,
+  input: z.object({ home: z.string(), refused: z.optional(z.string()) }),
   depends: { readPass, renew, renewing },
-  run: async ({ readPass, renew, renewing }, { input: { home }, clock }) => {
+  run: async ({ readPass, renew, renewing }, { input: { home, refused }, clock }) => {
     const known = await readPass.run({ input: { home } });
-    if (!known || known.until - clock.currentTimeMillis() > SPARE) return known;
+    if (!known) return undefined;
+    const lasts = known.until - clock.currentTimeMillis() > SPARE;
+    if (lasts && known.token !== refused) return known;
 
     const work = renewing.get(home) ?? renew.settle({ input: { home } });
     renewing.set(home, work);

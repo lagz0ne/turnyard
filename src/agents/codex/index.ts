@@ -156,14 +156,22 @@ const opening = z.object({
   common: z.looseObject({}),
 });
 
+/** Another account cannot read the thoughts in a session, and OpenAI then refuses all of it. */
+const canRead = operation({
+  label: "codex.canRead",
+  input: z.object({ box: z.custom<Box>(), payer: z.optional(z.string()) }),
+  run: (_, { input: { box, payer } }) => payer === undefined || payer === box.payer.account,
+});
+
 /** The session that this thread has already. None: there is none, or it is lost. */
 const resume = operation({
   label: "codex.resume",
   input: opening,
-  depends: { readSession },
-  run: async ({ readSession }, { input: { wire, thread, common } }) => {
-    if (!thread.session) return undefined;
-    const old = await wire.call("thread/resume", { ...common, threadId: thread.session });
+  depends: { canRead, readSession },
+  run: async ({ canRead, readSession }, { input: { wire, box, thread, common } }) => {
+    const { session, payer } = thread;
+    if (!session || !canRead.run({ input: { box, payer } })) return undefined;
+    const old = await wire.call("thread/resume", { ...common, threadId: session });
     if (old.kind === "no") return undefined;
     return readSession.run({ input: { result: old.result, fresh: false } });
   },
@@ -173,10 +181,11 @@ const resume = operation({
 const fork = operation({
   label: "codex.fork",
   input: opening,
-  depends: { copyOrigin, readSession },
-  run: async ({ copyOrigin, readSession }, { input: { wire, box, thread, common } }) => {
-    const { session, point } = thread.origin ?? {};
+  depends: { copyOrigin, canRead, readSession },
+  run: async ({ copyOrigin, canRead, readSession }, { input: { wire, box, thread, common } }) => {
+    const { session, point, payer } = thread.origin ?? {};
     if (thread.session || !session || !point) return undefined;
+    if (!canRead.run({ input: { box, payer } })) return undefined;
     if (!(await copyOrigin.run({ input: { box, session } }))) return undefined;
 
     const branch = { ...common, threadId: session, lastTurnId: point };
@@ -474,7 +483,7 @@ const play = operation({
         thought: "",
         resets: box.resets,
       };
-      const run: Said = { kind: "run", agent: "codex", version, model };
+      const run: Said = { kind: "run", agent: "codex", version, model, ...box.payer };
       yield* deps.converse.run({
         input: { program, hearing, job: input, used: box.used, first: run },
       });

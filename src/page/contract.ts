@@ -30,6 +30,8 @@ export const threadView = z.object({
   title: z.string(),
   project: z.string(),
   agent: z.string(),
+  /** The account that you chose. None: the first one of its project. */
+  account: z.optional(z.string()),
   state: rowShape.shape.state,
   /** The task that the agent works on. */
   task: z.optional(z.string()),
@@ -74,8 +76,12 @@ export const grows = data({
   key: ({ thread }) => ({ thread }),
 });
 
-/** How a new thread can start: in this project, with this agent. */
-export type Start = { readonly project: string; readonly agent: string };
+/** How a new thread can start: in this project, with this agent, and who can pay there. */
+export type Start = {
+  readonly project: string;
+  readonly agent: string;
+  readonly accounts: readonly string[];
+};
 
 /** All ways to start a new thread. The usual agent of a project comes first. */
 export const starts = data<readonly Start[]>({ label: "page.starts", initial: [] });

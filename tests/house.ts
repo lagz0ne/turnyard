@@ -22,6 +22,7 @@ import { bwrap } from "@/host/bwrap";
 import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
+import { payers } from "@/host/payers";
 import { probe } from "@/host/probe";
 import { type Project, projects, projectShape } from "@/host/projects";
 import { remote } from "@/host/remote";
@@ -58,11 +59,14 @@ type What = {
   image?: string;
   rule?: Rule;
   base?: Project["base"];
+  more?: Record<string, string>;
+  backup?: Project["backup"];
 };
 
 const projectOf = (what: What) => {
-  const { repo, hosts, image, base, rule: push = "yes" } = what;
-  return projectShape.parse({ repo, hosts, image, base, push, accounts: ["work"] });
+  const { repo, hosts, image, base, backup, more = {}, rule: push = "yes" } = what;
+  const accounts = ["work", ...Object.keys(more)];
+  return projectShape.parse({ repo, hosts, image, base, push, accounts, backup });
 };
 
 /** What the server talks to, outside of this machine. */
@@ -177,6 +181,9 @@ export const makeHouse = async (
     base?: Project["base"];
     /** The sign-in of its account, in place of a plan. */
     token?: string;
+    /** Its other accounts, each with its sign-in. */
+    more?: Record<string, string>;
+    backup?: Project["backup"];
     /** How long background work can go on after the last words. */
     linger?: number;
     /** Our words reach the real Claude Code this much later. */
@@ -219,12 +226,14 @@ export const makeHouse = async (
   });
   const plans = codexPlan({ program: second.load, env: { ...machine, ...options.codex } });
   const signIns = accounts({ dir: join(home, "accounts"), enter: plans.enter, pass: plans.pass });
+  const payer = payers({ project: work.find, signIn: signIns.read });
   const way = join(home, "gate");
   const watched = gate({
     dir: way,
     providers: { claude: provider, codex: provider, chatgpt: `${provider}/plan` },
     wire: fetch,
     signIn: signIns.read,
+    news: payer.heard,
     git: origin.serve,
   });
   const ground = bases({
@@ -252,7 +261,7 @@ export const makeHouse = async (
     project: work.find,
     place: ground.open,
     gate: watched.open,
-    fit: signIns.fit,
+    pick: payer.pick,
   });
   const program = kit(from);
   const slowly = lateKit({ load: program.load, by: options.slowWords });
@@ -269,6 +278,7 @@ export const makeHouse = async (
     hosts: { box: 1 },
     agent: usual,
     rule: work.rule,
+    choose: payer.choose,
   });
   const box = host({
     name: "box",
@@ -423,6 +433,7 @@ export const makeHouse = async (
     origin,
     plans,
     signIns,
+    payer,
     watched,
     inside,
     parts,
@@ -438,7 +449,10 @@ export const makeHouse = async (
   ];
   const { clock } = options;
   const scope = await createScope(clock ? { capsules, clock } : { capsules }).ready;
-  await scope.run(signIns.save, { input: { name: "work", token: options.token ?? TOKEN } });
+  const secrets = { work: options.token ?? TOKEN, ...options.more };
+  for (const [name, token] of Object.entries(secrets)) {
+    await scope.run(signIns.save, { input: { name, token } });
+  }
   const url = scope.resolve(serve.url).get()?.href ?? "";
   const does: string[] = [];
   scope.resolve(here.live).hear(ALL, (word) => {

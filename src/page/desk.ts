@@ -96,11 +96,20 @@ const startsOf = operation({
   run: async ({ projects, usual, works }): Promise<Start[]> => {
     const all = await Promise.all(
       Object.entries(projects).map(async ([project, { accounts }]) => {
-        const fit = await works.run({ input: { names: accounts } });
+        const each = await Promise.all(
+          accounts.map(async (name) => ({
+            name,
+            agents: await works.run({ input: { names: [name] } }),
+          })),
+        );
+        const fit = each.flatMap(({ agents }) => agents);
         // The script needs no account.
         const first = fit.includes(usual) || !fit.length || usual === "script" ? [usual] : [];
         const agents = new Set([...first, ...fit]);
-        return [...agents].map((agent) => ({ project, agent }));
+        return [...agents].map((agent) => {
+          const mine = each.filter((one) => one.agents.includes(agent));
+          return { project, agent, accounts: mine.map(({ name }) => name) };
+        });
       }),
     );
     return all.flat();
@@ -155,10 +164,10 @@ const loadThreads = operation({
     if (!thread) return [];
 
     const now = clock.currentTimeMillis();
-    const { rev, title, project, agent, waiting, question, last, turn } = thread;
+    const { rev, title, project, agent, account, waiting, question, last, turn } = thread;
     const { state: is } = row.run({ input: { thread, now } });
     const task = turn?.task.id;
-    return [{ id, rev, title, project, agent, state: is, task, waiting, question, last }];
+    return [{ id, rev, title, project, agent, account, state: is, task, waiting, question, last }];
   },
 });
 

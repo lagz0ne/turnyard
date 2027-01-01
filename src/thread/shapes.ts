@@ -86,12 +86,23 @@ const markShape = z.object({
   /** The agent's own session, and its last message there. */
   session: z.optional(z.string()),
   point: z.optional(z.string()),
+  /** The account that paid in it. */
+  payer: z.optional(z.string()),
   save: z.optional(z.string()),
 });
 
 const originShape = z.object({ thread: z.string(), task: z.string(), ...markShape.shape });
 
 export type Origin = z.infer<typeof originShape>;
+
+/** Who pays for the model calls of a run. An agent with no account has none. */
+const payerShape = z.object({
+  account: z.optional(z.string()),
+  /** It is the backup, in place of this account. */
+  instead: z.optional(z.object({ account: z.string(), why: z.enum(["ended", "full"]) })),
+});
+
+export type Payer = z.infer<typeof payerShape>;
 
 const sessionShape = z.object({
   session: z.string(),
@@ -138,7 +149,7 @@ const summaryShape = z.object({ before: z.number(), after: z.optional(z.number()
 export const bodyShape = z.discriminatedUnion("kind", [
   /** A task came to the agent: its turn starts, or its words came in the turn that runs. */
   z.object({ kind: z.literal("task"), task: taskShape }),
-  /** What really runs, as the agent says it. */
+  /** What really runs, as the agent says it. A backup is named once, when it starts to pay. */
   z.object({
     kind: z.literal("run"),
     lease: z.number(),
@@ -147,6 +158,7 @@ export const bodyShape = z.discriminatedUnion("kind", [
     version: z.string(),
     model: z.string(),
     trace: z.string(),
+    ...payerShape.shape,
   }),
   /** The agent starts, with this session of its own. */
   z.object({ kind: z.literal("session"), ...sessionShape.shape }),
@@ -213,6 +225,10 @@ export const threadShape = z.object({
   }),
   /** The agent's own session. The next run goes on with it. */
   session: z.optional(z.string()),
+  /** The account that you chose for it. None: the project decides. */
+  account: z.optional(z.string()),
+  /** The account of its last run. */
+  payer: z.optional(z.string()),
   /** The last save of its files. */
   saved: z.optional(z.string()),
   /** The save after its last run failed. */
@@ -250,6 +266,7 @@ export const wordShape = z.discriminatedUnion("kind", [
     version: z.string(),
     model: z.string(),
     trace: z.string(),
+    ...payerShape.shape,
   }),
   z.object({ kind: z.literal("session"), ...sessionShape.shape }),
   z.object({ kind: z.literal("text"), text: z.string() }),
@@ -302,6 +319,8 @@ export type Input =
   /** Before that task. None: at the end. */
   | { readonly kind: "move"; readonly task: string; readonly before?: string }
   | { readonly kind: "drop"; readonly task: string }
+  /** This account pays, from the next run on. */
+  | { readonly kind: "use"; readonly account: string }
   // A host.
   | { readonly kind: "take"; readonly host: string }
   | { readonly kind: "beat"; readonly lease: number }

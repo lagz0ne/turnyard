@@ -141,6 +141,28 @@ TURNYARD_AGENT=claude turnyard serve
 
 A thread keeps its agent. On the page, you pick the agent when you start a thread. You see only the agents that the project has an account for.
 
+**More than one account.** Different work can use a different account. The first one that fits the agent pays, and the backup pays when it cannot:
+
+```json
+"accounts": ["work", "work-key"],
+"backup": {
+  "ended": "work-key",
+  "full": "work-key"
+}
+```
+
+```sh
+# this account pays, from the next run on
+turnyard use shop work-key
+```
+
+- **An account that is not in the list is never used.** So the work of one project cannot go to the account of another.
+- **`ended`** counts when the provider refuses the sign-in. The same turn goes on with the backup, and the thread says it once. When you sign in again, your own account pays again.
+- **`full`** counts when a plan has no room. Its backup must be an API key or a proxy, which you pay for. A second plan is refused, because the providers forbid it as a way around a limit. With no backup, the turn waits until the plan has room.
+- The backup works only in the same agent.
+- On the page, you change the account under the box where you write. You see this only with two or more accounts.
+- After a change, the next call reads all again, with no cache. Claude Code goes on with its session. Codex starts a new one, with the words of the thread.
+
 Does something not work? This looks at the machine, and says what to do. It makes no model call:
 
 ```sh
@@ -151,6 +173,7 @@ turnyard hosts --look
 | ------------ | ---------------------------------------------------------------------------------- | -------------------- |
 | `repo`       | The Git repository of its threads: an address or a path.                           | empty folders        |
 | `accounts`   | Who pays: names from `turnyard login`. An agent gets the first one that fits it.   | you must name one    |
+| `backup`     | Who pays when an account `ended`, or when a plan is `full`.                        | the turn waits       |
 | `hosts`      | What a container can reach over HTTPS. For another port: `"localhost:5432"`.       | `registry.npmjs.org` |
 | `base`       | What each new thread starts with: a command, and the files that name the packages. | only the code        |
 | `push`       | `git push` of an agent: `ask` you, `yes` or `no`.                                  | `ask`                |

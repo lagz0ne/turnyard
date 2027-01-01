@@ -2,7 +2,7 @@ import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { beat, look, outcome, stopped, take, write } from "./host";
-import { answer, drop, edit, goOn, move, newThread, send, stop } from "./person";
+import { answer, drop, edit, goOn, move, newThread, send, stop, use } from "./person";
 import type { Decision, Input, Thread } from "./shapes";
 
 /**
@@ -26,6 +26,7 @@ export const decide = operation({
     edit,
     move,
     drop,
+    use,
     take,
     beat,
     write,
@@ -55,6 +56,8 @@ export const decide = operation({
         return deps.move.run({ input: { thread, now, input } });
       case "drop":
         return deps.drop.run({ input: { thread, now, input } });
+      case "use":
+        return deps.use.run({ input: { thread, now, input } });
       case "take":
         return deps.take.run({ input: { thread, now, input } });
       case "beat":

@@ -12,6 +12,7 @@ import { z } from "zod/mini";
 import type { Tokens } from "@/thread/shapes";
 
 import type { Coder, SignIn } from "./accounts";
+import type { Word } from "./payers";
 import type { Caller } from "./wishes";
 
 // The one door of a container. It is a file, so a container needs no network at all. A run gets a
@@ -32,6 +33,11 @@ const wire = tag<typeof fetch>({ label: "gate.wire" });
 const signInSlot = tag<Operation.Handle<Promise<SignIn>, { name: string }>>({
   label: "gate.signIn",
 });
+
+/** Hears what the provider says about an account. */
+const newsSlot = tag<
+  Operation.Handle<Promise<void>, { account: string; signIn: SignIn; word: Word }>
+>({ label: "gate.news" });
 
 /** Answers a call of the Git in a container. */
 const gitSlot = tag<
@@ -273,16 +279,60 @@ const counted = operation({
 
 const fullShape = z.object({ error: z.object({ resets_at: z.number() }) });
 
-/** The account has no room. Its provider says for how long, in the words or beside them. */
+/** Until when a plan is full. Claude says it beside its words, and ChatGPT in them. None: it is
+ * only too many calls at once. */
+const fullUntil = operation({
+  label: "gate.fullUntil",
+  input: z.object({ got: z.instanceof(Response) }),
+  run: async (_, { input: { got } }) => {
+    const { headers } = got;
+    if (headers.get("anthropic-ratelimit-unified-status") === "rejected") {
+      return Number(headers.get("anthropic-ratelimit-unified-reset") ?? 0) * 1000;
+    }
+    const words = await got.clone().text();
+    const known = fullShape.safeParse(words.startsWith("{") ? JSON.parse(words) : words).data;
+    return known && known.error.resets_at * 1000;
+  },
+});
+
+type Full = Extract<Word, { kind: "full" }>;
+
+/** The account has no room now. Its provider says for how long. */
 const hearFull = operation({
   label: "gate.hearFull",
   input: z.object({ got: z.instanceof(Response), run: z.custom<Counted>() }),
-  run: async (_, { input: { got, run }, clock }) => {
-    const words = await got.clone().text();
+  depends: { fullUntil },
+  run: async ({ fullUntil }, { input: { got, run }, clock }): Promise<Full | undefined> => {
+    const until = await fullUntil.run({ input: { got } });
     const wait = Number(got.headers.get("retry-after") ?? 0) * 1000;
-    const known = fullShape.safeParse(words.startsWith("{") ? JSON.parse(words) : words).data;
-    if (known) run.resets = known.error.resets_at * 1000;
-    else if (wait > 0) run.resets = clock.currentTimeMillis() + wait;
+    run.resets = until ?? (wait > 0 ? clock.currentTimeMillis() + wait : 0);
+    return until === undefined ? undefined : { kind: "full", until };
+  },
+});
+
+/** Claude says 403 for a sign-in that someone took back. */
+const TAKEN = /token has been revoked/;
+
+/** What an answer says about the account. None: nothing. */
+const wordOf = operation({
+  label: "gate.wordOf",
+  input: z.object({ got: z.instanceof(Response), run: z.custom<Counted>() }),
+  depends: { hearFull },
+  run: async ({ hearFull }, { input: { got, run } }): Promise<Word | undefined> => {
+    if (got.ok) {
+      run.resets = 0;
+      return { kind: "works" };
+    }
+    switch (got.status) {
+      case 401:
+        return { kind: "refused" };
+      case 403:
+        return TAKEN.test(await got.clone().text()) ? { kind: "refused" } : undefined;
+      case 429:
+        return hearFull.run({ input: { got, run } });
+      default:
+        return undefined;
+    }
   },
 });
 
@@ -319,12 +369,13 @@ const sendOn = operation({
     signed,
     headersOf,
     counted,
-    hearFull,
+    wordOf,
+    news: newsSlot.required,
     refuse,
   },
   run: async (deps, { input: { ask, answer, path, run } }) => {
     const { account, used } = run;
-    const { wire, signIn, signed, headersOf, counted, hearFull, refuse } = deps;
+    const { wire, signIn, signed, headersOf, counted, wordOf, news, refuse } = deps;
     const words = await buffer(ask);
     const known = await signIn.run({ input: { name: account } });
     const call = signed.run({ input: { signIn: known, body: words, path } });
@@ -341,7 +392,9 @@ const sendOn = operation({
     const redirect = "manual";
     const url = call.to.replace(/\/$/, "") + call.path;
     const got = await wire(url, { method: "POST", headers, body, redirect, signal: gone.signal });
-    if (got.status === 429) await hearFull.settle({ input: { got, run } });
+    const said = await wordOf.settle({ input: { got, run } });
+    const word = said.status === "success" ? said.value : undefined;
+    if (word) await news.settle({ input: { account, signIn: known, word } });
 
     const back = [...got.headers].filter(([name]) => !own.includes(name));
     answer.writeHead(
@@ -545,6 +598,8 @@ export const gate = capsule({
     wire: wire.required,
     /** The sign-in of an account. */
     signIn: signInSlot.required,
+    /** What the provider says about an account goes there. */
+    news: newsSlot.required,
     /** The Git remote of each folder. */
     git: gitSlot.required,
   },

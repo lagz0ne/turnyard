@@ -199,10 +199,33 @@ const streamOf = (
 /** A model that takes its time over its last words: `slowly Bye`. */
 const thinkOver = (step: string) => Bun.sleep(step.startsWith("slowly") ? 1000 : 0);
 
+const keyOf = ({ headers }: Request) =>
+  headers.get("x-api-key") ?? headers.get("authorization") ?? "";
+
+/** What the provider says to an account that ended or that is full. */
+const troubleOf = (refused: boolean, until?: number) => {
+  if (refused) {
+    const error = { type: "authentication_error", message: "Invalid sign-in." };
+    return Response.json({ type: "error", error }, { status: 401 });
+  }
+  if (until === undefined) return undefined;
+  const headers = {
+    "x-should-retry": "false",
+    "anthropic-ratelimit-unified-status": "rejected",
+    "anthropic-ratelimit-unified-reset": String(until),
+  };
+  const error = { type: "rate_limit_error", message: "Full." };
+  return Response.json({ type: "error", error }, { status: 429, headers });
+};
+
 export const makeModel = () => {
   const asked: z.infer<typeof bodyShape>[] = [];
   const keys = new Set<string>();
+  const refused = new Set<string>();
+  /** Until when a plan is full, in seconds. */
+  const plans = new Map<string, number>();
   let full = 0;
+
   const server = serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -212,7 +235,10 @@ export const makeModel = () => {
       }
 
       const body = bodyShape.parse(await request.json());
-      keys.add(request.headers.get("x-api-key") ?? request.headers.get("authorization") ?? "");
+      const key = keyOf(request);
+      keys.add(key);
+      const trouble = troubleOf(refused.has(key), plans.get(key));
+      if (trouble) return trouble;
       // Small calls of the program itself, such as one for a title, have no tools.
       if (!body.tools?.some((one) => one.name === "Bash")) {
         return streamOf(body.model, { text: "Fine.", uses: [] });
@@ -243,6 +269,10 @@ export const makeModel = () => {
         .map(({ text }) => text ?? "")
         .join("\n"),
     keys,
+    /** This account ended. */
+    refuse: (key: string) => void refused.add(key),
+    /** This plan is full, until this second. */
+    fillPlan: (key: string, until: number) => void plans.set(key, until),
     /** The next calls get "too many". */
     fill: (calls: number) => {
       full = calls;

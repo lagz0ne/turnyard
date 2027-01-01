@@ -4,11 +4,12 @@ import { basename, dirname } from "node:path";
 import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { Thread, Tokens } from "@/thread/shapes";
+import type { Payer, Thread, Tokens } from "@/thread/shapes";
 
 import { type Coder, coders } from "./accounts";
 import type { Place } from "./folders";
 import type { Grant, Pass } from "./gate";
+import type { Picked } from "./payers";
 import type { Project } from "./projects";
 import type { End, Ready, Start } from "./runner";
 
@@ -34,10 +35,10 @@ const placeSlot = tag<
   >
 >({ label: "boxes.place" });
 
-/** The account of a run: the first one in this list that works in this agent. */
-const fitSlot = tag<Operation.Handle<Promise<string>, { names: string[]; agent: Coder }>>({
-  label: "boxes.fit",
-});
+/** The account of a run. */
+const pickSlot = tag<
+  Operation.Handle<Promise<Picked>, { project: string; agent: Coder; choice?: string | undefined }>
+>({ label: "boxes.pick" });
 
 const gateSlot = tag<Operation.Handle<Promise<Pass>, { grant: Required<Grant> }>>({
   label: "boxes.gate",
@@ -138,9 +139,11 @@ export type Box = {
   readonly url: string;
   readonly pass: string;
   readonly kind: Pass["kind"];
+  readonly payer: Payer;
   /** All tokens of this run until now. */
   readonly used: () => Tokens;
-  /** When the account has room again, as its provider said it. 0: it said nothing. */
+  /** When the thread can go on after a full account, as its provider said it. 0: at once, because
+   * the next run has another account, or the provider said nothing. */
   readonly resets: () => number;
   /** What each program in the container needs. */
   readonly env: Readonly<Record<string, string>>;
@@ -162,7 +165,7 @@ const open = operation({
     project: projectSlot.required,
     place: placeSlot.required,
     gate: gateSlot.required,
-    fit: fitSlot.required,
+    pick: pickSlot.required,
     proxyEnv,
     gitEnv,
     start,
@@ -171,7 +174,9 @@ const open = operation({
   run: async (deps, { input: { thread, agent, until }, random }): Promise<Box> => {
     const project = deps.project.run({ input: { name: thread.project } });
     const { repo, hosts, image } = project;
-    const account = await deps.fit.run({ input: { names: project.accounts, agent } });
+    const { spare, ...payer } = await deps.pick.run({
+      input: { project: thread.project, agent, choice: thread.account },
+    });
     await deps.ready.run({ input: { image } });
     const place = await deps.place.run({ input: { thread, repo, image, until } });
     const {
@@ -181,7 +186,7 @@ const open = operation({
       resets,
       end: endPass,
     } = await deps.gate.run({
-      input: { grant: { hosts, run: { account, agent, thread } } },
+      input: { grant: { hosts, run: { account: payer.account, agent, thread } } },
     });
 
     const name = `turnyard-${random.uuid()}`;
@@ -197,8 +202,9 @@ const open = operation({
       url,
       pass,
       kind,
+      payer,
       used,
-      resets,
+      resets: () => (spare ? 0 : resets()),
       env: {
         ...place.env,
         ...deps.gitEnv.run({ input: { code: place.code, url, pass } }),
@@ -227,7 +233,7 @@ export const boxes = capsule({
     /** Gives a pass. */
     gate: gateSlot.required,
     /** Picks the account. */
-    fit: fitSlot.required,
+    pick: pickSlot.required,
   },
   exports: { open },
 });

@@ -232,6 +232,12 @@ export const makeWorld = async (
       input: z.custom<{ project: string; call: string }>(),
       run: () => rule,
     });
+    const choose = operation({
+      label: "cut.choose",
+      input: z.custom<{ project: string; agent: string; account: string }>(),
+      run: async (_, { input: { account } }) =>
+        account === "own" ? undefined : `There is no "${account}".`,
+    });
     const wanted = wishes();
     const core = harness({
       threads,
@@ -244,6 +250,7 @@ export const makeWorld = async (
       hosts: { box: places },
       agent: "script",
       rule: ruled,
+      choose,
     });
     const box = host({
       name: "box",

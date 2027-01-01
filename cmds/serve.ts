@@ -22,6 +22,7 @@ import { bwrap } from "@/host/bwrap";
 import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
+import { payers } from "@/host/payers";
 import { probe } from "@/host/probe";
 import { projects, settingsShape } from "@/host/projects";
 import { remote } from "@/host/remote";
@@ -113,12 +114,14 @@ await run(async ({ env, stdout, signal }) => {
     enter: plans.enter,
     pass: plans.pass,
   });
+  const payer = payers({ project: work.find, signIn: signIns.read });
   const way = join(home, "gate");
   const watched = gate({
     dir: way,
     providers: { claude: anthropic, codex: openai, chatgpt },
     wire: fetch,
     signIn: signIns.read,
+    news: payer.heard,
     git: origin.serve,
   });
   const ground = bases({
@@ -146,7 +149,7 @@ await run(async ({ env, stdout, signal }) => {
     project: work.find,
     place: ground.open,
     gate: watched.open,
-    fit: signIns.fit,
+    pick: payer.pick,
   });
   const packed = {
     // Only the program file needs a place for it: `bun install` has it in the source.
@@ -171,6 +174,7 @@ await run(async ({ env, stdout, signal }) => {
     hosts: { here: places },
     agent,
     rule: work.rule,
+    choose: payer.choose,
   });
   const box = host({
     name: "here",
@@ -358,6 +362,7 @@ await run(async ({ env, stdout, signal }) => {
       second,
       plans,
       signIns,
+      payer,
       watched,
       inside,
       program,

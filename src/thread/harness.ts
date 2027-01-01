@@ -28,7 +28,11 @@ import { why } from "./why";
 
 // What the surfaces and the hosts can call.
 
-/** Your rule for each kind of call. One that is not here asks. */
+/** You choose this account for a thread. It answers why not, or nothing. */
+const chooseSlot = tag<
+  Operation.Handle<Promise<string | undefined>, { project: string; agent: string; account: string }>
+>({ label: "harness.choose" });
+
 /** What you decided for the calls of a project. */
 const ruleSlot = tag<Operation.Handle<Rule, { project: string; call: string }>>({
   label: "harness.rule",
@@ -223,13 +227,31 @@ export const send = operation({
   },
 });
 
+/** Why this thread cannot have this account. None: it can. */
+const refusal = operation({
+  label: "harness.refusal",
+  input: z.object({ thread: z.string(), account: z.string() }),
+  depends: { threads: threadsSlot.required, choose: chooseSlot.required },
+  run: async ({ threads, choose }, { input: { thread: id, account } }) => {
+    const thread = await threads.load(id);
+    if (!thread) return undefined;
+    const { project, agent } = thread;
+    return choose.run({ input: { project, agent, account } });
+  },
+});
+
 /** What a person says to a thread that is there. */
 export const tell = operation({
   label: "harness.tell",
   input: z.object({ thread: z.string(), said: saidShape }),
-  depends: { change },
-  run: ({ change }, { input: { thread, said } }) =>
-    change.run({ input: { id: thread, input: said } }),
+  depends: { change, refusal },
+  run: async ({ change, refusal }, { input: { thread, said } }): Promise<Changed> => {
+    if (said.kind === "use") {
+      const why = await refusal.run({ input: { thread, account: said.account } });
+      if (why !== undefined) return { kind: "no", why };
+    }
+    return change.run({ input: { id: thread, input: said } });
+  },
 });
 
 /** Takes the next thread for a host, when both are there: a thread and a free place. */
@@ -497,6 +519,8 @@ export const harness = capsule({
     hosts: hosts.required,
     agent: agent.required,
     rule: ruleSlot.required,
+    /** Can a thread have this account? */
+    choose: chooseSlot.required,
   },
   exports: {
     send,

@@ -251,6 +251,12 @@ const next = (w: World, r: Rules): Next[] => {
         say(c, r, { kind: "stop" });
       });
     }
+    if (w.stops && !thread.account) {
+      add("page: use another account", (c) => {
+        c.stops--;
+        say(c, r, { kind: "use", account: "own" });
+      });
+    }
     if (thread.paused) add("page: go on", (c) => void say(c, r, { kind: "go" }));
     if ((lookAt(thread, w.now) ?? Infinity) <= w.now) {
       add("server: look", (c) => void say(c, r, { kind: "look" }));
@@ -529,6 +535,18 @@ const without: Record<string, Rules> = {
       return ask({ ...a, thread: { ...thread, lease: { ...thread.lease, until: a.now } } });
     },
   },
+  "another account waits for the next run": {
+    ...base,
+    decide: (a) => {
+      const said = ask(a);
+      if (said.kind !== "step" || a.input.kind !== "use") return said;
+      const { lease } = said.thread;
+      return {
+        ...said,
+        thread: { ...said.thread, lease: { ...lease, host: undefined, until: 0 } },
+      };
+    },
+  },
   "a push is written down first": {
     ...base,
     decide: (a) => {
@@ -593,7 +611,7 @@ if (part !== undefined) {
   // Each rule on its own must be needed: without it, something breaks.
   for (const [name, r] of Object.entries(without)) {
     const start = performance.now();
-    const found = check(small(world(short, "yes", 1, 0)), r);
+    const found = check(small(world(short, "yes", 1, 1)), r);
     if (found.breaks) console.log(`needed: ${name} (or: ${found.breaks})`);
     else {
       show(`without "${name}"`, found, start);

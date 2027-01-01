@@ -274,8 +274,8 @@ const end = operation({
   }),
   depends: { step, free },
   run: ({ step, free }, { input: { thread, now, word } }): Step => {
-    const { session, saved: save, unsaved, turn } = thread;
-    const mark = unsaved ? undefined : { session, point: word.point, save };
+    const { session, payer, saved: save, unsaved, turn } = thread;
+    const mark = unsaved ? undefined : { session, point: word.point, payer, save };
     const task = turn?.task.id ?? "";
     return step.run({
       input: {
@@ -287,19 +287,41 @@ const end = operation({
   },
 });
 
+/** What runs now, and who pays. That a backup pays is said once, not for each run. */
+const runs = operation({
+  label: "thread.runs",
+  input: z.object({
+    thread: z.custom<Thread>(),
+    now: z.number(),
+    lease: z.number(),
+    word: z.custom<Extract<Word, { kind: "run" }>>(),
+  }),
+  depends: { step },
+  run: ({ step }, { input: { thread, now, lease, word } }): Step => {
+    const { account } = word;
+    const { host = "" } = thread.lease;
+    const instead = account === thread.payer ? undefined : word.instead;
+    return step.run({
+      input: {
+        thread: { ...thread, payer: account },
+        now,
+        bodies: [{ ...word, instead, lease, host }],
+      },
+    });
+  },
+});
+
 /** One word of the host that has the lease, with its effect. */
 const word = operation({
   label: "thread.word",
   input: z.object({ ...given, input: z.custom<InputOf<"write">>() }),
-  depends: { step, free, ask, failed, want, took, files, end },
+  depends: { step, runs, free, ask, failed, want, took, files, end },
   run: (deps, { input: { thread, now, input } }): Step | No => {
-    const { step, free, ask, failed, want, took, files, end } = deps;
+    const { step, runs, free, ask, failed, want, took, files, end } = deps;
     const { word, rule, lease } = input;
     switch (word.kind) {
-      case "run": {
-        const { host = "" } = thread.lease;
-        return step.run({ input: { thread, now, bodies: [{ ...word, lease, host }] } });
-      }
+      case "run":
+        return runs.run({ input: { thread, now, lease, word } });
       case "session":
         return step.run({
           input: { thread: { ...thread, session: word.session }, now, bodies: [word], tell: false },
