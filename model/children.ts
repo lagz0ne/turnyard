@@ -1,6 +1,7 @@
 import { createScope } from "@tinkered/core";
 
 import { decide } from "../src/thread/decide";
+import { HERE } from "../src/thread/numbers";
 import type { Decision, Input, Line, Rule, Thread, Word } from "../src/thread/shapes";
 import { heardOf, type Letter, lettersOf } from "../src/thread/tell-family";
 import { awaits, childrenOf, wantsHost } from "../src/thread/view";
@@ -189,7 +190,7 @@ const next = (w: World, r: Rules): Next[] => {
     if (at === undefined) {
       if (scope.run(wantsHost, { input: { thread, now: 0 } })) {
         add(`host: take ${id}`, (c) => {
-          say(c, r, id, { kind: "take", host: "h" });
+          say(c, r, id, { kind: "take", host: HERE });
           const { turn: now } = c.threads[id] ?? {};
           // A turn that goes on after a question: its threads are there, or you said no.
           c.runs[id] = turn && now ? 1 : 0;
