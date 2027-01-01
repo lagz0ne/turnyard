@@ -201,6 +201,14 @@ const use = operation({
   run: ({ say }, { input }) => say.run({ input: { kind: "use", asked: input } }),
 });
 
+/** Another machine works on it from now on. */
+const on = operation({
+  label: "api.on",
+  input: asked,
+  depends: { say },
+  run: ({ say }, { input }) => say.run({ input: { kind: "on", asked: input } }),
+});
+
 const list = operation({
   label: "api.list",
   input: asked,
@@ -382,6 +390,7 @@ const routes: readonly (readonly [method: string, path: string, op: Route])[] = 
   ["POST", "/threads/:thread/answers", answer],
   ["POST", "/threads/:thread/stop", stop],
   ["POST", "/threads/:thread/use", use],
+  ["POST", "/threads/:thread/on", on],
   ["POST", "/threads/:thread/go", go],
   ["GET", "/hosts", hosts],
   ["POST", "/hosts/look", look],

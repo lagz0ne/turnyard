@@ -432,7 +432,7 @@ export const makeHouse = async (
     live: here.live,
     known: doors.known,
     want: ringer.want,
-    projects: { home: { accounts: ["work"] } },
+    projects: { home: { accounts: ["work"], machines: options.machines ?? ["box"] } },
     usual,
     starts: core.starts,
     issues: Boolean(options.github),
@@ -596,7 +596,7 @@ export const makeHouse = async (
       stdout: out,
       stderr: note,
       terminal: more.looks ?? false,
-      by: "duke",
+      by: "ann",
     });
 
     const place = await createScope({

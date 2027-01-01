@@ -5,7 +5,7 @@ import { limitsSlot, listSlot, liveSlot } from "@/stores/slots";
 
 import { LEASE } from "./numbers";
 import type { Thread } from "./shapes";
-import { homeOf } from "./view";
+import { goesTo } from "./view";
 
 // Which machine gets which thread. A thread has one lane in the queue: the machine with its files,
 // or, when it is new, what it needs. A machine takes only from the lanes that it can work on.
@@ -65,15 +65,16 @@ export const heardOf = operation({
   },
 });
 
-/** The machines that could work on a thread: the one with its files, or each one of its project. */
+/** The machines that could work on a thread: the one with its files or the one that you chose, or
+ * each one of its project. */
 export const placesFor = operation({
   label: "harness.placesFor",
   input: z.object({ thread: z.custom<Thread>() }),
-  depends: { allowed: allowedSlot.required, homeOf },
-  run: ({ allowed, homeOf }, { input: { thread } }): readonly string[] => {
+  depends: { allowed: allowedSlot.required, goesTo },
+  run: ({ allowed, goesTo }, { input: { thread } }): readonly string[] => {
     const all = allowed.run({ input: { project: thread.project } });
-    const home = homeOf.run({ input: { thread } });
-    return home === undefined ? all : all.filter((name) => name === home);
+    const place = goesTo.run({ input: { thread } });
+    return place === undefined ? all : all.filter((name) => name === place);
   },
 });
 
@@ -164,6 +165,18 @@ export const startsOf = operation({
   },
 });
 
+/** Why a project does not work on this machine. None: it does. */
+export const outOf = operation({
+  label: "harness.outOf",
+  input: z.object({ project: z.string(), host: z.string() }),
+  depends: { allowed: allowedSlot.required },
+  run: ({ allowed }, { input: { project, host } }) => {
+    const all = allowed.run({ input: { project } });
+    if (all.includes(host)) return undefined;
+    return `The project "${project}" is not on "${host}". It is on: ${all.join(", ")}.`;
+  },
+});
+
 /** A machine can run this agent, and this account can pay for it there. */
 const canPay = operation({
   label: "harness.canPay",
@@ -205,6 +218,22 @@ export const whyNot = operation({
   },
 });
 
+/** Why a thread cannot go to this machine. None: it can, or the machine did not say yet what it has. */
+export const whyNotOn = operation({
+  label: "harness.whyNotOn",
+  input: z.object({ thread: z.custom<Thread>(), host: z.string() }),
+  depends: { crew, outOf, canPay },
+  run: ({ crew, outOf, canPay }, { input: { thread, host } }): string | undefined => {
+    const { project, agent, account } = thread;
+    const out = outOf.run({ input: { project, host } });
+    if (out !== undefined || !crew.has(host)) return out;
+    if (canPay.run({ input: { host, thread, account } })) return undefined;
+    return account === undefined
+      ? `"${host}" has no account for ${agent}.`
+      : `"${host}" does not have the account "${account}" for ${agent}.`;
+  },
+});
+
 /** Each machine with its places. `off`: the server did not hear it for the time of a lease. One that
  * is off and did not join is gone: you removed it. */
 export const places = operation({
@@ -238,14 +267,14 @@ export const places = operation({
 export const waitsFor = operation({
   label: "harness.waitsFor",
   input: z.object({ thread: z.custom<Thread>() }),
-  depends: { places, placesFor, homeOf, canPay },
-  run: async ({ places, placesFor, homeOf, canPay }, { input: { thread } }) => {
+  depends: { places, placesFor, goesTo, canPay },
+  run: async ({ places, placesFor, goesTo, canPay }, { input: { thread } }) => {
     const all = await places.run();
     const names = placesFor.run({ input: { thread } });
-    const home = homeOf.run({ input: { thread } });
+    const place = goesTo.run({ input: { thread } });
     // Its files are on a machine that the project does not name any more.
-    if (!names.length && home !== undefined) {
-      return [{ name: home, most: 0, has: [], state: "out" as const }];
+    if (!names.length && place !== undefined) {
+      return [{ name: place, most: 0, has: [], state: "out" as const }];
     }
 
     return names.map((name) => {

@@ -15,7 +15,7 @@ import type {
   Same,
   Step,
 } from "./shapes";
-import { awaits, orderOf, ordersOf, step } from "./view";
+import { awaits, goesTo, homeOf, orderOf, ordersOf, step } from "./view";
 
 // What a person, or a surface for that person, can say to a thread.
 
@@ -460,5 +460,22 @@ export const use = operation({
     const { account } = input;
     if (thread.account === account) return { kind: "same" };
     return step.run({ input: { thread: { ...thread, account, notBefore: undefined }, now } });
+  },
+});
+
+/** Another machine works on it, from the next run on. Until then its files stay where they are. */
+export const on = operation({
+  label: "thread.on",
+  input: z.object({ ...given, input: z.custom<InputOf<"on">>() }),
+  depends: { step, homeOf, goesTo },
+  run: ({ step, homeOf, goesTo }, { input: { thread, now, input } }): Step | Same => {
+    const { host } = input;
+    if (goesTo.run({ input: { thread } }) === host) return { kind: "same" };
+
+    // No machine has files of it yet, so there is nothing to move.
+    const isNew = thread.lease.n === 0;
+    const isBack = homeOf.run({ input: { thread } }) === host;
+    const place = isNew ? { home: host } : { to: isBack ? undefined : host };
+    return step.run({ input: { thread: { ...thread, ...place, notBefore: undefined }, now } });
   },
 });

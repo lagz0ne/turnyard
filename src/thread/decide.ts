@@ -3,7 +3,20 @@ import { z } from "zod/mini";
 
 import { back, made } from "./family";
 import { beat, look, outcome, stopped, take, write } from "./host";
-import { answer, drop, edit, goOn, move, newThread, recall, send, stop, told, use } from "./person";
+import {
+  answer,
+  drop,
+  edit,
+  goOn,
+  move,
+  newThread,
+  on,
+  recall,
+  send,
+  stop,
+  told,
+  use,
+} from "./person";
 import type { Decision, Input, Thread } from "./shapes";
 
 /**
@@ -28,6 +41,7 @@ export const decide = operation({
     move,
     drop,
     use,
+    on,
     take,
     beat,
     write,
@@ -63,6 +77,8 @@ export const decide = operation({
         return deps.drop.run({ input: { thread, now, input } });
       case "use":
         return deps.use.run({ input: { thread, now, input } });
+      case "on":
+        return deps.on.run({ input: { thread, now, input } });
       case "take":
         return deps.take.run({ input: { thread, now, input } });
       case "beat":

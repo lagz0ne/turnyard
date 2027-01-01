@@ -10,7 +10,7 @@ import { lineShape, savedShape, threadShape, wordShape } from "@/thread/shapes";
 // The server never calls it, so the machine needs no open port.
 
 /** Both sides must speak the same one. It goes up when an old machine would not understand. */
-export const VERSION = "1";
+export const VERSION = "2";
 
 export const VERSION_HEADER = "x-turnyard-link";
 

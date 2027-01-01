@@ -39,12 +39,10 @@ const family = async (options: Parameters<typeof makeWorld>[0] = {}) => {
     tell,
     rows,
     send: (thread: string, id: string, text: string) =>
-      insist(({ scope, core }) =>
-        scope.run(core.send, { input: { thread, id, by: "duke", text } }),
-      ),
+      insist(({ scope, core }) => scope.run(core.send, { input: { thread, id, by: "ann", text } })),
     answer: async (thread: string, value: string) => {
       const question = (await state(thread))?.question?.id ?? "";
-      return tell(thread, { kind: "answer", question, value, by: "duke" });
+      return tell(thread, { kind: "answer", question, value, by: "ann" });
     },
     bodies: async (thread: string): Promise<Body[]> =>
       (

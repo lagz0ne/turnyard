@@ -29,7 +29,7 @@ const program = async (more: Record<string, string> = {}) => {
   const home = await mkdtemp(join(tmpdir(), "turnyard-"));
   const env = {
     PATH: process.env.PATH,
-    USER: "duke",
+    USER: "ann",
     TURNYARD_HOME: home,
     TURNYARD_PORT: String(await freePort()),
     ...more,

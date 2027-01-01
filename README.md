@@ -278,11 +278,12 @@ turnyard host
 ```
 
 - **A new thread goes to a machine that is free** and has an account for its agent. Or you name one: `turnyard send shop-3 --on desk "Fix the slow search"`.
-- **A thread stays on its machine,** because its files are there. A branch starts where the files of the old thread are. The threads that an agent starts can go to each machine of the project.
+- **A thread stays on its machine,** because its files are there. You can move it: `turnyard use shop-3 --on desk`, or the list beside its account on the page. It goes with its next run, from its last save. The agent starts a new session there and reads what was said before. What Git ignores, such as installed packages, stays behind.
+- A branch starts where the files of the old thread are. The threads that an agent starts can go to each machine of the project.
 - **`take` works between machines.** After each run, the files of the thread go to the server too. Git sends only what changed.
 - **The new machine needs no sign-in for Git.** It gets the code from the server. A push goes out from the server, after your yes. The machine never sees the address of the repository.
 - **Your model accounts stay where you signed in.** Each machine has its own, and the server does not get them.
-- **When a machine is off,** its threads wait, and `turnyard why` says so. When it is back, it goes on. You cannot move a thread to another machine yet.
+- **When a machine is off,** its threads wait, and `turnyard why` says so. When it is back, it goes on. If you do not want to wait, move the thread. Work after its last save stays on the old machine.
 - `turnyard hosts` shows all machines. `turnyard hosts --remove desk` ends the key of one.
 - The server and the machines need the same version of their link. If not, the machine says so and gets no work. Then update the older one.
 - A proxy in front of the server must let large files through. Some stop at 100 MB.

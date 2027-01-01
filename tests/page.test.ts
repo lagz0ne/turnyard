@@ -330,8 +330,8 @@ test("a new thread can start with each agent that its project has an account for
   await expect
     .poll(() => starts())
     .toEqual([
-      { project: "home", agent: "script", accounts: [] },
-      { project: "home", agent: "codex", accounts: ["work"] },
+      { project: "home", agent: "script", accounts: [], machines: ["box"] },
+      { project: "home", agent: "codex", accounts: ["work"], machines: ["box"] },
     ]);
 
   phone.scope.run(hand.change, { input: { for: "", text: "hello" } });
@@ -354,6 +354,20 @@ test("a phone changes the account of a thread, and hears why not", async () => {
   expect(await use("other")).toMatchObject({ kind: "no" });
   await use("own");
   await expect.poll(() => state()?.account).toBe("own");
+});
+
+test("a phone moves a thread to another machine, and hears why not", async () => {
+  const { open, line } = await makeBoth({ machines: ["box", "ship"] });
+  await line(["send", "a", "say Hello", "--wait", "--on", "box"]);
+  const phone = await open();
+  const { state } = openThread(phone, "a");
+  await expect.poll(() => state()?.place).toBe("box");
+  const starts = hold(phone.scope.resolve(page.board.starts));
+  await expect.poll(() => starts()?.[0]?.machines).toEqual(["box", "ship"]);
+
+  expect(await tap(phone, "a", { kind: "on", host: "moon" })).toMatchObject({ kind: "no" });
+  await tap(phone, "a", { kind: "on", host: "ship" });
+  await expect.poll(() => state()?.place).toBe("ship");
 });
 
 test("a thread shows who started it, and its stop can be for its threads too", async () => {

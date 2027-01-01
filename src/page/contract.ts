@@ -32,6 +32,8 @@ export const threadView = z.object({
   agent: z.string(),
   /** The account that you chose. None: the first one of its project. */
   account: z.optional(z.string()),
+  /** The machine of its next run. None: the first one that can. */
+  place: z.optional(z.string()),
   state: rowShape.shape.state,
   /** The task that the agent works on. */
   task: z.optional(z.string()),
@@ -85,6 +87,8 @@ export type Start = {
   readonly project: string;
   readonly agent: string;
   readonly accounts: readonly string[];
+  /** The machines that may work on it. */
+  readonly machines: readonly string[];
 };
 
 /** All ways to start a new thread. The usual agent of a project comes first. */

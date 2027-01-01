@@ -65,6 +65,43 @@ test(
   },
 );
 
+test("a thread moves with its files and its words, there and back", slow, async () => {
+  const { house, model, send, on, far, folder } = await both();
+  await on(
+    "ship",
+    "a",
+    "run echo node_modules > .gitignore; run mkdir node_modules; say The key is red",
+  );
+  await on("ship", "a0", "run echo old > old.txt; say Other");
+  await house.line(["use", "a", "--on", "box"]);
+  const there = await send(
+    "a",
+    "run touch node_modules/x || echo none; run echo two > b.txt; say Two",
+  );
+  expect(there.out).toContain("(from ship to box, with its last save)");
+  expect((await readdir(folder("a+1"))).toSorted()).toEqual([
+    ".git",
+    ".gitignore",
+    "a.txt",
+    "b.txt",
+  ]);
+  // A new session of the agent, with the words of the thread.
+  expect(JSON.stringify(model.asked.at(-1))).toContain("The key is red");
+  expect(JSON.stringify(model.asked.at(-1))).toContain("another machine does this work");
+
+  // Back to the first one: not to its old files.
+  await house.line(["use", "a", "--on", "ship"]);
+  await send("a", "run ls; say Three");
+  expect((await readdir(far("a+2"))).toSorted()).toEqual([".git", ".gitignore", "a.txt", "b.txt"]);
+  expect(await readdir(far("a"))).not.toContain("b.txt");
+
+  // A branch of it goes on with the session that it has there.
+  await house.line(["branch", "a", "a2", "script: run ls; say Branch", "--wait"]);
+  expect(await readdir(far("a2"))).toContain("b.txt");
+  const calls = JSON.stringify(model.asked.at(-1)).match(/"type":"tool_use"/g);
+  expect(calls).toHaveLength(2);
+});
+
 test("the threads of a parent work on both machines, with its files", slow, async () => {
   const { house, on } = await both({ children: "yes" });
   await on(

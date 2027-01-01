@@ -30,7 +30,7 @@ const calm = async (options: Parameters<typeof makeWorld>[0] = {}) => {
     scope,
     core,
     send: (thread: string, id: string, text?: string, more: Partial<Sent> = {}) =>
-      scope.run(core.send, { input: { thread, id, by: "duke", text, ...more } }),
+      scope.run(core.send, { input: { thread, id, by: "ann", text, ...more } }),
     state: (thread: string) => scope.run(core.state, { input: { thread } }),
     bodies: async (thread: string) =>
       (await scope.run(core.read, { input: { thread, after: 0 } })).map(({ body }) => body),
@@ -94,7 +94,7 @@ test("a server can close at each moment of a run", { timeout: 20_000 }, async ()
     const { scope, core } = world.at();
     const said = { kind: "use", account: "own" } as const;
 
-    await scope.run(core.send, { input: { thread: "a", id: "a1", by: "duke", text: "say hi" } });
+    await scope.run(core.send, { input: { thread: "a", id: "a1", by: "ann", text: "say hi" } });
     await turns(n);
     const got = await scope.run(core.tell, { input: { thread: "a", said } });
     expect(got.kind).toBe("step");
@@ -155,7 +155,7 @@ test('"now" words that come while a question waits reach the next run', async ()
   const asked = (await bodies("a")).findLast((body) => body.kind === "question");
   await send("a", "a2", "say two", { how: "now" });
 
-  await tell("a", { kind: "answer", question: asked?.question.id ?? "", value: "red", by: "duke" });
+  await tell("a", { kind: "answer", question: asked?.question.id ?? "", value: "red", by: "ann" });
   expect(await world.until(async () => (await reason("a"))?.kind === "nothing")).toBe(true);
   const texts = (await bodies("a")).flatMap((body) => (body.kind === "text" ? [body.text] : []));
   expect(texts).toEqual(["one", "two"]);
@@ -318,7 +318,7 @@ test("two machines: the files of a thread choose its machine", async () => {
     return (await state(thread))?.home;
   };
   await scope.run(core.send, {
-    input: { thread: "a", id: "1", by: "duke", text: "say One", on: "ship" },
+    input: { thread: "a", id: "1", by: "ann", text: "say One", on: "ship" },
   });
   expect(await rest("a")).toBe("ship");
 
@@ -328,15 +328,32 @@ test("two machines: the files of a thread choose its machine", async () => {
   });
   expect(await rest("b")).toBe("ship");
 
+  // You move it: its next run is on the other machine, and a branch of it goes there too.
+  const tell = (host: string) =>
+    scope.run(core.tell, { input: { thread: "a", said: { kind: "on", host } } });
+  expect(await tell("moon")).toEqual({
+    kind: "no",
+    why: 'The project "home" is not on "moon". It is on: box, ship.',
+  });
+  expect(await tell("box")).toMatchObject({ kind: "step", thread: { home: "ship", to: "box" } });
+  await send("a", "2", "say Moved");
+  expect(await rest("a")).toBe("box");
+  await send("c", "1", "say Branch", { branch: { thread: "a" } });
+  expect(await rest("c")).toBe("box");
+  expect(await state("c")).toMatchObject({ origin: { moves: 1 } });
+  await tell("ship");
+  await send("a", "3", "say Back");
+  expect(await rest("a")).toBe("ship");
+
   // The project does not name the machine any more.
   machines.pop();
-  await send("a", "2", "say Three");
+  await send("a", "4", "say Three");
   expect(await reason("a")).toEqual({
     kind: "place",
     hosts: [{ name: "ship", most: 0, has: [], state: "out" }],
   });
   const refused = await scope.run(core.send, {
-    input: { thread: "c", id: "1", by: "duke", text: "say No", on: "ship" },
+    input: { thread: "d", id: "1", by: "ann", text: "say No", on: "ship" },
   });
   expect(refused).toEqual({
     kind: "no",

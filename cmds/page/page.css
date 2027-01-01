@@ -748,6 +748,11 @@ textarea::placeholder {
 .row > span {
   color: var(--mute);
 }
+.picks {
+  display: flex;
+  min-width: 0;
+  gap: 12px;
+}
 .stops {
   display: flex;
   margin-left: auto;

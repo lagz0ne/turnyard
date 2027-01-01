@@ -26,7 +26,11 @@ const env = {
   NODE_EXTRA_CA_CERTS: join(home, "door.crt"),
 };
 
-const projects = { home: { accounts: ["work"] }, shop: { accounts: ["work", "own"] } };
+const projects = {
+  home: { accounts: ["work"] },
+  shop: { accounts: ["work", "own"], machines: ["here", "desk"] },
+};
+
 await Bun.write(join(home, "turnyard.json"), JSON.stringify({ projects }));
 
 const [key, cert] = [join(home, "door.key"), join(home, "door.crt")];
@@ -120,6 +124,12 @@ const payers = async (page: Page) => {
   await page.waitForFunction(() => document.querySelector("select")?.value === "own");
   await look(page, "account");
   must((await call("use", "later", "own")).includes("own pays for later"), "the command");
+
+  const machine = page.getByLabel("The machine that works on it");
+  must((await machine.inputValue()) === "", "each machine can take it");
+  await machine.selectOption("desk");
+  await page.waitForFunction(() => document.querySelectorAll("select")[1]?.value === "desk");
+  await look(page, "machine");
 };
 
 /** A message comes to the real script of the page, and you tap it. */

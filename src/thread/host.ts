@@ -15,7 +15,7 @@ import type {
   No,
   Same,
 } from "./shapes";
-import { homeOf, nextTask, step, wantsHost } from "./view";
+import { goesTo, homeOf, nextTask, step, wantsHost } from "./view";
 
 // What a host and the server can say to a thread.
 
@@ -94,32 +94,60 @@ const failed = operation({
   },
 });
 
+/** The thread at the machine of its next run. After a move it starts there from its last save, and
+ * with a new session: the files and the old session of its agent are on the other machine. */
+const arrive = operation({
+  label: "thread.arrive",
+  input: z.object({ thread: z.custom<Thread>(), host: z.string() }),
+  depends: { homeOf },
+  run: (
+    { homeOf },
+    { input: { thread, host } },
+  ): { readonly thread: Thread; readonly bodies: readonly Body[] } => {
+    const { to, saved, unsaved = false, moved } = thread;
+    const from = homeOf.run({ input: { thread } });
+    if (to === undefined || from === undefined) {
+      return { thread: { ...thread, home: host }, bodies: [] };
+    }
+
+    const next = { n: (moved?.n ?? 0) + 1, save: saved };
+    const fresh = { to: undefined, session: undefined, unsaved: undefined };
+    return {
+      thread: { ...thread, ...fresh, home: host, moved: next },
+      bodies: [{ kind: "moved", from, to, lost: unsaved }],
+    };
+  },
+});
+
 /** Lends the thread to a host, and starts the next turn when none is open. */
 export const take = operation({
   label: "thread.take",
   input: z.object({ ...given, input: z.custom<InputOf<"take">>() }),
-  depends: { step, wantsHost, nextTask, homeOf },
-  run: ({ step, wantsHost, nextTask, homeOf }, { input: { thread, now, input } }): Step | No => {
-    const home = homeOf.run({ input: { thread } }) ?? input.host;
-    if (home !== input.host) return { kind: "no", why: `Its files are on ${home}.` };
+  depends: { step, wantsHost, nextTask, goesTo, arrive },
+  run: (deps, { input: { thread, now, input } }): Step | No => {
+    const { step, wantsHost, nextTask, goesTo, arrive } = deps;
+    const { host } = input;
+    const place = goesTo.run({ input: { thread } }) ?? host;
+    if (place !== host) return { kind: "no", why: `Its place is ${place}.` };
     if (!wantsHost.run({ input: { thread, now } })) {
       return { kind: "no", why: "It does not want a host now." };
     }
 
-    const lease = { n: thread.lease.n + 1, host: input.host, until: now + LEASE, wrote: 0 };
-    const taken = { ...thread, home, lease, notBefore: undefined };
+    const there = arrive.run({ input: { thread, host } });
+    const lease = { n: thread.lease.n + 1, host, until: now + LEASE, wrote: 0 };
+    const taken = { ...there.thread, lease, notBefore: undefined };
     const task = thread.turn ? undefined : nextTask.run({ input: { thread, now } });
-    if (!task) return step.run({ input: { thread: taken, now } });
+    if (!task) return step.run({ input: { thread: taken, now, bodies: there.bodies } });
 
     return step.run({
       input: {
         thread: {
           ...taken,
           waiting: thread.waiting.filter((each) => each !== task),
-          turn: { task, from: thread.last + 1, tries: 0 },
+          turn: { task, from: thread.last + there.bodies.length + 1, tries: 0 },
         },
         now,
-        bodies: [{ kind: "task", task }],
+        bodies: [...there.bodies, { kind: "task", task }],
       },
     });
   },

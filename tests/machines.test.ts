@@ -117,11 +117,30 @@ describe("its work", () => {
     const { thread } = await (await house.ask("GET", "/threads/a")).json();
     expect(thread).toMatchObject({ home: "ship", lease: { n: 3 } });
     expect((await send("a", "say No", "--on", "box")).note).toBe(
-      '"a" is there already, and it stays on its machine.\n',
+      '"a" is there already. To move it: turnyard use a --on box\n',
     );
     expect((await send("b", "say No", "--on", "moon")).note).toBe(
       'The project "home" is not on "moon". It is on: box, ship.\n',
     );
+  });
+
+  test("you move a thread, and it goes on with all that was said", async () => {
+    const { house, ship, send } = await makeYard();
+    await ship();
+    await send("a", "say Hello", "--on", "ship");
+
+    expect((await house.line(["use", "a", "--on", "box"])).out).toBe(
+      "a goes to box with its next run. Files that Git ignores stay behind.\n",
+    );
+
+    const { out } = await send("a", "say Here");
+    expect(out).toContain("(from ship to box, with its last save)");
+    expect(out).toContain("Here");
+
+    expect((await house.line(["use", "a", "--on", "moon"])).note).toBe(
+      'The project "home" is not on "moon". It is on: box, ship.\n',
+    );
+    expect(await house.line(["use", "a"])).toMatchObject({ code: 2 });
   });
 
   test("two threads work at the same time, one on each machine", async () => {

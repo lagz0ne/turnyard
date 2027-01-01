@@ -16,7 +16,9 @@ import {
   joinedSlot,
   lanesOf,
   offerShape,
+  outOf,
   whyNot,
+  whyNotOn,
 } from "./hosts";
 import { hostLooked, machines, press, pressed } from "./looks";
 import { LEASE, REPAIR, SAVED } from "./numbers";
@@ -113,7 +115,7 @@ const originOf = operation({
       agent,
       // The session of its agent is there too.
       home: homeOf.run({ input: { thread: from } }),
-      origin: { thread: id, task: close.task, ...close.mark },
+      origin: { thread: id, task: close.task, moves: from.moved?.n, ...close.mark },
     };
   },
 });
@@ -190,16 +192,15 @@ const startOf = operation({
 const placeOf = operation({
   label: "harness.placeOf",
   input: z.object({ thread: z.string(), on: z.string(), start: z.custom<Start>() }),
-  depends: { threads: threadsSlot.required, allowed: allowedSlot.required },
-  run: async ({ threads, allowed }, { input: { thread, on, start } }): Promise<Start | No> => {
+  depends: { threads: threadsSlot.required, outOf },
+  run: async ({ threads, outOf }, { input: { thread, on, start } }): Promise<Start | No> => {
     if (await threads.load(thread)) {
-      return { kind: "no", why: `"${thread}" is there already, and it stays on its machine.` };
+      const why = `"${thread}" is there already. To move it: turnyard use ${thread} --on ${on}`;
+      return { kind: "no", why };
     }
 
-    const all = allowed.run({ input: { project: start.project } });
-    if (all.includes(on)) return { ...start, home: on };
-    const why = `The project "${start.project}" is not on "${on}". It is on: ${all.join(", ")}.`;
-    return { kind: "no", why };
+    const why = outOf.run({ input: { project: start.project, host: on } });
+    return why === undefined ? { ...start, home: on } : { kind: "no", why };
   },
 });
 
@@ -270,14 +271,19 @@ export const send = operation({
   },
 });
 
-/** Why this thread cannot have this account. None: it can. */
+/** Why this thread cannot have this account or this machine. None: it can. */
 const refusal = operation({
   label: "harness.refusal",
-  input: z.object({ thread: z.string(), account: z.string() }),
-  depends: { threads: threadsSlot.required, whyNot },
-  run: async ({ threads, whyNot }, { input: { thread: id, account } }) => {
+  input: z.object({ thread: z.string(), said: saidShape }),
+  depends: { threads: threadsSlot.required, whyNot, whyNotOn },
+  run: async ({ threads, whyNot, whyNotOn }, { input: { thread: id, said } }) => {
+    if (said.kind !== "use" && said.kind !== "on") return undefined;
     const thread = await threads.load(id);
-    return thread && whyNot.run({ input: { thread, account } });
+    if (!thread) return undefined;
+
+    return said.kind === "use"
+      ? whyNot.run({ input: { thread, account: said.account } })
+      : whyNotOn.run({ input: { thread, host: said.host } });
   },
 });
 
@@ -287,10 +293,8 @@ export const tell = operation({
   input: z.object({ thread: z.string(), said: saidShape }),
   depends: { change, refusal },
   run: async ({ change, refusal }, { input: { thread, said } }): Promise<Changed> => {
-    if (said.kind === "use") {
-      const why = await refusal.run({ input: { thread, account: said.account } });
-      if (why !== undefined) return { kind: "no", why };
-    }
+    const why = await refusal.run({ input: { thread, said } });
+    if (why !== undefined) return { kind: "no", why };
     return change.run({ input: { id: thread, input: said } });
   },
 });

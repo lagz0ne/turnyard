@@ -177,6 +177,38 @@ function Pays({ state: { id: thread, project, agent, account } }: { state: Threa
   );
 }
 
+/** Which machine works on it. What stays behind is in the list, so you see it before you pick. */
+function Place({ state: { id: thread, project, agent, place } }: { state: ThreadView }) {
+  const tell = useRun(api["thread.tell"]);
+  const starts = useData(board.starts) ?? [];
+  const mine = starts.find((one) => one.project === project && one.agent === agent);
+  const machines = mine?.machines ?? [];
+  if (machines.length < 2) return null;
+
+  return (
+    <span>
+      <select
+        aria-label="The machine that works on it"
+        value={place ?? ""}
+        disabled={tell.isPending}
+        onChange={(event) =>
+          tell.run({ input: { thread, tap: { kind: "on", host: event.target.value } } })
+        }
+      >
+        {place === undefined ? <option value="">each machine</option> : null}
+        <optgroup label="Files that Git ignores stay behind">
+          {machines.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </optgroup>
+      </select>
+      <Why said={tell.data} error={tell.error} />
+    </span>
+  );
+}
+
 /** Ends the turn. A thread that started others can stop them too. */
 function Stop({ state: { id: thread, children } }: { state: ThreadView }) {
   if (!children) {
@@ -229,7 +261,10 @@ function More({ state }: { state: ThreadView }) {
               Tell it now
             </label>
           ) : (
-            <Pays state={state} />
+            <span className="picks">
+              <Pays state={state} />
+              <Place state={state} />
+            </span>
           )}
           {busy && !draft?.text ? (
             <Stop state={state} />

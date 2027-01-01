@@ -136,11 +136,15 @@ const nameOf = operation({
 
 const placeIn = { thread: z.custom<Thread>(), repo: z.optional(z.string()) };
 
-/** The name of a folder. A thread can have any name, also "..". */
+/** The name of a folder. A thread can have any name, also "..". After each move it gets a new one, so
+ * a thread that comes back does not find its old files. */
 const dirOf = operation({
   label: "folders.dirOf",
-  input: z.object({ id: z.string() }),
-  run: (_, { input: { id } }) => encodeURIComponent(id).replaceAll(".", "%2E"),
+  input: z.object({ id: z.string(), moves: z.optional(z.number()) }),
+  run: (_, { input: { id, moves } }) => {
+    const name = encodeURIComponent(id).replaceAll(".", "%2E");
+    return moves === undefined ? name : `${name}+${moves}`;
+  },
 });
 
 const hashOf = operation({
@@ -172,15 +176,18 @@ const paths = operation({
   input: z.object(placeIn),
   depends: { home: home.required, dirOf, storesOf },
   run: ({ home, dirOf, storesOf }, { input: { thread, repo } }) => {
-    const name = dirOf.run({ input: { id: thread.id } });
-    const from = thread.origin && dirOf.run({ input: { id: thread.origin.thread } });
+    const { id, moved, origin } = thread;
+    const name = dirOf.run({ input: { id, moves: moved?.n } });
+    // After a move, its agent goes on from the text. The session of its origin is too old.
+    const from =
+      origin && !moved && dirOf.run({ input: { id: origin.thread, moves: origin.moves } });
     return {
       // A folder of its own, or a layer over a base.
       plain: join(home, "threads", name),
       layer: join(home, "layers", name),
       state: join(home, "agents", name),
       own: join(home, "own", name),
-      origin: from && join(home, "agents", from),
+      origin: from ? join(home, "agents", from) : undefined,
       ...storesOf.run({ input: { project: thread.project, repo } }),
     };
   },
@@ -349,12 +356,19 @@ const workOf = operation({
   },
 });
 
-/** The place of a thread. The first time, its folder is new, or it has the files of the save that
- * the thread branched from. */
+/** The save that a new folder starts from. None: it starts from the code alone. */
+const startOf = operation({
+  label: "folders.startOf",
+  input: z.object({ thread: z.custom<Thread>() }),
+  run: (_, { input: { thread } }) => (thread.moved ?? thread.origin ?? thread.parent)?.save,
+});
+
+/** The place of a thread. The first time, its folder is new, or it has the files of a save: the one
+ * that the thread branched from, or its last one on another machine. */
 const open = operation({
   label: "folders.open",
   input: z.object({ ...placeIn, image: z.string(), base: z.optional(z.custom<Base>()) }),
-  depends: { fresh, workOf, layOver, nameOf, paths, openStores, once: onceSlot.required },
+  depends: { startOf, fresh, workOf, layOver, nameOf, paths, openStores, once: onceSlot.required },
   run: async (deps, { input: { thread, repo, image, base } }): Promise<Place> => {
     const { plain, layer, ...all } = deps.paths.run({ input: { thread, repo } });
     const { state, own, saves, code } = all;
@@ -368,7 +382,7 @@ const open = operation({
     const work = await deps.workOf.run({ input: { plain, layer } });
     if (work !== undefined) return { ...place, work };
 
-    const save = (thread.origin ?? thread.parent)?.save;
+    const save = deps.startOf.run({ input: { thread } });
     const fill = async (half: Work, before: string) => {
       const script = before + (save ? FROM_SAVE : "");
       if (!script) return;

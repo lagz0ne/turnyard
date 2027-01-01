@@ -34,7 +34,7 @@ test("a task that asks: send, answer, list, why, read", async () => {
   );
   const last = await line(["answer", "shop", "2", "--wait"]);
   expect(last.code).toBe(0);
-  expect(last.out).toContain("= blue (duke)");
+  expect(last.out).toContain("= blue (ann)");
   expect(last.out).toContain("  push main ...\n  done. Pushed main.\nBye\n");
   expect(last.out).toContain('- done. Done, with "blue".');
   expect((await line(["answer", "shop", "2"])).note).toBe("shop has no open question.\n");

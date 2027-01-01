@@ -392,7 +392,7 @@ answer({ thread, question, value })
 stop  ({ thread })
 branch({ thread, after, id, text })
 take  ({ from, to })
-use   ({ thread, account })
+use   ({ thread, account, on })
 list  ({ project, state })
 read  ({ thread, after })
 follow({ thread, tell, want })
@@ -417,7 +417,7 @@ $ turnyard send shop-1 --wait \
   1  by name
   2  by name and price
 $ turnyard answer shop-1 2 --wait
-= by name and price (duke)
+= by name and price (ann)
 Search is fast now.
 - done. Branch fix-search.
 $ turnyard read shop-1 --follow
@@ -626,7 +626,7 @@ $ turnyard host
 
 - The project names its machines. A new thread goes to the first one that is free, or to the one that you name.
 - Each thread has its own container on its host.
-- A thread stays on its host. You can move it: its last save and its words go to the new one.
+- A thread stays on its host. You can move it, also when that host is off. From the next run on, the new one works: it gets the last save, and the agent starts a new session with the words of the thread. What Git ignores stays behind.
 - If the host is off, the task waits and says so.
 - The page shows what works on each host: version, sign-in, models, free places.
 

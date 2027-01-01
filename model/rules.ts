@@ -40,14 +40,15 @@ type World = {
   sent: boolean[];
   runs: Run[];
   calls: { effect: string; task: number; until: number; did: boolean }[];
-  /** The machines that had an agent of it. Its files are there. */
-  machines: string[];
+  /** The machine whose files are the newest ones. */
+  place: string;
   late: Input | undefined;
   away: boolean;
   // The world outside, and how much can still go wrong.
   pushes: number[];
   cuts: number;
   stops: number;
+  moves: number;
   /** A line that the thread should not have. */
   bad: string;
 };
@@ -76,7 +77,6 @@ const copy = (w: World): World => ({
   got: [...w.got],
   over: [...w.over],
   sent: [...w.sent],
-  machines: [...w.machines],
   runs: w.runs.map((run) => ({ ...run })),
   calls: w.calls.map((call) => ({ ...call })),
   pushes: [...w.pushes],
@@ -114,8 +114,18 @@ const note = (w: World, { body }: Line) => {
     case "saved":
     case "unsaved":
     case "joined":
+    case "moved":
       return;
   }
+};
+
+/** A machine gets the thread. Another one than before must start from the last save, in a new folder,
+ * and not with a session that only the old one has. */
+const arrive = (w: World, host: string, now: Thread) => {
+  const isMove = w.place !== "" && w.place !== host;
+  const isNew = now.moved?.n !== w.thread?.moved?.n;
+  if (isMove !== isNew) w.bad = "its agent works with old files";
+  w.place = host;
 };
 
 /** Says one thing to the thread, and changes the world by what it answers. */
@@ -123,6 +133,7 @@ const say = (w: World, r: Rules, input: Input): Decision => {
   const said = r.decide({ id: "t", thread: w.thread, input, now: w.now });
   if (said.kind !== "step") return said;
 
+  if (input.kind === "take") arrive(w, input.host, said.thread);
   w.thread = said.thread;
   if (said.task) w.ids.push(said.task);
   for (const line of said.lines) note(w, line);
@@ -260,19 +271,25 @@ const next = (w: World, r: Rules): Next[] => {
         say(c, r, { kind: "use", account: "own" });
       });
     }
+    if (w.moves && w.place) {
+      const host = w.place === "h" ? "g" : "h";
+      add("page: move it to the other machine", (c) => {
+        c.moves--;
+        say(c, r, { kind: "on", host });
+      });
+    }
     if (thread.paused) add("page: go on", (c) => void say(c, r, { kind: "go" }));
     if ((lookAt(thread, w.now) ?? Infinity) <= w.now) {
       add("server: look", (c) => void say(c, r, { kind: "look" }));
     }
     if (wants(thread, w.now) && w.runs.length < 2) {
       // The other machine asks too, when the first one had it.
-      for (const host of w.machines.length ? ["h", "g"] : ["h"]) {
+      for (const host of w.place ? ["h", "g"] : ["h"]) {
         tell("host", { kind: "take", host }, (c, said) => {
           if (said.kind !== "step") return;
           const { n: lease } = said.thread.lease;
           const fresh = { age: 0, n: 0, on: true, ends: false, last: false };
           c.runs.push({ ...fresh, lease, at: c.got.length });
-          if (!c.machines.includes(host)) c.machines.push(host);
         });
       }
     }
@@ -364,11 +381,11 @@ const holds: Record<string, (w: World) => boolean> = {
   "a sent task is kept": (w) => w.sent.every((yes, n) => !yes || w.ids.includes(`t${n}`)),
   "a task is there once": (w) => new Set(w.ids).size === w.ids.length,
   "each task ends once, in order": (w) => w.over.every((n, i) => n === i),
+  "its agent has the newest files": (w) => w.bad !== "its agent works with old files",
   "no line is lost or double": (w) => {
     const work = w.work[taskNo(w.thread?.turn?.task.id ?? "t0")] ?? [];
     return !w.bad && w.got.every((item, i) => item === work[i]);
   },
-  "one machine has all its files": (w) => w.machines.length <= 1,
   "a push happens at most once": (w) => w.pushes.every((n) => n <= 1),
 };
 
@@ -385,7 +402,8 @@ const small = (w: World): World => {
     late && "lease" in late ? late.lease : undefined,
   ];
   const order = [...new Set(leases.filter((n) => n !== undefined))].toSorted((a, b) => a - b);
-  const lease = (n: number) => order.indexOf(n);
+  // None at all stays 0: no machine had the thread yet.
+  const lease = (n: number) => n && order.indexOf(n) + 1;
 
   const lateId =
     late?.kind === "answer" ? late.question : late?.kind === "outcome" ? late.effect : undefined;
@@ -446,7 +464,8 @@ const small = (w: World): World => {
 type Found = { readonly states: number; readonly breaks?: string; readonly way: readonly string[] };
 
 const check = (first: World, r: Rules): Found => {
-  const key = (w: World) => JSON.stringify(w);
+  // 64 bits of each state in place of its words, as TLC does it: millions of them must fit.
+  const key = (w: World) => Bun.hash(JSON.stringify(w));
   const seen = new Map([[key(first), 0]]);
   const from: ([at: number, next: Next] | undefined)[] = [undefined];
   const back: number[][] = [[]];
@@ -497,7 +516,7 @@ const check = (first: World, r: Rules): Found => {
   return { states: worlds.length, breaks: "each task has a way to its end", way: way(stuck) };
 };
 
-const world = (work: Item[][], rule: Rule, cuts: number, stops: number): World => ({
+const world = (work: Item[][], rule: Rule, cuts: number, stops: number, moves = 0): World => ({
   work,
   rule,
   now: 0,
@@ -508,12 +527,13 @@ const world = (work: Item[][], rule: Rule, cuts: number, stops: number): World =
   sent: work.map(() => false),
   runs: [],
   calls: [],
-  machines: [],
+  place: "",
   late: undefined,
   away: false,
   pushes: work.map(() => 0),
   cuts,
   stops,
+  moves,
   bad: "",
 });
 
@@ -550,7 +570,15 @@ const without: Record<string, Rules> = {
     decide: (a) => {
       const { thread } = a;
       if (!thread || a.input.kind !== "take") return ask(a);
-      return ask({ ...a, thread: { ...thread, home: a.input.host } });
+      return ask({ ...a, thread: { ...thread, home: a.input.host, to: undefined } });
+    },
+  },
+  "a move starts from the last save": {
+    ...base,
+    decide: (a) => {
+      const said = ask(a);
+      if (said.kind !== "step" || a.input.kind !== "take") return said;
+      return { ...said, thread: { ...said.thread, moved: a.thread?.moved } };
     },
   },
   "another account waits for the next run": {
@@ -608,6 +636,13 @@ const parts: Record<string, World> = {
     1,
   ),
   "an agent that always fails": world([["text", "fault"], ["end"]], "yes", 1, 1),
+  "a thread that goes to another machine and back": world(
+    [["text", "ask", "end"], ["end"]],
+    "yes",
+    1,
+    0,
+    2,
+  ),
   "a push, with more cuts": world(short, "yes", Number(flag("--cuts") ?? 2), 0),
 };
 
@@ -623,13 +658,17 @@ if (part !== undefined) {
   const [name, first] = Object.entries(parts)[Number(part)] ?? [];
   if (!name || !first) throw new Error(`There is no part ${part}.`);
   const found = check(small(first), base);
-  show(`${name}: ${first.cuts} cut(s), ${first.stops} stop(s)`, found, start);
+  show(
+    `${name}: ${first.cuts} cut(s), ${first.stops} stop(s), ${first.moves} move(s)`,
+    found,
+    start,
+  );
   process.exitCode = found.breaks ? 1 : 0;
 } else {
   // Each rule on its own must be needed: without it, something breaks.
   for (const [name, r] of Object.entries(without)) {
     const start = performance.now();
-    const found = check(small(world(short, "yes", 1, 1)), r);
+    const found = check(small(world(short, "yes", 1, 1, 1)), r);
     if (found.breaks) console.log(`needed: ${name} (or: ${found.breaks})`);
     else {
       show(`without "${name}"`, found, start);

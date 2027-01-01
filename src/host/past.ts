@@ -47,6 +47,8 @@ export const wordsOf = operation({
         return `${who} asked: ${body.question.ask}`;
       case "answer":
         return `Person: ${body.value}`;
+      case "moved":
+        return "(From here on, another machine does this work. It has the files of the last save. What Git ignores, such as installed packages, is not there.)";
       case "close":
         return body.text && `${who}: ${body.text}`;
       case "run":

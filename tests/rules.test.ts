@@ -35,7 +35,7 @@ const makeThread = async () => {
   const send = (id: string, more: Partial<Task> = {}, had = false) =>
     say({
       kind: "send",
-      task: { id, by: "duke", text: `do ${id}`, how: "next", at: now, ...more },
+      task: { id, by: "ann", text: `do ${id}`, how: "next", at: now, ...more },
       had,
       project: "home",
       agent: "script",
@@ -44,12 +44,12 @@ const makeThread = async () => {
     wrote += 1;
     return say({ kind: "write", lease: thread?.lease.n ?? 0, n: wrote, word, rule });
   };
-  const take = () => {
+  const take = (host = "box") => {
     wrote = 0;
-    return say({ kind: "take", host: "box" });
+    return say({ kind: "take", host });
   };
   const answer = (value: string, question = thread?.question?.id ?? "") =>
-    say({ kind: "answer", question, value, by: "duke" });
+    say({ kind: "answer", question, value, by: "ann" });
   return {
     say,
     send,
@@ -141,16 +141,16 @@ test("a thread stays on the machine that took it first", async () => {
   expect(state()?.home).toBe("box");
 
   say({ kind: "stopped", lease: 1 });
-  expect(say({ kind: "take", host: "ship" })).toEqual({ kind: "no", why: "Its files are on box." });
+  expect(say({ kind: "take", host: "ship" })).toEqual({ kind: "no", why: "Its place is box." });
   expect(take()).toMatchObject({ kind: "step", thread: { home: "box", lease: { n: 2 } } });
 });
 
 test("a new thread can name its machine, and an old one is on the server", async () => {
   const { say, take, state } = await makeThread();
-  const task = { id: "t1", by: "duke", text: "do it", how: "next", at: 1000 } as const;
+  const task = { id: "t1", by: "ann", text: "do it", how: "next", at: 1000 } as const;
   const about = { kind: "send", had: false, project: "home", agent: "script" } as const;
   say({ ...about, task, home: "ship" });
-  expect(take()).toEqual({ kind: "no", why: "Its files are on ship." });
+  expect(take()).toEqual({ kind: "no", why: "Its place is ship." });
   expect(say({ kind: "take", host: "ship" })).toMatchObject({ kind: "step" });
 
   // A thread from before machines had names.
@@ -167,7 +167,7 @@ test("a new thread can name its machine, and an old one is on the server", async
       now: 2000,
     },
   });
-  expect(said).toEqual({ kind: "no", why: "Its files are on here." });
+  expect(said).toEqual({ kind: "no", why: "Its place is here." });
 });
 
 test("a turn that fails waits longer each time, and then it asks", async () => {
@@ -279,6 +279,48 @@ test("a backup is named once, when it starts to pay", async () => {
   expect(say({ kind: "use", account: "home" })).toMatchObject({ kind: "step", lines: [] });
   expect(state()).toMatchObject({ account: "home", notBefore: undefined });
   expect(say({ kind: "use", account: "home" })).toEqual({ kind: "same" });
+});
+
+test("another machine gets it with its next run, from its last save", async () => {
+  const { say, send, write, take, answer, state } = await makeThread();
+  send("t1");
+  // No machine had it, so it only gets another place.
+  expect(say({ kind: "on", host: "ship" })).toMatchObject({ thread: { home: "ship" }, lines: [] });
+  expect(take()).toEqual({ kind: "no", why: "Its place is ship." });
+  say({ kind: "on", host: "box" });
+  expect(take()).toMatchObject({ lines: [{ body: { kind: "task" } }] });
+  write({ kind: "session", session: "s1" });
+  write({ kind: "saved", commit: "c1", left: [] });
+
+  // The run that works now stays where it is.
+  expect(say({ kind: "on", host: "ship" })).toMatchObject({ thread: { home: "box", to: "ship" } });
+  expect(say({ kind: "on", host: "ship" })).toEqual({ kind: "same" });
+  write({ kind: "unsaved", why: "no room" });
+  write({ kind: "ask", ask: "Which?", choices: ["a", "b"] });
+  answer("a");
+  expect(take()).toEqual({ kind: "no", why: "Its place is ship." });
+  const moved = take("ship");
+  expect(moved).toMatchObject({
+    lines: [{ body: { kind: "moved", from: "box", to: "ship", lost: true } }],
+    thread: { home: "ship", moved: { n: 1, save: "c1" }, turn: { task: { id: "t1" } } },
+  });
+  expect(state()?.session).toBeUndefined();
+  expect(state()?.unsaved).toBeUndefined();
+  expect(state()?.to).toBeUndefined();
+
+  // You change your mind before it goes.
+  say({ kind: "on", host: "box" });
+  expect(say({ kind: "on", host: "ship" })).toMatchObject({ thread: { to: undefined } });
+  write({ kind: "end", text: "Done." });
+
+  // With a new task, the move comes before it.
+  say({ kind: "on", host: "box" });
+  send("t2");
+  const back = take();
+  expect(back).toMatchObject({
+    lines: [{ body: { kind: "moved", to: "box", lost: false } }, { n: 10, body: { kind: "task" } }],
+    thread: { moved: { n: 2, save: "c1" }, turn: { from: 10 } },
+  });
 });
 
 const give = (back: "all" | "each" | "no"): Word => {

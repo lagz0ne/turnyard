@@ -15,7 +15,7 @@ import type { Changed } from "@/thread/change";
 import { ALL, type Hint, hintShape } from "@/thread/hint";
 import type { Said as Told } from "@/thread/said";
 import type { Line, Thread } from "@/thread/shapes";
-import { childrenOf } from "@/thread/view";
+import { childrenOf, goesTo } from "@/thread/view";
 
 import {
   api,
@@ -73,7 +73,9 @@ const knownSlot = tag<Op<Promise<Viewer | undefined>, { cookie: string | null }>
 
 const wantSlot = tag<Op<Promise<Said>, { phone: string; box: Mailbox }>>({ label: "desk.want" });
 
-const projects = tag<Readonly<Record<string, { readonly accounts: string[] }>>>({
+const projects = tag<
+  Readonly<Record<string, { readonly accounts: string[]; readonly machines: string[] }>>
+>({
   label: "desk.projects",
 });
 
@@ -96,7 +98,7 @@ const startsOf = operation({
   depends: { projects: projects.required, usual: usual.required, here: startsSlot.required },
   run: async ({ projects, usual, here }): Promise<Start[]> => {
     const all = await Promise.all(
-      Object.keys(projects).map(async (project) => {
+      Object.entries(projects).map(async ([project, { machines }]) => {
         const found = await here.run({ input: { project } });
         // The script is for tests, so it is in the list only when you chose it.
         const fit = found.filter(({ agent }) => agent === usual || agent !== "script");
@@ -105,7 +107,7 @@ const startsOf = operation({
 
         // A server that just started did not hear its machines yet.
         const head = first ?? (rest.length ? undefined : { agent: usual, accounts: [] });
-        return [...(head ? [head] : []), ...rest].map((one) => ({ project, ...one }));
+        return [...(head ? [head] : []), ...rest].map((one) => ({ project, machines, ...one }));
       }),
     );
     return all.flat();
@@ -154,8 +156,11 @@ const loadRows = operation({
 const loadThreads = operation({
   label: "desk.loadThreads",
   input: z.object({ id: z.string() }),
-  depends: { state: stateSlot.required, row: rowSlot.required, childrenOf },
-  run: async ({ state, row, childrenOf }, { input: { id }, clock }): Promise<ThreadView[]> => {
+  depends: { state: stateSlot.required, row: rowSlot.required, childrenOf, goesTo },
+  run: async (
+    { state, row, childrenOf, goesTo },
+    { input: { id }, clock },
+  ): Promise<ThreadView[]> => {
     const thread = await state.run({ input: { thread: id } });
     if (!thread) return [];
 
@@ -164,6 +169,7 @@ const loadThreads = operation({
     const more = {
       state: row.run({ input: { thread, now } }).state,
       task: turn?.task.id,
+      place: goesTo.run({ input: { thread } }),
       parent: thread.parent?.thread,
       children: childrenOf.run({ input: { thread } }).length,
     };

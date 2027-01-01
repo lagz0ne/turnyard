@@ -56,6 +56,7 @@ api.list value writes{}
 api.look value writes{}
 api.match value writes{}
 api.no value writes{}
+api.on value writes{}
 api.patch value writes{}
 api.phoneList value writes{}
 api.removeOneHost value writes{}
@@ -186,6 +187,7 @@ cli.isPart value writes{}
 cli.list value writes{}
 cli.meaning value writes{}
 cli.move value writes{}
+cli.movedOf value writes{}
 cli.parsed value writes{}
 cli.pathOf value writes{}
 cli.phone value writes{}
@@ -208,6 +210,8 @@ cli.taskOf value writes{}
 cli.timeOf value writes{}
 cli.tokensOf value writes{}
 cli.use value writes{}
+cli.useAccount value writes{}
+cli.useMachine value writes{}
 cli.waitFor value writes{}
 cli.waitSent value writes{}
 cli.watch value writes{}
@@ -310,6 +314,7 @@ folders.open value writes{}
 folders.openStores value writes{}
 folders.paths value writes{}
 folders.settingOf value writes{}
+folders.startOf value writes{}
 folders.store value writes{}
 folders.storesOf value writes{}
 folders.workOf value writes{}
@@ -416,6 +421,7 @@ harness.now value writes{page.grows}
 harness.now value writes{}
 harness.originOf no writes{}
 harness.originOf start writes{}
+harness.outOf value writes{}
 harness.placeOf no writes{}
 harness.placeOf start writes{}
 harness.places value writes{}
@@ -444,6 +450,7 @@ harness.wait value writes{}
 harness.waitsFor value writes{}
 harness.why value writes{}
 harness.whyNot value writes{}
+harness.whyNotOn value writes{}
 harness.wrongIn value writes{}
 host.past value writes{}
 host.run value writes{page.grows}
@@ -668,6 +675,7 @@ thread.answer same writes{}
 thread.answer step writes{}
 thread.answerTries step writes{}
 thread.answered step writes{}
+thread.arrive value writes{}
 thread.ask step writes{}
 thread.atRest value writes{}
 thread.awaits value writes{}
@@ -696,6 +704,7 @@ thread.files step writes{}
 thread.free value writes{}
 thread.goOn same writes{}
 thread.goOn step writes{}
+thread.goesTo value writes{}
 thread.hasMore value writes{}
 thread.homeOf value writes{}
 thread.look same writes{}
@@ -709,6 +718,8 @@ thread.move step writes{}
 thread.new value writes{}
 thread.nextLook value writes{}
 thread.nextTask value writes{}
+thread.on same writes{}
+thread.on step writes{}
 thread.orderOf value writes{}
 thread.ordersOf value writes{}
 thread.outcome same writes{}

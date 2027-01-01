@@ -17,6 +17,14 @@ export const homeOf = operation({
   run: (_, { input: { thread } }) => thread.home ?? (thread.lease.n > 0 ? HERE : undefined),
 });
 
+/** The machine of its next run. None: each one that can. */
+export const goesTo = operation({
+  label: "thread.goesTo",
+  input: z.object({ thread: z.custom<Thread>() }),
+  depends: { homeOf },
+  run: ({ homeOf }, { input }) => input.thread.to ?? homeOf.run({ input }),
+});
+
 /** The task whose turn starts next. A task for later does not block the ones behind it. */
 export const nextTask = operation({
   label: "thread.nextTask",

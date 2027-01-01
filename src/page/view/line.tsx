@@ -146,6 +146,13 @@ function Line({ line: { at, body } }: { line: LineView }) {
           From {body.from}: {body.files.join(", ") || "nothing new"}
         </Note>
       );
+    case "moved":
+      return (
+        <Note>
+          From {body.from} to {body.to}, with its last save.
+          {body.lost ? " The work after it is only on the old machine." : ""}
+        </Note>
+      );
     case "shared":
       return (
         <ul className="shared">

@@ -54,6 +54,7 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
       --all        also the threads that it started
   turnyard go <thread>                 go on with the list
   turnyard use <thread> <account>      this account pays, from the next run on
+  turnyard use <thread> --on <machine> this machine works on it, from the next run on
   turnyard edit <thread> <task> <words>
   turnyard move <thread> <task> [--before <task>]
   turnyard drop <thread> <task>
@@ -176,12 +177,21 @@ const taskOf = operation({
     task.results ? `> The results of ${task.results.join(", ")}` : `> ${task.text}`,
 });
 
+const movedOf = operation({
+  label: "cli.movedOf",
+  input: z.object({ body: z.custom<Extract<Body, { kind: "moved" }>>() }),
+  run: (_, { input: { body } }) => {
+    const more = body.lost ? ". The work after it is only on the old machine" : "";
+    return `  (from ${body.from} to ${body.to}, with its last save${more})`;
+  },
+});
+
 /** One line of a thread, for a person. */
 const show = operation({
   label: "cli.show",
   input: z.object({ thread: z.string(), body: z.custom<Body>() }),
-  depends: { taskOf, tokensOf, startOf, runOf },
-  run: ({ taskOf, tokensOf, startOf, runOf }, { input: { thread, body } }): string => {
+  depends: { taskOf, tokensOf, startOf, runOf, movedOf },
+  run: ({ taskOf, tokensOf, startOf, runOf, movedOf }, { input: { thread, body } }): string => {
     switch (body.kind) {
       case "task":
         return taskOf.run({ input: { task: body.task } });
@@ -207,6 +217,8 @@ const show = operation({
         return body.both.length
           ? `  Both threads changed: ${body.both.join(", ")}`
           : `  From ${body.from}: ${body.files.join(", ") || "nothing new"}`;
+      case "moved":
+        return movedOf.run({ input: { body } });
       case "shared":
         return body.threads.map(({ id, agent, text }) => `+ ${id} (${agent}) ${text}`).join("\n");
       case "back":
@@ -892,15 +904,48 @@ const go = operation({
   },
 });
 
-const use = operation({
-  label: "cli.use",
-  input: words,
+const useAccount = operation({
+  label: "cli.useAccount",
+  input: z.object({ words, account: z.string() }),
   depends: { simple },
-  run: ({ simple }, { input: words }) => {
-    const [thread = "", account = ""] = words.args;
+  run: ({ simple }, { input: { words, account } }) => {
+    const [thread = ""] = words.args;
     const parts = ["threads", thread, "use"];
     const done = `${account} pays for ${thread}, from the next run on.`;
     return simple.run({ input: { words, method: "POST", parts, body: { account }, done } });
+  },
+});
+
+const useMachine = operation({
+  label: "cli.useMachine",
+  input: z.object({ words, host: z.string() }),
+  depends: { simple },
+  run: ({ simple }, { input: { words, host } }) => {
+    const [thread = ""] = words.args;
+    const parts = ["threads", thread, "on"];
+    const done = `${thread} goes to ${host} with its next run. Files that Git ignores stay behind.`;
+    return simple.run({ input: { words, method: "POST", parts, body: { host }, done } });
+  },
+});
+
+/** Another account, another machine, or both. */
+const use = operation({
+  label: "cli.use",
+  input: words,
+  depends: { useAccount, useMachine, note: stderr.required },
+  run: async ({ useAccount, useMachine, note }, { input: words }) => {
+    const { args, flags } = words;
+    const { 1: account } = args;
+    const host = z.optional(z.string()).parse(flags.on);
+    if (account === undefined && host === undefined) {
+      note.write(help);
+      return 2;
+    }
+
+    // The machine first: it must have the account.
+    if (host !== undefined) await useMachine.run({ input: { words, host } });
+    if (account !== undefined) await useAccount.run({ input: { words, account } });
+    return 0;
   },
 });
 
@@ -969,7 +1014,7 @@ const commands = {
   read: { least: 1, options: { after: text, follow: yes, json } },
   stop: { least: 1, options: { all: yes, json } },
   go: { least: 1, options: { json } },
-  use: { least: 2, options: { json } },
+  use: { least: 1, options: { on: text, json } },
   edit: { least: 3, options: { json } },
   move: { least: 2, options: { before: text, json } },
   drop: { least: 2, options: { json } },

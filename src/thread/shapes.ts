@@ -186,7 +186,13 @@ const markShape = z.object({
   save: z.optional(z.string()),
 });
 
-const originShape = z.object({ thread: z.string(), task: z.string(), ...markShape.shape });
+const originShape = z.object({
+  thread: z.string(),
+  task: z.string(),
+  /** How often that thread had moved: its folders have this number. */
+  moves: z.optional(z.number()),
+  ...markShape.shape,
+});
 
 export type Origin = z.infer<typeof originShape>;
 
@@ -284,6 +290,8 @@ export const bodyShape = z.discriminatedUnion("kind", [
   /** The save failed. The files are only in their folder. */
   z.object({ kind: z.literal("unsaved"), why: z.string() }),
   z.object({ kind: z.literal("joined"), from: z.string(), ...joinedShape.shape }),
+  /** It goes on with another machine, from its last save. `lost`: work after that save. */
+  z.object({ kind: z.literal("moved"), from: z.string(), to: z.string(), lost: z.boolean() }),
   /** This thread started other ones. */
   z.object({
     kind: z.literal("shared"),
@@ -318,6 +326,10 @@ export const threadShape = z.object({
   agent: z.string(),
   /** The machine with its files. Only that one may work on it. None: no machine had it yet. */
   home: z.optional(z.string()),
+  /** The machine that you chose for its next run. */
+  to: z.optional(z.string()),
+  /** It came from another machine: how often, and the save that it starts from there. */
+  moved: z.optional(z.object({ n: z.number(), save: z.optional(z.string()) })),
   lease: z.object({
     /** The number of the last lease. */
     n: z.number(),
@@ -440,6 +452,8 @@ export type Input =
   | { readonly kind: "drop"; readonly task: string }
   /** This account pays, from the next run on. */
   | { readonly kind: "use"; readonly account: string }
+  /** This machine works on it, from the next run on. */
+  | { readonly kind: "on"; readonly host: string }
   // A host.
   | { readonly kind: "take"; readonly host: string }
   | { readonly kind: "beat"; readonly lease: number }

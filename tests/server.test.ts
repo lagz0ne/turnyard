@@ -26,7 +26,7 @@ const bodies = async (world: World, thread: string): Promise<Body[]> => {
 
 const send = (world: World, thread: string, id: string, text: string, how: Task["how"] = "next") =>
   insist(world, ({ scope, core }) =>
-    scope.run(core.send, { input: { thread, id, by: "duke", text, how } }),
+    scope.run(core.send, { input: { thread, id, by: "ann", text, how } }),
   );
 
 const say = (world: World, thread: string, kind: "stop" | "go") =>
@@ -55,7 +55,7 @@ const visits = async (world: World, thread: string) => {
 
   const { question } = state;
   const value = valueFor(world, question);
-  const said = { kind: "answer", question: question.id, value, by: "duke" } as const;
+  const said = { kind: "answer", question: question.id, value, by: "ann" } as const;
   await scope.run(core.tell, { input: { thread, said } });
   return false;
 };
@@ -141,7 +141,7 @@ describe("a cut at each call changes nothing for the person", () => {
 /** Work goes from one thread to another, and a branch starts from its end. */
 const moving = async (cut?: (call: number) => Cut | undefined) => {
   const world = await makeWorld({ files: true, cut });
-  const input = { by: "duke" };
+  const input = { by: "ann" };
 
   await send(world, "a", "a1", "say one");
   await untilRest(world, ["a"]);
