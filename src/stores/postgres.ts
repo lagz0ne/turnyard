@@ -322,8 +322,22 @@ const fill = operation({
     }),
 });
 
+const newestRows = z.array(z.object({ at: z.nullable(z.coerce.number<string>()) }));
+
+const again = operation({
+  label: "postgres.again",
+  depends: { db },
+  run: ({ db }) =>
+    db.begin(async (one) => {
+      await one`TRUNCATE turnyard.wanted, turnyard.timers, turnyard.places, turnyard.list`;
+      await one`UPDATE turnyard.threads SET told = 0`;
+      const [newest] = newestRows.parse(await one`SELECT max(at) AS at FROM turnyard.lines`);
+      return newest?.at ?? undefined;
+    }),
+});
+
 export const postgres = capsule({
   label: "postgres",
   config: { url: url.required, most },
-  exports: { prepare, fill, threads, queue, timers, limits, list, book },
+  exports: { prepare, fill, threads, queue, timers, limits, list, book, again },
 });

@@ -5,6 +5,7 @@ import { wantShare } from "./family";
 import { EFFECT, LEASE, RETRY, TRIES } from "./numbers";
 import type {
   Body,
+  Call,
   Decision,
   InputOf,
   Question,
@@ -201,7 +202,7 @@ export const take = operation({
   depends: { step, wantsHost, nextTask, goesTo, arrive, again },
   run: (deps, { input: { thread, now, input } }): Step | No => {
     const { step, wantsHost, nextTask, goesTo, arrive, again } = deps;
-    const { host } = input;
+    const { host, above = 0 } = input;
     const place = goesTo.run({ input: { thread } }) ?? host;
     if (place !== host) return { kind: "no", why: `Its place is ${place}.` };
     if (!wantsHost.run({ input: { thread, now } })) {
@@ -209,7 +210,8 @@ export const take = operation({
     }
 
     const there = arrive.run({ input: { thread: again.run({ input: thread }), host } });
-    const lease = { n: thread.lease.n + 1, host, until: now + LEASE, wrote: 0 };
+    const n = Math.max(thread.lease.n + 1, above);
+    const lease = { n, host, until: now + LEASE, wrote: 0 };
     const taken = { ...there.thread, lease, notBefore: undefined };
     const task = thread.turn ? undefined : nextTask.run({ input: { thread, now } });
     if (!task) return step.run({ input: { thread: taken, now, bodies: there.bodies } });
@@ -539,6 +541,64 @@ export const look = operation({
           call: { name, input, note, data },
           effect: effect.id,
         },
+      },
+    });
+  },
+});
+
+const nameOf = operation({
+  label: "thread.nameOf",
+  input: z.custom<Call>(),
+  run: (_, { input: { name, input } }) => `"${name} ${input}"`,
+});
+
+/** After a restore no machine has the thread: a lease that the backup knows is over. Each of these calls
+ * went out after the backup, and maybe it happened. The thread writes them down, and asks for the newest
+ * one. A question from before the backup is not the one to answer now. */
+export const lost = operation({
+  label: "thread.lost",
+  input: z.object({ ...given, input: z.custom<InputOf<"lost">>() }),
+  depends: { step, free, nameOf },
+  run: ({ step, free, nameOf }, { input: { thread, now, input } }): Step | Same => {
+    const { calls } = input;
+    const call = calls.at(-1);
+    const rest = free.run({ input: { thread } });
+    if (!call) {
+      return thread.lease.host === undefined
+        ? { kind: "same" }
+        : step.run({ input: { thread: rest, now } });
+    }
+
+    const first = thread.last + 1;
+    const wanted = calls.map((one, i): Body => ({
+      ...one,
+      kind: "wanted",
+      effect: `e${first + i}`,
+    }));
+    const effect = `e${first + calls.length - 1}`;
+    const { turn } = thread;
+    const older = calls.slice(0, -1).map((input) => nameOf.run({ input }));
+    const also = older.length ? ` Before it came ${older.join(", ")}. Look at these too.` : "";
+    const question: Question = {
+      about: "happened",
+      id: `q${first + calls.length}`,
+      ask: `This thread is from a backup. After that backup, ${nameOf.run({ input: call })} went out. Did it happen?${also}`,
+      // Only an agent at work can wait for a call.
+      choices: turn
+        ? ["it happened", "run it again", "skip it"]
+        : ["it happened", "it did not happen"],
+      call,
+      effect,
+    };
+    return step.run({
+      input: {
+        thread: {
+          ...rest,
+          turn: turn && { ...turn, effect: undefined },
+          question,
+        },
+        now,
+        bodies: [...wanted, { kind: "question", question }],
       },
     });
   },

@@ -1,4 +1,4 @@
-import { capsule, resource, tag } from "@tinkered/core";
+import { capsule, operation, resource, tag } from "@tinkered/core";
 
 import { lineShape, threadShape } from "@/thread/shapes";
 
@@ -199,8 +199,21 @@ const list = resource({
   }),
 });
 
+const again = operation({
+  label: "memory.again",
+  depends: { yard },
+  run: async ({ yard: { threads, queue, timers, limits, list } }) => {
+    for (const all of [queue, timers, limits, list]) all.clear();
+    for (const [id, kept] of threads) threads.set(id, { ...kept, told: 0 });
+
+    const lines = [...threads.values()].flatMap((kept) => kept.lines.slice(-1));
+    const times = lines.map((line) => lineShape.parse(JSON.parse(line)).at);
+    return times.length ? Math.max(...times) : undefined;
+  },
+});
+
 export const memory = capsule({
   label: "memory",
   config: { yard: given.optional },
-  exports: { threads, queue, timers, live, limits, list },
+  exports: { threads, queue, timers, live, limits, list, again },
 });

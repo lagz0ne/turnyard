@@ -4,6 +4,7 @@ import { listSlot, type Post, threadsSlot } from "@/stores/slots";
 
 import { places, waitsAt } from "./hosts";
 import type { Thread } from "./shapes";
+import { sinceTag } from "./since";
 import { ownReason } from "./why";
 
 // Work that stands still, for the alarms. It only says what is so now. How long it may be so is not
@@ -24,19 +25,21 @@ export type Stuck = {
 /** The threads that want a machine now, in the order of the queue. */
 const wanting = operation({
   label: "harness.wanting",
-  depends: { threads: threadsSlot.required, list: listSlot.required, ownReason },
-  run: async ({ threads, list, ownReason }, { clock }) => {
+  depends: { since: sinceTag, threads: threadsSlot.required, list: listSlot.required, ownReason },
+  run: async ({ since, threads, list, ownReason }, { clock }) => {
+    if (clock.currentTimeMillis() < since.until) return [];
+
     const rows = (await list.find({}))
       .filter(({ state }) => state === "waits")
       .toSorted((a, b) => a.at - b.at);
     const all = await Promise.all(rows.slice(0, MOST).map(({ id }) => threads.load(id)));
 
     const now = clock.currentTimeMillis();
-    const since = ({ turn, waiting }: Thread) => (turn?.task ?? waiting[0])?.at ?? now;
+    const readyAt = ({ turn, waiting }: Thread) => (turn?.task ?? waiting[0])?.at ?? now;
     return all
       .filter((thread) => thread !== undefined)
       .filter((thread) => ownReason.run({ input: { thread, now } }) === undefined)
-      .toSorted((a, b) => since(a) - since(b));
+      .toSorted((a, b) => readyAt(a) - readyAt(b));
   },
 });
 

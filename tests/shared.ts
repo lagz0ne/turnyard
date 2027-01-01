@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -88,7 +88,36 @@ const two = async () => {
   wire.end();
 };
 
+/** A backup of one file comes back, and a push went out after it. */
+const tryRestore = async () => {
+  const own = await mkdtemp(join(tmpdir(), "turnyard-shared-restore-"));
+  const at = { TURNYARD_HOME: own, TURNYARD_PORT: "4755" };
+  const data = join(own, "turnyard.db");
+  const before = await serve(at);
+  must((await call(["send", "r", "--wait", "say one"], at)).code === 0, "a task before the backup");
+  await before.stop();
+  await copyFile(data, join(own, "backup"));
+
+  const after = await serve(at);
+  await call(["send", "r", "push main"], at);
+  must((await call(["answer", "r", "yes", "--wait"], at)).code === 0, "a push after the backup");
+  must((await call(["restored"], at)).code !== 0, "no restore while the server runs");
+  await after.stop("SIGKILL");
+
+  for (const more of ["-wal", "-shm"]) await rm(`${data}${more}`, { force: true });
+  await copyFile(join(own, "backup"), data);
+  const said = await call(["restored"], at);
+  must(said.code === 0 && said.out.includes('"r" has a question'), "the command after a backup");
+
+  const back = await serve(at);
+  const { out } = await call(["read", "r"], at);
+  must(out.includes("one") && out.includes("Did it happen?"), "the question about the push");
+  must((await call(["answer", "r", "it happened"], at)).code === 0, "its answer");
+  await back.stop();
+};
+
 try {
+  await tryRestore();
   const old = await serve();
   must((await call(["send", "a", "--wait", "say one"])).code === 0, "a task with no Postgres");
   await call(["send", "b", "ask Which one? | blue | red; say Fine"]);

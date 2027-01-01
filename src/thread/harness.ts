@@ -6,7 +6,7 @@ import { serverName } from "@/stores/alone";
 import { openBell } from "@/stores/bell";
 import { limitsSlot, listSlot, liveSlot, queueSlot, threadsSlot, timersSlot } from "@/stores/slots";
 
-import { type Acted, actSlot, calls, change, type Changed } from "./change";
+import { type Acted, actSlot, calls, change, type Changed, noteSlot } from "./change";
 import { ear, heardHost, heardLook, heardOf, offerShape } from "./crew";
 import { ALL, grownShape, hintShape, tellAll } from "./hint";
 import {
@@ -39,6 +39,7 @@ import {
   type Thread,
   type Word,
 } from "./shapes";
+import { sinceTag } from "./since";
 import { stuck } from "./stuck";
 import { homeOf, rowOf } from "./view";
 import { why } from "./why";
@@ -366,6 +367,7 @@ const takeOne = operation({
   label: "harness.takeOne",
   input: z.object({ host: z.string(), most: z.number() }),
   depends: {
+    since: sinceTag,
     queue: queueSlot.required,
     limits: limitsSlot.required,
     lanesOf,
@@ -374,7 +376,9 @@ const takeOne = operation({
     count: countSlot.required,
   },
   run: async (deps, { input: { host, most }, clock }): Promise<Thread | undefined> => {
-    const { queue, limits, lanesOf, change, couldStart, count } = deps;
+    const { since, queue, limits, lanesOf, change, couldStart, count } = deps;
+    if (clock.currentTimeMillis() < since.until) return undefined;
+
     const lanes = lanesOf.run({ input: { host } });
     while ((await limits.who(host)).length < most) {
       const id = await queue.take(lanes);
@@ -384,10 +388,12 @@ const takeOne = operation({
       const until = clock.currentTimeMillis() + LEASE;
       if (!(await limits.take({ name: host, who: id, until, most }))) return undefined;
 
-      const since = await couldStart.run({ input: { thread: id } });
-      const got = await change.run({ input: { id, input: { kind: "take", host } } });
+      const ready = await couldStart.run({ input: { thread: id } });
+      const got = await change.run({
+        input: { id, input: { kind: "take", host, above: since.above } },
+      });
       if (got.kind === "step") {
-        const value = Math.max(0, clock.currentTimeMillis() - since);
+        const value = Math.max(0, clock.currentTimeMillis() - ready);
         count.run({ input: { name: "start", value } });
         return got.thread;
       }
@@ -671,14 +677,15 @@ export const follow = operation({
 /** The program that knows this call makes it. */
 const makeCall = operation({
   label: "harness.makeCall",
-  input: z.custom<Effect>(),
-  depends: { acts: actSlot.all },
-  run: async ({ acts }, { input }): Promise<Acted> => {
+  input: z.object({ thread: z.string(), effect: z.custom<Effect>() }),
+  depends: { acts: actSlot.all, note: noteSlot.required },
+  run: async ({ acts, note }, { input }): Promise<Acted> => {
+    await note.run({ input });
     for (const act of acts) {
-      const acted = await act.run({ input });
+      const acted = await act.run({ input: input.effect });
       if (acted) return acted;
     }
-    return { end: "failed", text: `Nobody here can "${input.name}".` };
+    return { end: "failed", text: `Nobody here can "${input.effect.name}".` };
   },
 });
 
@@ -698,7 +705,7 @@ const callOutside = operation({
       () => over.abort(new Error("The time for this call is over.")),
       () => undefined,
     );
-    const got = await makeCall.settle({ input: effect, signal: over.signal });
+    const got = await makeCall.settle({ input: { thread, effect }, signal: over.signal });
     over.abort();
     if (got.status !== "success") {
       log.warn("harness: nobody knows if a call happened", { thread, effect: effect.id });
@@ -723,6 +730,9 @@ export const harness = capsule({
     list: listSlot.required,
     /** Each makes the calls to the outside that it knows. */
     acts: actSlot.all,
+    note: noteSlot.required,
+    /** What a restore said, if there was one. */
+    since: sinceTag,
     /** The machines that a project may use, and the ones that joined. */
     allowed: allowedSlot.required,
     joined: joinedSlot.required,

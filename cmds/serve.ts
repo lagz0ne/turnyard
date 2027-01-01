@@ -49,6 +49,8 @@ import { numbers } from "@/numbers";
 import { days } from "@/numbers/days";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
+import { acts } from "@/restore/acts";
+import { lastRestore } from "@/restore/last";
 import { lock } from "@/stores/lock";
 import { openStores } from "@/stores/open";
 import { api } from "@/surfaces/api";
@@ -106,7 +108,7 @@ await run(async ({ env, stdout, signal }) => {
     input: { home, postgres: postgresUrl, nats: natsUrl, files: shares, s3 },
     signal,
   });
-  const { key, store, book, live, objects, place: seat, stores } = opened;
+  const { key, store, book, live, objects, notes, place: seat, stores } = opened;
   const diary = days({ book });
   const counts = numbers({ keep: diary.keep });
   const collects = createScope({ signal }).run(collector, {
@@ -170,9 +172,12 @@ await run(async ({ env, stdout, signal }) => {
   const plans = codexPlan({ program: second.load, env });
   const open = publicUrl ?? `http://127.0.0.1:${port}`;
   const crew = joins({ book, url: open, own: name });
-  const first = createScope({ signal, capsules: [...stores, crew] });
+  const back = lastRestore({ book });
+  const first = createScope({ signal, capsules: [...stores, crew, back] });
   const pass = await first.run(crew.claim, { input: { place: seat }, signal });
+  const since = await first.run(back.since, { signal });
   await first.close();
+  const outgoing = acts({ objects: notes, temp: join(home, "temp") });
   // When the gate runs alone, this server is a machine for it, as each other one.
   const far = linkKeys({ url: gateUrl, key: pass, wire: fetch });
   const signIns = accounts({
@@ -199,6 +204,8 @@ await run(async ({ env, stdout, signal }) => {
     list: store.list,
     live,
     acts: [outside.act, origin.act, others.act],
+    note: outgoing.note,
+    since,
     allowed: work.allowed,
     joined: crew.names,
     agent,
@@ -550,6 +557,7 @@ await run(async ({ env, stdout, signal }) => {
       door,
       ...stores,
       outside,
+      outgoing,
       sealed,
       others,
       core,

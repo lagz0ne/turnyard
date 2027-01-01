@@ -556,6 +556,34 @@ turnyard copy
 - NATS carries only what an agent writes now, and rings. If it is away, the server works on, and the pages read again when it is back.
 - It makes its own schema, `turnyard`. Tested with Postgres 18 and NATS 2.
 
+## A backup, and how it comes back
+
+Make a backup of the database with its own tool, for example each night:
+
+```sh
+# With Postgres:
+pg_dump -Fc "$TURNYARD_POSTGRES" > turnyard.dump
+# With the one file, also while the server runs:
+sqlite3 ~/.turnyard/turnyard.db \
+  ".backup turnyard.bak"
+```
+
+Copy `turnyard.json`, `accounts/` and the saved work too. The accounts are secret.
+
+To bring it back, stop each server, and put the backup in the place of the database. With the one file, also remove `turnyard.db-wal` and `turnyard.db-shm`. Then, before you start a server, run this once:
+
+```sh
+turnyard restored
+```
+
+- It makes the queue, the timers and the list again from the threads.
+- **What went out after the backup,** such as a push, is not in the backup. Turnyard keeps a small note of each such call outside the database, in `acts/` of the folder or with the saved work, for 30 days. If a thread does not know a call, it asks you: did it happen? So nothing is pushed twice by itself.
+- **All sign in again:** each phone, and each machine that joined.
+- **No work starts for 3 minutes,** because an agent from before can still run.
+- For one day, the page says that the data is from a backup, and how old it is.
+
+Do not put an old `acts/` back. It must know what happened after the backup.
+
 ## More than one server
 
 Each server can do all the work, and if one stops, the others go on. They share the database, NATS, and a store for the saved work:

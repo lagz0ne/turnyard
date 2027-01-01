@@ -4,8 +4,11 @@ import { join } from "node:path";
 
 import { afterAll, afterEach, beforeAll, expect, test } from "vite-plus/test";
 
+import { groups } from "@/page/hand";
+
 import { begin, closeAll, closers, git, makeRepo, type Options } from "./coder";
-import { startNats, startPostgres } from "./stands";
+import { enter, makePhone, makeShelf } from "./phone";
+import { makeWire, startNats, startPostgres } from "./stands";
 
 // Two servers on one queue, each with its own folder: with the real Postgres and NATS, the real Claude
 // Code, and a model that plays a script.
@@ -27,7 +30,10 @@ afterAll(async () => {
 
 afterEach(closeAll);
 
-const makeYard = async (options: Options = {}) => {
+const natsAt = () => post?.url ?? "";
+
+/** `line`: the way of the first server to NATS. */
+const makeYard = async (options: Options = {}, line = natsAt()) => {
   const work = await makeRepo();
   const repo = `${work}.git`;
   git(work, "branch", "-M", "main");
@@ -35,7 +41,7 @@ const makeYard = async (options: Options = {}) => {
 
   const stores = {
     postgres: (await stand?.fresh()) ?? "",
-    nats: post?.url ?? "",
+    nats: natsAt(),
     files: await mkdtemp(join(tmpdir(), "turnyard-shared-")),
   };
   const server = (name: string, more: Options = {}) =>
@@ -46,7 +52,8 @@ const makeYard = async (options: Options = {}) => {
       ...options,
       ...more,
     });
-  return { repo, server, one: await server("one"), two: await server("two") };
+  const first = { among: { name: "one", ...stores, nats: line } };
+  return { repo, server, one: await server("one", first), two: await server("two") };
 };
 
 type Yard = Awaited<ReturnType<Awaited<ReturnType<typeof makeYard>>["server"]>>;
@@ -108,6 +115,31 @@ test("one server goes away: the other one works on, and can take its threads", s
   const again = await server("one", { home: one.house.home });
   expect((await on(two, "one", "c", "say Back again")).out).toContain("Back again");
   expect((await again.house.line(["read", "a"])).out).toContain("Moved");
+});
+
+test("a page shows what it missed while its server had no line to NATS", slow, async () => {
+  const address = new URL(natsAt());
+  const wire = makeWire(address.host);
+  closers.push(async () => wire.end());
+  address.host = await wire.address;
+  const { one, two } = await makeYard({}, address.href);
+
+  const { out } = await one.house.line(["phone", "my", "phone", "--json"]);
+  const { cookie } = await enter(one.house.url, JSON.parse(out).link);
+  const page = await makePhone({ url: one.house.url, cookie, shelf: makeShelf() });
+  closers.push(page.close);
+  const list = page.scope.resolve(groups);
+  const end = list.watch(() => undefined);
+  closers.push(async () => end());
+  const shown = () => JSON.stringify(list.get());
+  await on(two, "two", "before", "say Bye");
+  await expect.poll(shown).toContain('"before"');
+
+  wire.cut();
+  await on(two, "two", "missed", "say Bye");
+  expect(shown()).not.toContain('"missed"');
+  wire.mend();
+  await expect.poll(shown, { timeout: 10_000 }).toContain('"missed"');
 });
 
 test("a name is for one folder", slow, async () => {

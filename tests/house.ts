@@ -48,9 +48,12 @@ import { numbers } from "@/numbers";
 import { days } from "@/numbers/days";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
+import { acts } from "@/restore/acts";
+import { lastRestore } from "@/restore/last";
 import { memory } from "@/stores/memory";
 import { openStores } from "@/stores/open";
 import { papers } from "@/stores/papers";
+import { shelf } from "@/stores/shelf";
 import type { Book, Row } from "@/stores/slots";
 import { sqlite } from "@/stores/sqlite";
 import { api } from "@/surfaces/api";
@@ -135,6 +138,7 @@ const makeStores = async (kept?: string, among?: Among) => {
   if (!kept) {
     const home = await mkdtemp(join(tmpdir(), "turnyard-house-"));
     const book = papers({ dir: home });
+    const own = shelf({ dir: home });
     return {
       name: "box",
       home,
@@ -142,13 +146,15 @@ const makeStores = async (kept?: string, among?: Among) => {
       store: here,
       book: book.book,
       objects: undefined,
+      notes: own.objects,
       place: undefined,
-      stores: [here, book],
+      stores: [here, book, own],
     };
   }
 
   const store = sqlite({ file: join(kept, "turnyard.db") });
   const book = papers({ dir: kept });
+  const own = shelf({ dir: kept });
   return {
     name: "box",
     home: kept,
@@ -156,8 +162,9 @@ const makeStores = async (kept?: string, among?: Among) => {
     store,
     book: book.book,
     objects: undefined,
+    notes: own.objects,
     place: undefined,
-    stores: [here, store, book],
+    stores: [here, store, book, own],
   };
 };
 
@@ -321,6 +328,7 @@ export const makeHouse = async (
     objects,
     place: seat,
     stores,
+    notes,
   } = await makeStores(options.home, options.among);
   const outside = push({ file: join(home, "pushes.jsonl") });
   const player = script({ pace: options.pace ?? 0 });
@@ -365,11 +373,14 @@ export const makeHouse = async (
   const plans = codexPlan({ program: second.load, env: { ...machine, ...options.codex } });
   const signIns = accounts({ dir: join(home, "accounts"), enter: plans.enter, pass: plans.pass });
   const crew = joins({ book, url: "https://turnyard.example", own: name });
+  const back = lastRestore({ book });
   const first = createScope({
-    capsules: [exits({ file: process.env.TINKER_EXITS }), ...stores, crew],
+    capsules: [exits({ file: process.env.TINKER_EXITS }), ...stores, crew, back],
   });
   await first.run(crew.claim, { input: { place: seat } });
+  const since = await first.run(back.since);
   await first.close();
+  const outgoing = acts({ objects: notes, temp: join(home, "temp") });
   const payer = payers({
     project: work.find,
     list: work.list,
@@ -389,6 +400,8 @@ export const makeHouse = async (
     list: store.list,
     live: here.live,
     acts: [outside.act, origin.act, others.act],
+    note: outgoing.note,
+    since,
     allowed,
     joined: crew.names,
     agent: usual,
@@ -703,6 +716,7 @@ export const makeHouse = async (
     door,
     ...stores,
     outside,
+    outgoing,
     sealed,
     others,
     core,

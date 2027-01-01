@@ -94,6 +94,16 @@ test("a person changes the list while it waits", async () => {
   expect(waiting()).toEqual(["t3", "t2"]);
 });
 
+test("a thread from a backup that no machine had, and with no calls after it, stays as it is", async () => {
+  const { say, send, take, state } = await makeThread();
+  send("t1");
+  expect(say({ kind: "lost", calls: [] })).toEqual({ kind: "same" });
+
+  take();
+  expect(say({ kind: "lost", calls: [] }).kind).toBe("step");
+  expect(state()?.lease.host).toBeUndefined();
+});
+
 test("your stop counts more than what an agent plans itself", async () => {
   const { say, send, state } = await makeThread();
   send("t1");

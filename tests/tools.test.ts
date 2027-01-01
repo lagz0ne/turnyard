@@ -15,9 +15,16 @@ import { numbers } from "@/numbers";
 import type { Sums } from "@/numbers/shape";
 import { memory } from "@/stores/memory";
 import { harness } from "@/thread/harness";
-import type { Call, Rule, Task } from "@/thread/shapes";
+import type { Effect, Call, Rule, Task } from "@/thread/shapes";
 
 import { makeTracker } from "./tracker";
+
+/** No backup comes back in this test. */
+const unnoted = operation({
+  label: "test.unnoted",
+  input: z.object({ thread: z.string(), effect: z.custom<Effect>() }),
+  run: async () => undefined,
+});
 
 /** Nobody reads the numbers of this test. */
 const unkept = operation({
@@ -106,6 +113,7 @@ const begin = async ({
     list: store.list,
     live: store.live,
     acts: [],
+    note: unnoted,
     allowed: around.allowed,
     joined: around.joined,
     agent: "script",

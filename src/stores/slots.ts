@@ -1,4 +1,4 @@
-import { type Resource, tag } from "@tinkered/core";
+import { type Operation, type Resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { Line, Thread } from "@/thread/shapes";
@@ -113,6 +113,8 @@ export type Objects = {
   readonly get: (object: { name: string; file: string }) => Promise<void>;
   /** The names that start with these words. */
   readonly list: (start: string) => Promise<readonly string[]>;
+  /** It is there, or it is gone already. */
+  readonly drop: (name: string) => Promise<void>;
 };
 
 /** Rows of one table, as JSON objects: what a copy to another store carries. */
@@ -120,6 +122,12 @@ export type Load = {
   readonly table: "threads" | "lines" | "tasks" | "wanted" | "timers" | "list" | "papers";
   readonly rows: readonly Readonly<Record<string, unknown>>[];
 };
+
+/** After a backup came back: the queue, the timers, the list and the places are empty, and each thread
+ * is news. It answers the time of the newest line. */
+export const againSlot = tag<Operation.Handle<Promise<number | undefined>, void>>({
+  label: "stores.again",
+});
 
 export const threadsSlot = tag<Resource.Handle<Threads>>({ label: "stores.threads" });
 export const queueSlot = tag<Resource.Handle<Queue>>({ label: "stores.queue" });

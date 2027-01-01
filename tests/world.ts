@@ -9,6 +9,8 @@ import type { Job, Talk } from "@/host/agent";
 import { wishes } from "@/host/wishes";
 import { numbers } from "@/numbers";
 import type { Sums } from "@/numbers/shape";
+import { restore } from "@/restore";
+import { lastRestore } from "@/restore/last";
 import { memory, type Yard } from "@/stores/memory";
 import type { Acted } from "@/thread/change";
 import { harness } from "@/thread/harness";
@@ -82,6 +84,22 @@ const CALM = {
   machines: ["box"],
 } as const;
 
+/** The book in memory, and its papers to look at. */
+export const makePapers = () => {
+  const all = new Map<string, string>();
+  const book = resource({
+    label: "test.book",
+    factory: () => ({
+      read: async (name: string) => all.get(name),
+      write: async ({ name, text }: { name: string; text: string }) => {
+        all.set(name, text);
+        return true;
+      },
+    }),
+  });
+  return { all, book };
+};
+
 export const makeWorld = async (
   options: {
     rule?: Rule;
@@ -113,6 +131,10 @@ export const makeWorld = async (
     list: new Map(),
   };
   const pushed: string[] = [];
+  /** What is not in a backup: the note of each call. */
+  const notes = new Map<string, { thread: string; effect: Effect }>();
+  const papers = makePapers();
+  let back = { until: 0, above: 0 };
   /** The folder of each thread, on a disk that lives longer than the server. */
   const disk = new Map<string, string[]>();
   /** How often an agent started in each thread. */
@@ -342,6 +364,15 @@ export const makeWorld = async (
         through(() => (options.act ? options.act(input, pushed) : push(input))),
     });
 
+    const note = operation({
+      label: "cut.note",
+      input: z.custom<{ thread: string; effect: Effect }>(),
+      run: (_, { input }) =>
+        through(async () => {
+          notes.set(`${input.thread} ${input.effect.id} ${input.effect.until}`, input);
+        }),
+    });
+
     const ruled = operation({
       label: "cut.rule",
       input: z.custom<{ project: string; call: string }>(),
@@ -368,6 +399,8 @@ export const makeWorld = async (
       limits,
       list,
       acts: [act],
+      note,
+      since: back,
       allowed,
       joined,
       agent: "script",
@@ -417,8 +450,52 @@ export const makeWorld = async (
     }
   };
 
+  /** The server stops, and its stores get what they had then. A machine beside it knows nothing of it. */
+  const restoreTo = async (had: Yard) => {
+    now.life.dead = true;
+    for (const one of agents) if (one.life.dead) agents.delete(one);
+    void now.scope.close({ graceful: false });
+    yard.threads.clear();
+    for (const [id, kept] of had.threads) yard.threads.set(id, kept);
+
+    const store = memory({ yard });
+    const all = operation({
+      label: "test.acts",
+      run: async () =>
+        [...notes]
+          .map(([name, one]) => ({ name, ...one }))
+          .toSorted((a, b) => a.effect.until - b.effect.until),
+    });
+    const drop = operation({
+      label: "test.drop",
+      input: z.object({ name: z.string() }),
+      run: async (_, { input: { name } }) => void notes.delete(name),
+    });
+    const fits = restore({
+      again: store.again,
+      threads: store.threads,
+      book: papers.book,
+      acts: all,
+      drop,
+    });
+    const last = lastRestore({ book: papers.book });
+    const scope = await createScope({
+      clock: time.clock,
+      capsules: [exits({ file: process.env.TINKER_EXITS }), store, fits, last],
+    }).ready;
+    const said = await scope.run(fits.fit);
+    back = await scope.run(last.since);
+    await scope.close();
+    now = await start();
+    return said;
+  };
+
   return {
     yard,
+    papers: papers.all,
+    notes,
+    backup: () => structuredClone(yard),
+    restoreTo,
     pushed,
     disk,
     calls: () => calls,

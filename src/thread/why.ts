@@ -5,6 +5,7 @@ import { threadsSlot } from "@/stores/slots";
 
 import { waitsFor } from "./hosts";
 import type { Line, Thread } from "./shapes";
+import { sinceTag } from "./since";
 import { awaits, childrenOf, wantsHost } from "./view";
 
 // The first question when something is slow: why does it wait?
@@ -88,19 +89,31 @@ export const ownReason = operation({
   },
 });
 
+/** It could start now. What stops it is the machines, or the time after a restore. */
+const placeOf = operation({
+  label: "why.placeOf",
+  input: z.object({ thread: z.custom<Thread>() }),
+  depends: { since: sinceTag, waitsFor },
+  run: async ({ since, waitsFor }, { input, clock }): Promise<Reason<"until" | "place">> => {
+    if (clock.currentTimeMillis() < since.until) {
+      return { kind: "until", until: since.until, tries: input.thread.turn?.tries ?? 0 };
+    }
+    return { kind: "place", hosts: await waitsFor.run({ input }) };
+  },
+});
+
 export const why = operation({
   label: "harness.why",
   input: z.object({ thread: z.string() }),
-  depends: { threads: threadsSlot.required, ownReason, waitsFor },
+  depends: { threads: threadsSlot.required, ownReason, placeOf },
   run: async (deps, { input: { thread: id }, clock }): Promise<Why | undefined> => {
-    const { threads, ownReason, waitsFor } = deps;
+    const { threads, ownReason, placeOf } = deps;
     const thread = await threads.load(id);
     if (!thread) return undefined;
 
     const now = clock.currentTimeMillis();
     const own = ownReason.run({ input: { thread, now } });
-    const reason =
-      own ?? ({ kind: "place", hosts: await waitsFor.run({ input: { thread } }) } as const);
+    const reason = own ?? (await placeOf.run({ input: { thread } }));
     const lines: readonly Line[] = await threads.read({
       id,
       after: Math.max(0, thread.last - 500),

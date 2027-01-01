@@ -24,19 +24,24 @@ const ownWord = operation({
   },
 });
 
-/** The files that each server can read. */
+/** The files that each server can read, and a place for small notes. With one server, the notes are in
+ * its folder. */
 const openFiles = operation({
   label: "stores.openFiles",
   input: z.object({
+    home: z.string(),
     at: z.optional(z.string()),
     s3: z.custom<Omit<Bucket, "bucket">>(),
   }),
-  run: (_, { input: { at, s3 } }) => {
-    if (at === undefined) return { objects: undefined, files: [] };
+  run: (_, { input: { home, at, s3 } }) => {
+    if (at === undefined) {
+      const own = shelf({ dir: home });
+      return { objects: undefined, notes: own.objects, files: [own] };
+    }
 
     const name = /^s3:\/\/(.+)$/.exec(at)?.[1];
     const files = name === undefined ? shelf({ dir: at }) : bucket({ at: { ...s3, bucket: name } });
-    return { objects: files.objects, files: [files] };
+    return { objects: files.objects, notes: files.objects, files: [files] };
   },
 });
 
@@ -54,7 +59,7 @@ export const openStores = operation({
   depends: { ownWord, openFiles },
   run: async ({ ownWord, openFiles }, { input, signal }) => {
     const { home, files: at, s3 } = input;
-    const { objects, files } = openFiles.run({ input: { at, s3 } });
+    const { objects, notes, files } = openFiles.run({ input: { home, at, s3 } });
     const keyFile = join(home, "key");
     const mine = await ownWord.run({ input: { file: keyFile } });
     const line = input.nats === undefined ? memory() : nats({ url: input.nats });
@@ -68,6 +73,7 @@ export const openStores = operation({
         book: paper.book,
         live,
         objects,
+        notes,
         place: undefined,
         stores: [store, paper, line, ...files],
       };
@@ -85,6 +91,6 @@ export const openStores = operation({
     await writeFile(keyFile, key, { mode: 0o600 });
     await scope.close();
     const place = { folder, shares: objects !== undefined && input.nats !== undefined };
-    return { key, store, book, live, objects, place, stores: [store, line, ...files] };
+    return { key, store, book, live, objects, notes, place, stores: [store, line, ...files] };
   },
 });

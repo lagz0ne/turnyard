@@ -20,6 +20,11 @@ export const actSlot = tag<Operation.Handle<Promise<Acted | undefined>, Effect>>
   label: "harness.acts",
 });
 
+/** Writes a call down in another place than the threads, before it goes out: a restore needs that. */
+export const noteSlot = tag<Operation.Handle<Promise<void>, { thread: string; effect: Effect }>>({
+  label: "harness.note",
+});
+
 /** Calls to the outside that this server must make. They are gone when it dies: then a person
  * says if one happened. */
 export const calls = resource({

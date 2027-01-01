@@ -44,6 +44,10 @@ acp.startTurn value writes{}
 acp.textOf value writes{}
 acp.whyOf value writes{}
 acp.work value writes{}
+acts.all value writes{}
+acts.drop value writes{}
+acts.note value writes{}
+acts.sweep value writes{}
 agents.lastThought value writes{}
 agree.key value writes{}
 alarms.all value writes{}
@@ -51,6 +55,7 @@ alarms.broken value writes{}
 alarms.goneHost value writes{}
 alarms.look value writes{}
 alarms.many value writes{}
+alarms.restored value writes{}
 alarms.ripe value writes{}
 alarms.standing value writes{}
 alarms.untold value writes{}
@@ -642,6 +647,7 @@ mediator.toolsOf value writes{}
 mediator.use ask writes{}
 mediator.use no writes{}
 mediator.use result writes{}
+memory.again value writes{}
 messages.alarmNews value writes{}
 messages.changeKept value writes{}
 messages.cut value writes{}
@@ -683,7 +689,7 @@ models.placeOf value writes{}
 models.send value writes{}
 models.signed value writes{}
 models.withEnd value writes{}
-nats.keep value writes{page.alarms,page.starts}
+nats.keep value writes{page.alarms,page.grows,page.starts}
 nats.keep value writes{page.grows}
 nats.keep value writes{}
 nats.listen value writes{}
@@ -760,6 +766,7 @@ phones.signIn value writes{}
 phones.ways value writes{}
 phones.who value writes{}
 phones.write value writes{}
+postgres.again value writes{}
 postgres.fill value writes{}
 postgres.prepare value writes{}
 probe.askPart value writes{}
@@ -801,6 +808,12 @@ remote.serviceOf value writes{}
 remote.startGit value writes{}
 remote.wishFor value writes{page.grows}
 remote.wishFor value writes{}
+restore.askAbout value writes{}
+restore.fit value writes{}
+restore.knows value writes{}
+restore.signOut value writes{}
+restore.since value writes{}
+restore.stays value writes{}
 run.bringIn value writes{}
 run.countSaid value writes{}
 run.hear value writes{}
@@ -880,6 +893,7 @@ seat.submit value writes{hand.drafts,seat.why}
 seat.submit value writes{}
 seat.toggle value writes{seat.menu}
 seat.waitingOf value writes{}
+sqlite.again value writes{}
 sqlite.everything value writes{}
 stores.changePaper value writes{}
 stores.hearNear value writes{}
@@ -934,6 +948,8 @@ thread.hasParts value writes{}
 thread.homeOf value writes{}
 thread.look same writes{}
 thread.look step writes{}
+thread.lost same writes{}
+thread.lost step writes{}
 thread.made same writes{}
 thread.made step writes{}
 thread.marksOf value writes{}
@@ -941,6 +957,7 @@ thread.mayWork value writes{}
 thread.move no writes{}
 thread.move same writes{}
 thread.move step writes{}
+thread.nameOf value writes{}
 thread.new value writes{}
 thread.nextLook value writes{}
 thread.nextTask value writes{}
@@ -1061,6 +1078,8 @@ why.ownReason stopped writes{}
 why.ownReason until writes{}
 why.ownReason value writes{}
 why.ownReason you writes{}
+why.placeOf place writes{}
+why.placeOf until writes{}
 wishes.asksOf value writes{}
 wishes.listen value writes{}
 wishes.listenAsk value writes{}

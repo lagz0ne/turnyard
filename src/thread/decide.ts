@@ -2,7 +2,7 @@ import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { back, made } from "./family";
-import { beat, look, outcome, stopped, take, write } from "./host";
+import { beat, look, lost, outcome, stopped, take, write } from "./host";
 import {
   answer,
   drop,
@@ -48,6 +48,7 @@ export const decide = operation({
     stopped,
     outcome,
     look,
+    lost,
     made,
     back,
     recall,
@@ -91,6 +92,8 @@ export const decide = operation({
         return deps.outcome.run({ input: { thread, now, input } });
       case "look":
         return deps.look.run({ input: { thread, now, input } });
+      case "lost":
+        return deps.lost.run({ input: { thread, now, input } });
       case "made":
         return deps.made.run({ input: { thread, now, input } });
       case "back":

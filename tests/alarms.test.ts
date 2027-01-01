@@ -11,11 +11,19 @@ import { board } from "@/page/contract";
 import { told } from "@/page/told";
 import { memory } from "@/stores/memory";
 import { harness } from "@/thread/harness";
+import type { Effect } from "@/thread/shapes";
 
 import { closeAll, closers } from "./coder";
 import { makeHouse } from "./house";
 import { makeMaker } from "./maker";
 import { enter, makePhone } from "./phone";
+
+/** No backup comes back in this test. */
+const unnoted = operation({
+  label: "test.unnoted",
+  input: z.object({ thread: z.string(), effect: z.custom<Effect>() }),
+  run: async () => undefined,
+});
 
 /** Nobody reads the numbers of this test. */
 const unkept = operation({
@@ -62,6 +70,7 @@ const makeCore = async () => {
     ...store,
     queue,
     acts: [],
+    note: unnoted,
     allowed: operation({
       label: "test.allowed",
       input: z.custom<{ project: string }>(),
@@ -113,6 +122,8 @@ const makeCore = async () => {
   return {
     broken,
     there,
+    papers,
+    now: () => clock.currentTimeMillis(),
     send: (thread: string, more: { on?: string } = {}) =>
       scope.run(core.send, {
         input: { thread, id: `${thread}1`, by: "you", text: "say Bye", project: "home", ...more },
@@ -172,6 +183,28 @@ describe("an alarm", () => {
 
     there.add("ship");
     await pass(30);
+    expect(await alarms()).toEqual([]);
+  });
+
+  test("says for a day that the data is from a backup", async () => {
+    const { papers, now, pass, alarms } = await makeCore();
+    const push = { thread: "b", call: "push main" };
+    const newest = Date.UTC(2027, 0, 1, 8, 30);
+    const last = { at: now(), newest, above: 1, asks: ["a"], gone: [push] };
+    papers.set("restored", JSON.stringify(last));
+    await pass(65);
+    const [one] = await alarms();
+    expect(one).toMatchObject({ title: "The data is from a backup", threads: ["a"] });
+    expect(one?.text).toContain("2027-01-01 08:30 UTC");
+    expect(one?.text).toContain('"push main" of b');
+
+    const empty = { at: now(), above: 1, asks: [], gone: [] };
+    papers.set("restored", JSON.stringify(empty));
+    await pass(35);
+    expect((await alarms())[0]?.text).toMatch(/^It is empty/);
+
+    papers.set("restored", JSON.stringify({ ...empty, at: now() - 25 * 60 * 60 * SECOND }));
+    await pass(35);
     expect(await alarms()).toEqual([]);
   });
 

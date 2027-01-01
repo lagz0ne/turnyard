@@ -199,6 +199,8 @@ const list = resource({
   },
 });
 
+const newestRow = z.object({ at: z.nullable(z.number()) });
+
 /** How many rows a copy carries at once. */
 const LOAD = 500;
 
@@ -231,8 +233,22 @@ const everything = operation({
   },
 });
 
+const again = operation({
+  label: "sqlite.again",
+  // They make the tables.
+  depends: { db, threads, queue, timers, limits, list },
+  run: async ({ db }) =>
+    db
+      .transaction(() => {
+        for (const table of ["wanted", "timers", "places", "list"]) db.run(`DELETE FROM ${table}`);
+        db.run("UPDATE threads SET told = 0");
+        return newestRow.parse(db.query("SELECT max(at) AS at FROM lines").get()).at ?? undefined;
+      })
+      .immediate(),
+});
+
 export const sqlite = capsule({
   label: "sqlite",
   config: { file },
-  exports: { threads, queue, timers, limits, list, everything },
+  exports: { threads, queue, timers, limits, list, everything, again },
 });

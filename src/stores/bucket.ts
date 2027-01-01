@@ -38,6 +38,7 @@ const objects = resource({
         } while (more !== undefined);
         return names;
       },
+      drop: (name) => client.delete(name),
     };
   },
 });

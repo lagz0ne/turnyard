@@ -74,6 +74,7 @@ type Stores = {
   timers: Timers;
   limits: Limits;
   list: List;
+  again: () => Promise<number | undefined>;
 };
 
 const clock = makeTestClock({ now: 1000 });
@@ -91,6 +92,7 @@ const open = async (
     timers: scope.resolve(store.timers),
     limits: scope.resolve(store.limits),
     list: scope.resolve(store.list),
+    again: () => scope.run(store.again),
   };
   return stores;
 };
@@ -168,6 +170,28 @@ describe.each(backends)("%s", (_, fresh) => {
     expect(await later.read({ id: "a", after: 1, most: 9 })).toEqual([text(2), text(3)]);
     expect(await later.read({ id: "a", after: 0, most: 1 })).toEqual([text(1)]);
     expect(await later.read({ id: "b", after: 0, most: 1 })).toEqual([]);
+  });
+
+  test("after a backup came back, only the threads stay, and each one is news", async () => {
+    const { threads, queue, timers, limits, list, again } = await (await fresh())();
+    expect(await again()).toBeUndefined();
+
+    await threads.commit(commit("a", 1, { lines: [text(7)] }));
+    await threads.sent({ id: "a", rev: 1 });
+    await queue.push({ thread: "a", since: 1, lane: "x" });
+    await timers.set({ thread: "a", at: 5 });
+    await limits.take({ name: "box", who: "a", until: 9_000_000_000_000, most: 1 });
+    const row = { id: "a", rev: 1, title: "a", project: "p", agent: "s", state: "rests" } as const;
+    await list.put({ ...row, at: 1 });
+    expect(await threads.outbox(9)).toEqual([]);
+
+    expect(await again()).toBe(7);
+    expect(await queue.take(["x"])).toBeUndefined();
+    expect(await timers.next()).toBeUndefined();
+    expect(await limits.who("box")).toEqual([]);
+    expect(await list.find({})).toEqual([]);
+    expect(await threads.outbox(9)).toEqual([{ id: "a", rev: 1 }]);
+    expect(await threads.read({ id: "a", after: 0, most: 9 })).toEqual([text(7)]);
   });
 
   test("a step stays in the outbox until the others heard about it", async () => {
@@ -485,7 +509,7 @@ test.each(objectStores)("files in %s: each server reads what one wrote", async (
     capsules: [exits({ file: process.env.TINKER_EXITS }), store],
   }).ready;
   closers.push(() => scope.close());
-  const { put, get, list } = scope.resolve(store.objects);
+  const { put, get, list, drop } = scope.resolve(store.objects);
   const dir = await mkdtemp(join(tmpdir(), "turnyard-files-"));
   const file = join(dir, "in");
   const bytes = crypto.getRandomValues(new Uint8Array(60_000));
@@ -503,6 +527,10 @@ test.each(objectStores)("files in %s: each server reads what one wrote", async (
   await get({ name: "saves/one/7", file: join(dir, "out") });
   expect(new Uint8Array(await readFile(join(dir, "out")))).toEqual(bytes);
   await expect(get({ name: "saves/one/none", file: join(dir, "no") })).rejects.toThrow();
+  await drop("saves/two/x");
+  // It can be gone already.
+  await drop("saves/two/x");
+  expect(await list("saves/two/")).toEqual([]);
 });
 
 test("only one server does a work, and another one goes on when it stopped", async () => {

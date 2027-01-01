@@ -175,7 +175,7 @@ const callShape = z.object({
 
 export type Call = z.infer<typeof callShape>;
 
-const effectShape = z.object({
+export const effectShape = z.object({
   id: z.string(),
   ...callShape.shape,
   /** The call can no longer happen after this time. */
@@ -522,7 +522,8 @@ export type Input =
   /** This machine works on it, from the next run on. */
   | { readonly kind: "on"; readonly host: string }
   // A host.
-  | { readonly kind: "take"; readonly host: string }
+  /** `above`: each lease from before a restore has a smaller number. */
+  | { readonly kind: "take"; readonly host: string; readonly above?: number | undefined }
   | { readonly kind: "beat"; readonly lease: number }
   | {
       readonly kind: "write";
@@ -543,6 +544,9 @@ export type Input =
     }
   /** Is a time over? */
   | { readonly kind: "look" }
+  /** After a restore: no machine has it now. These calls went out, and the thread does not know them. The
+   * newest one is the last one. */
+  | { readonly kind: "lost"; readonly calls: readonly Call[] }
   // The server, between a thread that gives work and one that gets it. `task`: the name of this work.
   | { readonly kind: "made"; readonly child: string; readonly task: string }
   | { readonly kind: "back"; readonly child: string; readonly task: string; readonly end: End }

@@ -28,6 +28,9 @@ type Run = {
   /** The last word is on its way: the host says it until it has an answer. */ last: boolean;
 };
 
+/** What is in a backup. */
+type Had = Pick<World, "thread" | "ids" | "over" | "got" | "place">;
+
 type World = {
   readonly work: readonly (readonly Item[])[];
   readonly rule: Rule;
@@ -51,6 +54,16 @@ type World = {
   cuts: number;
   stops: number;
   moves: number;
+  /** A backup can come back so often. */
+  backs: number;
+  had: Had | undefined;
+  /** The tasks with a call that the backup does not know. */
+  notes: number[];
+  /** After a restore, no machine gets the thread before this time. */
+  quiet: number;
+  restored: boolean;
+  /** You heard that a push of this task went out after the backup. */
+  asked: boolean[];
   /** A line that the thread should not have. */
   bad: string;
 };
@@ -60,6 +73,8 @@ type Rules = {
   /** The host freezes its agent before the lease is over. */ readonly clock: boolean;
   /** The host stops its agent, and only then says the last word. */ readonly stopFirst: boolean;
   /** A call that did not go out in its time never goes out. */ readonly callEnds: boolean;
+  /** After a restore, no thread gives a lease for a time. */ readonly quiet: boolean;
+  /** A note of each call is not in the backup. */ readonly notes: boolean;
   /** The world that needs this rule. None: two short tasks. */ readonly in?: World;
 };
 
@@ -70,7 +85,17 @@ const ask = (input: Ask) => scope.run(decide, { input });
 const wants = (thread: Thread, now: number) => scope.run(wantsHost, { input: { thread, now } });
 const lookAt = (thread: Thread, now: number) => scope.run(nextLook, { input: { thread, now } });
 
-const base: Rules = { decide: ask, clock: true, stopFirst: true, callEnds: true };
+const base: Rules = {
+  decide: ask,
+  clock: true,
+  stopFirst: true,
+  callEnds: true,
+  quiet: true,
+  notes: true,
+};
+
+/** The leases after a restore start above this. */
+const ABOVE = 1000;
 
 const taskNo = (id: string) => Number(id.slice(1));
 
@@ -83,7 +108,13 @@ const copy = (w: World): World => ({
   runs: w.runs.map((run) => ({ ...run })),
   calls: w.calls.map((call) => ({ ...call })),
   pushes: [...w.pushes],
+  notes: [...w.notes],
+  asked: [...w.asked],
 });
+
+/** The next item of the open turn. */
+const itemNow = ({ thread, work, got }: World) =>
+  thread?.turn && work[taskNo(thread.turn.task.id)]?.[got.length];
 
 /** What a line means for the work of its task. */
 const note = (w: World, { body }: Line) => {
@@ -99,7 +130,8 @@ const note = (w: World, { body }: Line) => {
       if (body.value === "1" || body.value === "main") w.got.push("ask");
       return;
     case "outcome":
-      if (body.end === "done") w.got.push("push");
+      // After a restore it can be a call that the work did not come to yet.
+      if (body.end === "done" && (!w.restored || itemNow(w) === "push")) w.got.push("push");
       return;
     case "checked":
       if (body.passed) w.got.push("green");
@@ -147,6 +179,7 @@ const say = (w: World, r: Rules, input: Input): Decision => {
   if (said.act) {
     const task = taskNo(said.thread.turn?.task.id ?? "");
     w.calls.push({ effect: said.act.id, task, until: said.act.until, did: false });
+    if (w.had && !w.notes.includes(task)) w.notes.push(task);
   }
   return said;
 };
@@ -176,6 +209,33 @@ const input = (w: World, run: Run, item: Item): Input => {
   }
 };
 
+/** The servers stop, and the stores get the backup. The machines know nothing of it. */
+const restore = (w: World, r: Rules) => {
+  const { had } = w;
+  if (!had) return;
+  Object.assign(w, {
+    ...had,
+    ids: [...had.ids],
+    over: [...had.over],
+    got: [...had.got],
+    had: undefined,
+    restored: true,
+    backs: 0,
+    calls: [],
+  });
+  w.sent = w.sent.map((_, n) => had.ids.includes(`t${n}`));
+  // Nobody is signed in any more, and what a server was about to do is gone. Only a machine can still
+  // say what it wanted to say.
+  if (w.late && !("lease" in w.late)) w.late = undefined;
+  if (r.quiet) w.quiet = w.now + LEASE;
+
+  const lost = r.notes ? w.notes : [];
+  w.notes = [];
+  for (const task of lost) w.asked[task] = true;
+  if (w.thread)
+    say(w, r, { kind: "lost", calls: lost.map(() => ({ name: "push", input: "main" })) });
+};
+
 /** The true answer of a person who can look at the world outside. */
 const trueAnswer = (w: World, thread: Thread) => {
   const { question, turn } = thread;
@@ -185,7 +245,9 @@ const trueAnswer = (w: World, thread: Thread) => {
     case "may":
       return "yes";
     case "happened":
-      return (w.pushes[taskNo(turn?.task.id ?? "")] ?? 0) > 0 ? "it happened" : "run it again";
+      // Without a turn, it is about a call from after the backup.
+      if (!turn) return w.pushes.some(Boolean) ? "it happened" : "it did not happen";
+      return (w.pushes[taskNo(turn.task.id)] ?? 0) > 0 ? "it happened" : "run it again";
     case "tries":
       return w.work[taskNo(turn?.task.id ?? "")]?.includes("fault") ? "skip" : "try again";
     case undefined:
@@ -236,6 +298,14 @@ const next = (w: World, r: Rules): Next[] => {
   };
 
   const { thread } = w;
+  if (w.backs && !w.had) {
+    add("a backup", (c) => {
+      const { ids, over, got, place } = copy(w);
+      c.had = { thread, ids, over, got, place };
+    });
+  }
+  if (w.had) add("the backup comes back", (c) => restore(c, r));
+
   if (w.away) add("the store is back", (c) => void (c.away = false));
   else {
     add("", (c) => void (c.away = true), "the store is away");
@@ -297,10 +367,10 @@ const next = (w: World, r: Rules): Next[] => {
     if ((lookAt(thread, w.now) ?? Infinity) <= w.now) {
       add("server: look", (c) => void say(c, r, { kind: "look" }));
     }
-    if (wants(thread, w.now) && w.runs.length < 2) {
+    if (w.now >= w.quiet && wants(thread, w.now) && w.runs.length < 2) {
       // The other machine asks too, when the first one had it.
       for (const host of w.place ? ["h", "g"] : ["h"]) {
-        tell("host", { kind: "take", host }, (c, said) => {
+        tell("host", { kind: "take", host, above: w.restored ? ABOVE : 0 }, (c, said) => {
           if (said.kind !== "step") return;
           const { n: lease } = said.thread.lease;
           // The agent can change the files again, so the host must check them again.
@@ -380,12 +450,12 @@ const next = (w: World, r: Rules): Next[] => {
     add("outside: the push happens", (c) => {
       const call = c.calls[i];
       if (call) call.did = true;
-      c.pushes[task] = (c.pushes[task] ?? 0) + 1;
+      c.pushes[task] = Math.min(2, (c.pushes[task] ?? 0) + 1);
     });
   }
 
   const later = thread && lookAt(thread, w.now) !== undefined;
-  if (later || w.calls.length || w.runs.some((run) => run.age * TICK < LEASE)) {
+  if (later || w.now < w.quiet || w.calls.length || w.runs.some((run) => run.age * TICK < LEASE)) {
     add("a minute goes by", (c) => {
       c.now += TICK;
       for (const run of c.runs) {
@@ -409,7 +479,8 @@ const holds: Record<string, (w: World) => boolean> = {
     const work = w.work[taskNo(w.thread?.turn?.task.id ?? "t0")] ?? [];
     return !w.bad && w.got.every((item, i) => item === work[i]);
   },
-  "a push happens at most once": (w) => w.pushes.every((n) => n <= 1),
+  "a push happens at most once, or you hear of it": (w) =>
+    w.pushes.every((n, task) => n <= 1 || w.asked[task] === true),
 };
 
 const ended = (w: World) =>
@@ -418,9 +489,10 @@ const ended = (w: World) =>
 /** The same world with other numbers for its leases, its ids and its clock is the same world. */
 const small = (w: World): World => {
   const c = copy(w);
-  const { late, thread } = c;
+  const { late, thread, had } = c;
   const leases = [
     thread?.lease.n,
+    had?.thread?.lease.n,
     ...c.runs.map((run) => run.lease),
     late && "lease" in late ? late.lease : undefined,
   ];
@@ -430,14 +502,15 @@ const small = (w: World): World => {
 
   const lateId =
     late?.kind === "answer" ? late.question : late?.kind === "outcome" ? late.effect : undefined;
-  const { question, answered, turn } = thread ?? {};
-  const known = answered?.question === lateId ? answered : undefined;
-  const asked = question && "effect" in question ? question.effect : undefined;
-  const found = [
+  const idsOf = ({ question, answered, turn }: Partial<Thread>) => [
     question?.id,
-    known?.question,
+    answered?.question === lateId ? lateId : undefined,
     turn?.effect?.id,
-    asked,
+    question && "effect" in question ? question.effect : undefined,
+  ];
+  const found = [
+    ...idsOf(thread ?? {}),
+    ...idsOf(had?.thread ?? {}),
     ...c.calls.map((call) => call.effect),
     lateId,
   ]
@@ -446,6 +519,30 @@ const small = (w: World): World => {
   const ids = [...new Set(found)];
   const id = (old: string) => `${old.slice(0, 1)}${ids.indexOf(old) + 1}`;
   const time = (at: number) => Math.max(0, at - c.now);
+
+  const smallThread = (one: Thread): Thread => {
+    const { question, answered, turn } = one;
+    const { effect } = turn ?? {};
+    const known = answered?.question === lateId ? answered : undefined;
+    const renamed =
+      question?.about === "happened"
+        ? { ...question, id: id(question.id), effect: id(question.effect), ask: "" }
+        : question && { ...question, id: id(question.id), ask: "" };
+    return {
+      ...one,
+      rev: 0,
+      last: ids.length,
+      lease: { ...one.lease, n: lease(one.lease.n), until: time(one.lease.until) },
+      turn: turn && {
+        ...turn,
+        from: 0,
+        effect: effect && { ...effect, id: id(effect.id), until: time(effect.until) },
+      },
+      question: renamed,
+      answered: known && { ...known, question: id(known.question) },
+      notBefore: time(one.notBefore ?? 0) || undefined,
+    };
+  };
 
   if (late && "lease" in late) c.late = { ...late, lease: lease(late.lease) };
   if (late?.kind === "answer") c.late = { ...late, question: id(late.question) };
@@ -458,28 +555,9 @@ const small = (w: World): World => {
   c.runs = c.runs
     .map((run) => ({ ...run, lease: lease(run.lease), age: Math.min(run.age, 3) }))
     .toSorted((a, b) => a.lease - b.lease);
-  if (thread) {
-    const { effect } = turn ?? {};
-    const wait = time(thread.notBefore ?? 0);
-    const renamed =
-      question?.about === "happened"
-        ? { ...question, id: id(question.id), effect: id(question.effect) }
-        : question && { ...question, id: id(question.id), ask: "" };
-    c.thread = {
-      ...thread,
-      rev: 0,
-      last: ids.length,
-      lease: { ...thread.lease, n: lease(thread.lease.n), until: time(thread.lease.until) },
-      turn: turn && {
-        ...turn,
-        from: 0,
-        effect: effect && { ...effect, id: id(effect.id), until: time(effect.until) },
-      },
-      question: renamed,
-      answered: known && { ...known, question: id(known.question) },
-      notBefore: wait || undefined,
-    };
-  }
+  if (thread) c.thread = smallThread(thread);
+  if (had?.thread) c.had = { ...had, thread: smallThread(had.thread) };
+  c.quiet = time(c.quiet);
   c.now = 0;
   return c;
 };
@@ -539,7 +617,14 @@ const check = (first: World, r: Rules): Found => {
   return { states: worlds.length, breaks: "each task has a way to its end", way: way(stuck) };
 };
 
-const world = (work: Item[][], rule: Rule, cuts: number, stops: number, moves = 0): World => ({
+const world = (
+  work: Item[][],
+  rule: Rule,
+  cuts: number,
+  stops: number,
+  moves = 0,
+  backs = 0,
+): World => ({
   work,
   rule,
   now: 0,
@@ -557,10 +642,17 @@ const world = (work: Item[][], rule: Rule, cuts: number, stops: number, moves = 
   cuts,
   stops,
   moves,
+  backs,
+  had: undefined,
+  notes: [],
+  quiet: 0,
+  restored: false,
+  asked: work.map(() => false),
   bad: "",
 });
 
 const short: Item[][] = [["text", "push", "end"], ["end"]];
+const one: Item[][] = [["push", "end"]];
 const proven: Item[][] = [["red", "text", "miss", "text", "green", "end"], ["end"]];
 
 /** The same rules with one of them taken away. */
@@ -633,6 +725,21 @@ const without: Record<string, Rules> = {
   "a host stops its agent in time": { ...base, clock: false },
   "a host stops its agent, then says the last word": { ...base, stopFirst: false },
   "a call goes out in its time, or never": { ...base, callEnds: false },
+  "after a restore, no lease for 180 seconds": {
+    ...base,
+    in: world(one, "yes", 0, 0, 0, 1),
+    quiet: false,
+  },
+  "after a restore, the leases have larger numbers": {
+    ...base,
+    in: world(one, "yes", 0, 0, 0, 1),
+    decide: (a) => ask(a.input.kind === "take" ? { ...a, input: { ...a.input, above: 0 } } : a),
+  },
+  "a note of each call is not in the backup": {
+    ...base,
+    in: world(one, "yes", 0, 0, 0, 1),
+    notes: false,
+  },
   "a task with a check needs one that passed": {
     ...base,
     in: world(proven, "yes", 0, 0),
@@ -689,6 +796,7 @@ const parts: Record<string, World> = {
     2,
   ),
   "a task with a check": world(proven, "yes", 1, 1),
+  "a backup that comes back": world(one, "yes", 0, 0, 0, 1),
   "a push, with more cuts": world(short, "yes", Number(flag("--cuts") ?? 2), 0),
 };
 

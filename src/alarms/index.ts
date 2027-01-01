@@ -1,6 +1,7 @@
 import { capsule, operation, resource, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { restoredShape } from "@/restore/shape";
 import { isAlone, serverName } from "@/stores/alone";
 import { openBell } from "@/stores/bell";
 import { bookSlot, limitsSlot, liveSlot } from "@/stores/slots";
@@ -25,6 +26,7 @@ const STILL = 60 * SECOND;
 const WINDOW = 10 * 60 * SECOND;
 /** One or two broken runs are no trouble of the whole app: each of them tries again. */
 const LEAST = 4;
+const DAY = 24 * 60 * 60 * SECOND;
 /** An alarm names so many threads at the most. */
 const NAMES = 3;
 
@@ -128,6 +130,39 @@ const broken = operation({
   },
 });
 
+/** The data came back from a backup. You hear that for a day. */
+const restored = operation({
+  label: "alarms.restored",
+  depends: { book: bookSlot.required },
+  run: async ({ book }, { clock }): Promise<Found[]> => {
+    const text = await book.read("restored");
+    if (text === undefined) return [];
+
+    const { at, newest, asks, gone } = restoredShape.parse(JSON.parse(text));
+    if (clock.currentTimeMillis() > at + DAY) return [];
+    const last = newest && new Date(newest).toISOString().slice(0, 16).replace("T", " ");
+    const calls = gone.map(({ thread, call }) => `"${call}" of ${thread}`);
+    return [
+      {
+        id: "restored",
+        key: `restored ${at}`,
+        after: 0,
+        title: "The data is from a backup",
+        text: [
+          last
+            ? `Its last line is from ${last} UTC. What came after that is gone.`
+            : "It is empty.",
+          "Each machine must join again.",
+          calls.length ? `These went out, and their threads are gone: ${calls.join(", ")}.` : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
+        threads: asks,
+      },
+    ];
+  },
+});
+
 const paperShape = z.object({ alarms: z.array(alarmShape) });
 
 /** The alarms of now, for each server. */
@@ -174,6 +209,7 @@ const look = operation({
     goneHost,
     untold,
     broken,
+    restored,
     all,
     ripe,
     book: bookSlot.required,
@@ -189,6 +225,7 @@ const look = operation({
       ...still.map((input) => deps.standing.run({ input })),
       ...deps.untold.run({ input: posts }),
       ...deps.broken.run(),
+      ...(await deps.restored.run()),
     ];
     const was = await deps.book.read(PAPER);
     const had = await deps.all.run();

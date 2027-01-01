@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readdir, rename } from "node:fs/promises";
+import { copyFile, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 
 import { capsule, resource, tag } from "@tinkered/core";
@@ -31,6 +31,7 @@ const objects = resource({
         .map((one) => relative(dir, join(one.parentPath, one.name)))
         .filter((name) => name.startsWith(start));
     },
+    drop: (name) => rm(join(dir, name), { force: true }),
   }),
 });
 
