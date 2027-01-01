@@ -8,6 +8,9 @@ import { z } from "zod/mini";
 
 import { claude } from "@/agents/claude";
 import { kit } from "@/agents/claude/kit";
+import { codex } from "@/agents/codex";
+import { codexProgram } from "@/agents/codex/program";
+import { npm } from "@/agents/npm";
 import { push } from "@/agents/push";
 import { script } from "@/agents/script";
 import { host } from "@/host";
@@ -37,7 +40,7 @@ import { phones } from "@/surfaces/phones";
 import { harness } from "@/thread/harness";
 import { traces } from "@/traces";
 
-import { envShape } from "./env";
+import { envShape, SOURCE } from "./env";
 import icon from "./page/icon.png" with { type: "file" };
 import index from "./page/index.html";
 import worker from "./page/worker.js" with { type: "text" };
@@ -53,7 +56,9 @@ await run(async ({ env, stdout, signal }) => {
     TURNYARD_PLACES: places,
     TURNYARD_AGENT: agent,
     TURNYARD_CLAUDE_MODEL: model,
-    ANTHROPIC_BASE_URL: provider,
+    TURNYARD_CODEX_MODEL: codexModel,
+    ANTHROPIC_BASE_URL: anthropic,
+    OPENAI_BASE_URL: openai,
     PATH,
     HOME,
     DOCKER_HOST,
@@ -88,7 +93,7 @@ await run(async ({ env, stdout, signal }) => {
   const way = join(home, "gate");
   const watched = gate({
     dir: way,
-    provider,
+    providers: { claude: anthropic, codex: openai },
     wire: fetch,
     signIn: signIns.read,
     git: origin.serve,
@@ -119,16 +124,27 @@ await run(async ({ env, stdout, signal }) => {
     project: work.find,
     place: ground.open,
     gate: watched.open,
+    fit: signIns.fit,
   });
+  const parts = npm({ lock: packages, wire: fetch });
+  const from = { parts: parts.find, get: parts.get, there: parts.isThere };
   const packed = {
     // Only the program file needs a place for it: `bun install` has it in the source.
     dir: Bun.isStandaloneExecutable ? join(home, "claude-code") : undefined,
-    lock: packages,
+    ...from,
   };
   const finder = kit(packed);
-  const code = await createScope({ signal, capsules: [finder] }).run(finder.find, { signal });
+  const code = await createScope({ signal, capsules: [parts, finder] }).run(finder.find, {
+    signal,
+  });
   const program = kit({ ...packed, given: code && (await import(code)) });
   const coder = claude({ model, box: inside.open, kit: program.load });
+  const second = codexProgram({
+    dir: join(home, "codex"),
+    source: SOURCE,
+    ...from,
+  });
+  const other = codex({ model: codexModel, box: inside.open, program: second.load });
   const core = harness({
     threads: store.threads,
     queue: store.queue,
@@ -143,7 +159,7 @@ await run(async ({ env, stdout, signal }) => {
   });
   const box = host({
     name: "here",
-    agents: [player.work, coder.work],
+    agents: [player.work, coder.work, other.work],
     save: safe.save,
     bring: safe.bring,
     listen: wanted.listen,
@@ -158,8 +174,10 @@ await run(async ({ env, stdout, signal }) => {
     name: "here",
     docker: tool.version,
     image: tool.image,
-    agent: program.look,
+    claude: program.look,
+    codex: second.look,
     signIn: signIns.read,
+    works: signIns.works,
     needs: work.needs,
     wire: fetch,
     looked: core.hostLooked,
@@ -215,7 +233,9 @@ await run(async ({ env, stdout, signal }) => {
     live: here.live,
     known: doors.known,
     want: ringer.want,
-    projects: Object.keys(settings.data.projects),
+    projects: settings.data.projects,
+    usual: agent,
+    works: signIns.works,
     issues: Boolean(person),
   });
   const socket = ws.server({
@@ -312,8 +332,11 @@ await run(async ({ env, stdout, signal }) => {
       signIns,
       watched,
       inside,
+      parts,
       program,
       coder,
+      second,
+      other,
       box,
       looker,
       ...both,

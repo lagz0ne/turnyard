@@ -10,7 +10,7 @@ import { capsule, createScope, operation } from "@tinkered/core";
 import { afterEach, expect, test } from "vite-plus/test";
 import { z } from "zod/mini";
 
-import { accounts } from "@/host/accounts";
+import { accounts, type Coder } from "@/host/accounts";
 import { gate } from "@/host/gate";
 import type { Caller } from "@/host/wishes";
 
@@ -54,17 +54,26 @@ const begin = async (provider: string) => {
       }),
     },
   });
-  const door = gate({ dir, provider, wire: fetch, signIn: signIns.read, git: broken.git });
+  const door = gate({
+    dir,
+    providers: { claude: provider, codex: provider },
+    wire: fetch,
+    signIn: signIns.read,
+    git: broken.git,
+  });
   const scope = await createScope({
     capsules: [exits({ file: process.env.TINKER_EXITS }), signIns, broken, door],
   }).ready;
   closers.push(() => scope.close());
 
-  const save = (name: string, token: string, proxy?: { url: string; as?: string }) =>
-    scope.run(signIns.save, { input: { name, token, proxy } });
-  const open = (account: string, id = "a") =>
+  const save = (
+    name: string,
+    token: string,
+    proxy?: { url: string; as?: string; agent?: string },
+  ) => scope.run(signIns.save, { input: { name, token, proxy } });
+  const open = (account: string, id = "a", agent: Coder = "claude") =>
     scope.run(door.open, {
-      input: { grant: { hosts: [], run: { account, thread: { id, project: "home" } } } },
+      input: { grant: { hosts: [], run: { account, agent, thread: { id, project: "home" } } } },
     });
   const call = (
     pass: string,
@@ -271,4 +280,54 @@ test("it counts the tokens of each answer, in pieces or as a whole", async () =>
 
   await (await call(pass, undefined, undefined, undefined, "whole")).text();
   expect(used()).toEqual({ fresh: 1005, written: 20, cached: 300, out: 42, size: 1000 });
+});
+
+test("Codex gets its own provider, its own paths, and its tokens count", async () => {
+  const usage = {
+    input_tokens: 320,
+    input_tokens_details: { cached_tokens: 300 },
+    output_tokens: 40,
+  };
+  const end = { type: "response.completed", response: { usage } };
+  const { url, got } = makeProvider(() => new Response(`data: ${JSON.stringify(end)}\n\n`));
+  const { save, open, call } = await begin(url);
+  await save("work", "sk-proj-false");
+  const { pass, kind, used } = await open("work", "a", "codex");
+
+  expect(kind).toBe("key");
+  expect((await call(pass)).status).toBe(403);
+  expect(await (await call(pass, "/v1/responses")).text()).toContain("completed");
+  expect(got.map(({ path }) => path)).toEqual(["/v1/responses"]);
+  expect(got[0]?.headers.get("authorization")).toBe("Bearer sk-proj-false");
+  expect(used()).toEqual({ fresh: 20, written: 0, cached: 300, out: 40, size: 320 });
+});
+
+test("a full account says when it has room, in its words or beside them", async () => {
+  let answer = () => new Response("Slow down.", { status: 429, headers: { "retry-after": "60" } });
+  const { url } = makeProvider(() => answer());
+  const { save, open, call } = await begin(url);
+  await save("work", "sk-proj-false");
+  const { pass, resets } = await open("work", "a", "codex");
+  expect(resets()).toBe(0);
+
+  const before = Date.now();
+  expect((await call(pass, "/v1/responses")).status).toBe(429);
+  expect(resets()).toBeGreaterThanOrEqual(before + 60_000);
+
+  answer = () => Response.json({ error: { resets_at: 4_000_000_000 } }, { status: 429 });
+  const full = await call(pass, "/v1/responses");
+  // The agent hears it too.
+  expect(await full.json()).toEqual({ error: { resets_at: 4_000_000_000 } });
+  expect(resets()).toBe(4_000_000_000_000);
+});
+
+test("a proxy is for one agent", async () => {
+  const { url, got } = makeProvider(() => Response.json({}));
+  const { save, open, call } = await begin("http://127.0.0.1:9");
+  expect(await save("work", "door-key", { url, agent: "pi" })).toEqual({ kind: "bad token" });
+  expect(await save("work", "door-key", { url, agent: "codex" })).toEqual({ kind: "saved" });
+
+  const { pass } = await open("work", "a", "codex");
+  expect((await call(pass, "/v1/responses")).status).toBe(200);
+  expect(got[0]?.headers.get("authorization")).toBe("Bearer door-key");
 });

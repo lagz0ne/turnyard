@@ -6,6 +6,7 @@ import { z } from "zod/mini";
 
 import type { Thread, Tokens } from "@/thread/shapes";
 
+import { type Coder, coders } from "./accounts";
 import type { Work } from "./docker";
 import type { Place } from "./folders";
 import type { Grant, Pass } from "./gate";
@@ -41,6 +42,11 @@ const placeSlot = tag<
     { thread: Thread; repo?: string | undefined; image: string; until?: AbortSignal | undefined }
   >
 >({ label: "boxes.place" });
+
+/** The account of a run: the first one in this list that works in this agent. */
+const fitSlot = tag<Operation.Handle<Promise<string>, { names: string[]; agent: Coder }>>({
+  label: "boxes.fit",
+});
 
 const gateSlot = tag<Operation.Handle<Promise<Pass>, { grant: Required<Grant> }>>({
   label: "boxes.gate",
@@ -180,6 +186,8 @@ export type Box = {
   readonly kind: Pass["kind"];
   /** All tokens of this run until now. */
   readonly used: () => Tokens;
+  /** When the account has room again, as its provider said it. 0: it said nothing. */
+  readonly resets: () => number;
   /** What each program in the container needs. */
   readonly env: Readonly<Record<string, string>>;
   readonly start: (program: Program) => ChildProcessWithoutNullStreams;
@@ -192,6 +200,7 @@ const open = operation({
   label: "boxes.open",
   input: z.object({
     thread: z.custom<Thread>(),
+    agent: z.enum(coders),
     until: z.optional(z.instanceof(AbortSignal)),
   }),
   depends: {
@@ -199,22 +208,26 @@ const open = operation({
     project: projectSlot.required,
     place: placeSlot.required,
     gate: gateSlot.required,
+    fit: fitSlot.required,
     proxyEnv,
     gitEnv,
     start,
     end,
   },
-  run: async (deps, { input: { thread, until }, random }): Promise<Box> => {
-    const { repo, account, hosts, image } = deps.project.run({ input: { name: thread.project } });
+  run: async (deps, { input: { thread, agent, until }, random }): Promise<Box> => {
+    const project = deps.project.run({ input: { name: thread.project } });
+    const { repo, hosts, image } = project;
+    const account = await deps.fit.run({ input: { names: project.accounts, agent } });
     await deps.ready.run({ input: { image } });
     const place = await deps.place.run({ input: { thread, repo, image, until } });
     const {
       pass,
       kind,
       used,
+      resets,
       end: endPass,
     } = await deps.gate.run({
-      input: { grant: { hosts, run: { account, thread } } },
+      input: { grant: { hosts, run: { account, agent, thread } } },
     });
 
     const name = `turnyard-${random.uuid()}`;
@@ -231,6 +244,7 @@ const open = operation({
       pass,
       kind,
       used,
+      resets,
       env: {
         ...place.env,
         ...deps.gitEnv.run({ input: { code: place.code, url, pass } }),
@@ -259,6 +273,8 @@ export const boxes = capsule({
     place: placeSlot.required,
     /** Gives a pass. */
     gate: gateSlot.required,
+    /** Picks the account. */
+    fit: fitSlot.required,
   },
   exports: { open },
 });

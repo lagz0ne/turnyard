@@ -11,7 +11,7 @@ import { z } from "zod/mini";
 
 import type { Tokens } from "@/thread/shapes";
 
-import type { SignIn } from "./accounts";
+import type { Coder, SignIn } from "./accounts";
 import type { Caller } from "./wishes";
 
 // The one door of a container. It is a file, so a container needs no network at all. A run gets a
@@ -23,8 +23,8 @@ const dir = tag<string>({ label: "gate.dir" });
 
 const FILE = "gate.sock";
 
-/** Where the model calls go. */
-const provider = tag<string>({ label: "gate.provider" });
+/** Where the model calls of each agent go. */
+const providers = tag<Readonly<Record<Coder, string>>>({ label: "gate.providers" });
 
 /** How it calls the provider. Only a start file has the network. */
 const wire = tag<typeof fetch>({ label: "gate.wire" });
@@ -38,7 +38,12 @@ const gitSlot = tag<
   Operation.Handle<Promise<void>, { ask: IncomingMessage; answer: ServerResponse; thread: Caller }>
 >({ label: "gate.git" });
 
-type Run = { readonly account: string; readonly thread: Caller };
+type Run = {
+  readonly account: string;
+  /** What calls: each agent has its own kind of calls. */
+  readonly agent: Coder;
+  readonly thread: Caller;
+};
 
 export type Grant = {
   readonly hosts: readonly string[];
@@ -46,15 +51,18 @@ export type Grant = {
   readonly run?: Run;
 };
 
-/** With all tokens of its run. */
-type Counted = Run & { readonly used: Used };
+/** With all tokens of its run, and when its account has room again. */
+type Counted = Run & { readonly used: Used; resets: number };
 
 type Known = { readonly hosts: readonly string[]; readonly run?: Counted };
 
 type Passes = Map<string, Known>;
 
 /** An agent needs only these. With them it cannot read or change the account. */
-const paths = ["/v1/messages", "/v1/messages/count_tokens"];
+const paths = {
+  claude: ["/v1/messages", "/v1/messages/count_tokens"],
+  codex: ["/v1/responses"],
+};
 
 /** These are about one connection, or they are the sign-in, so they do not go on. */
 const own = [
@@ -101,11 +109,15 @@ const grantOf = operation({
 /** Where a model call goes. None: it is something else, and the gate has only model calls. */
 const placeOf = operation({
   label: "gate.placeOf",
-  input: z.object({ method: z.optional(z.string()), path: z.optional(z.string()) }),
-  run: (_, { input: { method, path = "" } }) => {
+  input: z.object({
+    method: z.optional(z.string()),
+    path: z.optional(z.string()),
+    agent: z.custom<Coder>(),
+  }),
+  run: (_, { input: { method, path = "", agent } }) => {
     // With a base, a full address in the call cannot send the sign-in to another place.
     const { pathname, search } = new URL(path, "http://gate");
-    if (method !== "POST" || !paths.includes(pathname)) return undefined;
+    if (method !== "POST" || !paths[agent].includes(pathname)) return undefined;
     return pathname + search;
   },
 });
@@ -127,21 +139,20 @@ const nameAccount = operation({
 const signed = operation({
   label: "gate.signed",
   input: z.object({ signIn: z.custom<SignIn>(), body: z.instanceof(Uint8Array) }),
-  depends: { provider: provider.required, nameAccount },
-  run: ({ provider, nameAccount }, { input: { signIn, body } }) => {
+  depends: { providers: providers.required, nameAccount },
+  run: ({ providers, nameAccount }, { input: { signIn, body } }) => {
     switch (signIn.kind) {
       case "key":
-        return { to: provider, body, header: ["x-api-key", signIn.token] } as const;
-      case "plan":
-        return {
-          to: provider,
-          body,
-          header: ["authorization", `Bearer ${signIn.token}`],
-        } as const;
+      case "plan": {
+        const { kind, agent, token } = signIn;
+        const own = kind === "key" && agent === "claude";
+        const header = own ? ["x-api-key", token] : ["authorization", `Bearer ${token}`];
+        return { to: providers[agent], body, header };
+      }
       case "proxy": {
         const { url: to, key, as } = signIn;
         const named = as === undefined ? body : nameAccount.run({ input: { body, as } });
-        return { to, body: named, header: ["authorization", `Bearer ${key}`] } as const;
+        return { to, body: named, header: ["authorization", `Bearer ${key}`] };
       }
     }
   },
@@ -149,6 +160,8 @@ const signed = operation({
 
 /** It grows while the run works. */
 type Used = { -readonly [K in keyof Tokens]: Tokens[K] };
+
+type Heard = { [K in "fresh" | "written" | "cached" | "out"]: number | undefined };
 
 const number = z.optional(z.nullable(z.number()));
 
@@ -159,11 +172,41 @@ const usageShape = z.object({
   output_tokens: number,
 });
 
-/** An answer says its tokens at its start, and again at its end. */
-const saidShape = z.union([
-  z.object({ message: z.object({ usage: usageShape }) }),
-  z.object({ usage: usageShape }),
-]);
+/** Claude says its tokens at the start of an answer, and again at its end. */
+const claudeShape = z.pipe(
+  z.union([
+    z.pipe(
+      z.object({ message: z.object({ usage: usageShape }) }),
+      z.transform((said) => said.message),
+    ),
+    z.object({ usage: usageShape }),
+  ]),
+  z.transform(({ usage }): Partial<Heard> => ({
+    fresh: usage.input_tokens ?? undefined,
+    written: usage.cache_creation_input_tokens ?? undefined,
+    cached: usage.cache_read_input_tokens ?? undefined,
+    out: usage.output_tokens ?? undefined,
+  })),
+);
+
+/** GPT says them at the end. Its first number has the words of the cache in it. */
+const gptShape = z.pipe(
+  z.object({
+    response: z.object({
+      usage: z.object({
+        input_tokens: z.number(),
+        input_tokens_details: z.optional(z.object({ cached_tokens: z._default(z.number(), 0) })),
+        output_tokens: z.number(),
+      }),
+    }),
+  }),
+  z.transform(({ response: { usage } }): Partial<Heard> => {
+    const cached = usage.input_tokens_details?.cached_tokens ?? 0;
+    return { fresh: usage.input_tokens - cached, cached, out: usage.output_tokens };
+  }),
+);
+
+const saidShape = z.union([claudeShape, gptShape]);
 
 /** What one line of an answer adds. A number that comes again takes the place of the old one. */
 const countLine = operation({
@@ -174,12 +217,11 @@ const countLine = operation({
     const words = z.safeParse(saidShape, JSON.parse(line.replace(/^data: /, ""))).data;
     if (!words) return;
 
-    const usage = "message" in words ? words.message.usage : words.usage;
     const now = {
-      fresh: usage.input_tokens ?? call.fresh,
-      written: usage.cache_creation_input_tokens ?? call.written,
-      cached: usage.cache_read_input_tokens ?? call.cached,
-      out: usage.output_tokens ?? call.out,
+      fresh: words.fresh ?? call.fresh,
+      written: words.written ?? call.written,
+      cached: words.cached ?? call.cached,
+      out: words.out ?? call.out,
     };
     used.fresh += now.fresh - call.fresh;
     used.written += now.written - call.written;
@@ -210,6 +252,40 @@ const counted = operation({
   },
 });
 
+const fullShape = z.object({ error: z.object({ resets_at: z.number() }) });
+
+/** The account has no room. Its provider says for how long, in the words or beside them. */
+const hearFull = operation({
+  label: "gate.hearFull",
+  input: z.object({ got: z.instanceof(Response), run: z.custom<Counted>() }),
+  run: async (_, { input: { got, run }, clock }) => {
+    const words = await got.clone().text();
+    const wait = Number(got.headers.get("retry-after") ?? 0) * 1000;
+    const known = fullShape.safeParse(words.startsWith("{") ? JSON.parse(words) : words).data;
+    if (known) run.resets = known.error.resets_at * 1000;
+    else if (wait > 0) run.resets = clock.currentTimeMillis() + wait;
+  },
+});
+
+/** What the agent wrote beside its call, with the sign-in in place of the pass. */
+const headersOf = operation({
+  label: "gate.headersOf",
+  input: z.object({
+    headers: z.custom<IncomingMessage["headers"]>(),
+    header: z.custom<readonly string[]>(),
+  }),
+  run: (_, { input: { headers, header } }) => {
+    const out = new Headers();
+    for (const [name, value] of Object.entries(headers)) {
+      if (typeof value === "string" && !own.includes(name)) out.set(name, value);
+    }
+
+    const [field = "", value = ""] = header;
+    out.set(field, value);
+    return out;
+  },
+});
+
 /** Sends the call on, with the sign-in in place of the pass. */
 const sendOn = operation({
   label: "gate.sendOn",
@@ -219,14 +295,18 @@ const sendOn = operation({
     path: z.string(),
     run: z.custom<Counted>(),
   }),
-  depends: { wire: wire.required, signIn: signInSlot.required, signed, counted, refuse },
+  depends: {
+    wire: wire.required,
+    signIn: signInSlot.required,
+    signed,
+    headersOf,
+    counted,
+    hearFull,
+    refuse,
+  },
   run: async (deps, { input: { ask, answer, path, run } }) => {
     const { account, used } = run;
-    const { wire, signIn, signed, counted, refuse } = deps;
-    const headers = new Headers();
-    for (const [name, value] of Object.entries(ask.headers)) {
-      if (typeof value === "string" && !own.includes(name)) headers.set(name, value);
-    }
+    const { wire, signIn, signed, headersOf, counted, hearFull, refuse } = deps;
     const words = await buffer(ask);
     const known = await signIn.run({ input: { name: account } });
     const { to, body, header } = signed.run({ input: { signIn: known, body: words } });
@@ -234,15 +314,15 @@ const sendOn = operation({
       const why = "A call cannot name an account.";
       return refuse.run({ input: { answer, status: 403, why } });
     }
-    const [field, value] = header;
-    headers.set(field, value);
 
+    const headers = headersOf.run({ input: { headers: ask.headers, header } });
     const gone = new AbortController();
     answer.once("close", () => gone.abort());
     // The sign-in goes to the provider only, never to an address that an answer names.
     const redirect = "manual";
     const url = to.replace(/\/$/, "") + path;
     const got = await wire(url, { method: "POST", headers, body, redirect, signal: gone.signal });
+    if (got.status === 429) await hearFull.settle({ input: { got, run } });
 
     const back = [...got.headers].filter(([name]) => !own.includes(name));
     answer.writeHead(
@@ -290,7 +370,7 @@ const callModel = operation({
   input: z.object(callIn),
   depends: { placeOf, sendOn, refuse },
   run: async ({ placeOf, sendOn, refuse }, { input: { ask, answer, run } }) => {
-    const path = placeOf.run({ input: { method: ask.method, path: ask.url } });
+    const path = placeOf.run({ input: { method: ask.method, path: ask.url, agent: run.agent } });
     if (!path) {
       const why = "The gate has only model calls and Git.";
       return refuse.run({ input: { answer, status: 403, why } });
@@ -390,6 +470,8 @@ export type Pass = {
   readonly kind: "key" | "plan";
   /** All tokens of the run until now. */
   readonly used: () => Tokens;
+  /** When its account has room again, as the provider said it. 0: it said nothing. */
+  readonly resets: () => number;
   readonly end: () => void;
 };
 
@@ -405,9 +487,16 @@ const open = operation({
     const kind = from === "plan" ? "plan" : "key";
     const pass = `sk-ant-${kind === "key" ? "api03" : "oat01"}-pass-${random.uuid()}`;
     const used: Used = { fresh: 0, written: 0, cached: 0, out: 0, size: 0 };
-    passes.set(pass, { ...grant, run: { ...grant.run, used } });
+    const run = { ...grant.run, used, resets: 0 };
+    passes.set(pass, { ...grant, run });
 
-    return { pass, kind, used: () => ({ ...used }), end: () => void passes.delete(pass) };
+    return {
+      pass,
+      kind,
+      used: () => ({ ...used }),
+      resets: () => run.resets,
+      end: () => void passes.delete(pass),
+    };
   },
 });
 
@@ -416,7 +505,10 @@ const openWay = operation({
   label: "gate.openWay",
   input: z.object({ hosts: z.array(z.string()) }),
   depends: { passes: door },
-  run: async ({ passes }, { input: { hosts }, random }): Promise<Omit<Pass, "kind" | "used">> => {
+  run: async (
+    { passes },
+    { input: { hosts }, random },
+  ): Promise<Omit<Pass, "kind" | "used" | "resets">> => {
     const pass = random.uuid();
     passes.set(pass, { hosts });
     return { pass, end: () => void passes.delete(pass) };
@@ -427,7 +519,7 @@ export const gate = capsule({
   label: "gate",
   config: {
     dir: dir.required,
-    provider: provider.required,
+    providers: providers.required,
     wire: wire.required,
     /** The sign-in of an account. */
     signIn: signInSlot.required,

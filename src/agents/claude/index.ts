@@ -11,6 +11,8 @@ import type {
 import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { about, memoryOf, nameOfWords, newsOf, noteOf } from "@/agents/words";
+import type { Coder } from "@/host/accounts";
 import type { Heard, Job, Said, Talk } from "@/host/agent";
 import type { Box } from "@/host/boxes";
 import type { Line, Task, Thread } from "@/thread/shapes";
@@ -30,38 +32,16 @@ const model = tag<string | undefined>({ label: "claude.model", default: undefine
 /** How long subagents and background commands can go on after the last words of the agent. */
 const linger = tag<number>({ label: "claude.linger", default: 10 * 60_000 });
 
+const BESIDE =
+  "Your subagents and background commands belong to the task: it is done when they are done. What still runs ten minutes after your last words is stopped.";
+
 const boxSlot = tag<
-  Operation.Handle<Promise<Box>, { thread: Thread; until?: AbortSignal | undefined }>
+  Operation.Handle<Promise<Box>, { thread: Thread; agent: Coder; until?: AbortSignal | undefined }>
 >({
   label: "claude.box",
 });
 
 const kitSlot = tag<Operation.Handle<Promise<Kit>, void>>({ label: "claude.kit" });
-
-/** What it must know about this place. */
-const about = operation({
-  label: "claude.about",
-  input: z.object({ hosts: z.custom<readonly string[]>(), remote: z.boolean() }),
-  run: (
-    _,
-    { input: { hosts, remote } },
-  ) => `You work on the tasks of a queue. The person is often away, and each question can wait for hours.
-Ask with AskUserQuestion, and only when the answer changes your work.
-You work in a container. ${
-    remote
-      ? "`git fetch` and `git push` work. A push goes to the person first, who can say no: push only when the task asks for it."
-      : "Your folder has no remote repository, so you cannot push."
-  }
-Your subagents and background commands belong to the task: it is done when they are done. What still runs ten minutes after your last words is stopped.
-The network reaches only these addresses: ${hosts.join(", ") || "none"}.`,
-});
-
-/** A short name for these words: a run shows which ones it had. */
-const nameOfWords = operation({
-  label: "claude.nameOfWords",
-  input: z.object({ words: z.string() }),
-  run: (_, { input: { words } }) => createHash("sha256").update(words).digest("hex").slice(0, 8),
-});
 
 /** The same id for the same task, so that its words go to the session once. */
 const wordId = operation({
@@ -292,65 +272,6 @@ const start = operation({
   },
 });
 
-/** For a session that starts with no memory of its thread. */
-const memoryOf = operation({
-  label: "claude.memoryOf",
-  input: z.object({ past: z.string() }),
-  run: (
-    _,
-    { input: { past } },
-  ) => `(You worked in this thread before, but your session is lost. This is what the thread kept, with the oldest first. Your folder has the files as they are now.
-
-${past}
-
-The task comes now.)
-
-`,
-});
-
-/** What it must know about the work of another thread that came in. */
-const noteOf = operation({
-  label: "claude.noteOf",
-  input: z.object({ task: z.custom<Task>(), lines: z.custom<readonly Line[]>() }),
-  run: (_, { input: { task, lines } }) => {
-    const { from } = task;
-    const joined = lines.map((line) => line.body).find((body) => body.kind === "joined");
-    if (!from || joined?.kind !== "joined") return undefined;
-
-    const { files, both } = joined;
-    return both.length
-      ? `
-
-(The work of the thread "${from.thread}" is the commit ${from.save}. It is not in your folder yet, because both of you changed: ${both.join(", ")}. Bring all its changes in: see \`git diff HEAD...${from.save}\` and \`git show ${from.save}:<file>\`. Keep what both wanted.)`
-      : `
-
-(The work of the thread "${from.thread}" is in your folder now: ${files.join(", ") || "nothing new"}.)`;
-  },
-});
-
-const ends = {
-  done: "It is done.",
-  failed: "It failed.",
-  refused: "The person said no.",
-  skipped: "It did not happen.",
-};
-
-/** What came of a call that ended the run before this one. */
-const newsOf = operation({
-  label: "claude.newsOf",
-  input: z.object({ lines: z.custom<readonly Line[]>() }),
-  run: (_, { input: { lines } }) => {
-    const bodies = lines.map((line) => line.body);
-    const since = bodies.slice(bodies.findLastIndex((body) => body.kind === "run") + 1);
-    const outcome = since.findLast((body) => body.kind === "outcome");
-    const asked = bodies.findLast((body) => body.kind === "question")?.question;
-    if (!outcome || !asked || !("call" in asked)) return undefined;
-
-    const { name, input } = asked.call;
-    return `About your "${name} ${input}": ${ends[outcome.end]} ${outcome.text}`.trim();
-  },
-});
-
 /** Gives a program its first words. After an answer it goes on by itself, and needs none. */
 const brief = operation({
   label: "claude.brief",
@@ -462,13 +383,15 @@ const play = operation({
     const { thread, lines, until } = input;
     const { session = random.uuid() } = thread;
     const kit = await deps.kit.run();
-    const box = await deps.box.run({ input: { thread, until } });
+    const box = await deps.box.run({ input: { thread, agent: "claude", until } });
     try {
       const known = await deps.findSession.run({ input: { state: box.state, session } });
       const start = await deps.startOf.run({
         input: { box, thread, session, old: known !== undefined },
       });
-      const words = deps.about.run({ input: { hosts: box.hosts, remote: box.remote } });
+      const words = deps.about.run({
+        input: { hosts: box.hosts, remote: box.remote, ask: "AskUserQuestion", beside: BESIDE },
+      });
       // A session keeps the words that it started with.
       const goesOn = "resume" in start;
       const prompt = goesOn ? undefined : deps.nameOfWords.run({ input: { words } });

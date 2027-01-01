@@ -178,6 +178,16 @@ test("words for the agent that works come into its turn", slow, async () => {
   expect(await readdir(folder("a"))).toContain("now.txt");
 });
 
+test("words in its last moment are not lost", slow, async () => {
+  const { model, house, send } = await begin();
+  const works = send("a", "slowly Bye");
+  await expect.poll(() => model.asked.length, slow).toBe(1);
+  await house.line(["send", "a", "script: say Now", "--now"]);
+
+  expect(await works).toMatchObject({ code: 0 });
+  await expect.poll(() => JSON.stringify(model.asked.at(-1)), slow).toContain("say Now");
+});
+
 test("words that come while a question waits are in its next start", slow, async () => {
   const { house, folder, send, answer } = await begin();
   expect(await send("a", "ask Which? | red | blue; say Bye")).toMatchObject({ code: 10 });

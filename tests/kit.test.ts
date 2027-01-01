@@ -9,8 +9,10 @@ import { createScope } from "@tinkered/core";
 import { expect, test } from "vite-plus/test";
 
 import { kit } from "@/agents/claude/kit";
+import { codexProgram } from "@/agents/codex/program";
+import { npm } from "@/agents/npm";
 
-// How a program file gets Claude Code: from a registry that plays npm.
+// How a program file gets the agents: from a registry that plays npm.
 
 const SDK = "@anthropic-ai/claude-agent-sdk";
 
@@ -28,6 +30,7 @@ const begin = async (change: (body: Buffer) => Buffer = (body) => body) => {
   const packed = {
     [SDK]: await pack({ "sdk.mjs": "export const query = () => 'asked';" }),
     [`${SDK}-linux-x64`]: await pack({ claude: "the program" }),
+    "@openai/codex-linux-x64": await pack({ "README.md": "" }),
     zod: await pack({ "index.js": "" }),
   };
   const line = ([name, body]: [string, Buffer]) =>
@@ -54,16 +57,25 @@ const begin = async (change: (body: Buffer) => Buffer = (body) => body) => {
       lock?: string;
       dir?: string | undefined;
       given?: unknown;
+      /** The packages of `bun install`, for Codex. */
+      source?: string;
     } = {},
   ) => {
-    const own = kit({ dir, lock, arch: "x64", registry: registry.url.origin, ...more });
-    const capsules = [exits({ file: process.env.TINKER_EXITS }), own];
+    const { lock: text = lock, source, ...rest } = more;
+    const parts = npm({ lock: text, registry: registry.url.origin });
+    const from = { parts: parts.find, get: parts.get, there: parts.isThere };
+    const own = kit({ dir, arch: "x64", ...from, ...rest });
+    const other = codexProgram({ dir: `${dir}-codex`, arch: "x64", source, ...from });
+
+    const capsules = [exits({ file: process.env.TINKER_EXITS }), parts, own, other];
     const scope = await createScope({ capsules }).ready;
     return {
       install: () => scope.run(own.install),
       find: () => scope.run(own.find),
       look: () => scope.run(own.look),
       load: () => scope.run(own.load),
+      installCodex: () => scope.run(other.install),
+      lookCodex: () => scope.run(other.look),
     };
   };
   return { open, asked, dir, registry };
@@ -111,10 +123,11 @@ test("a package with another hash, or none for this machine, leaves nothing behi
 
 test("from the source, the packages are there already", async () => {
   const { open, registry } = await begin();
-  const { install, find, load } = await open({ dir: undefined });
+  const { install, find, load, installCodex } = await open({ dir: undefined, source: "/none" });
   expect(await find()).toBeUndefined();
 
   expect(await install()).toEqual({ kind: "source" });
+  expect(await installCodex()).toEqual({ kind: "source" });
   expect((await load()).program).toBeUndefined();
   await registry.stop();
 });
@@ -127,5 +140,16 @@ test("our real lock file names each package for both processors", async () => {
     // The registry here has other bytes: so the real hash was asked for.
     await expect(install()).rejects.toThrow(/says 404|not the package that we know/);
   }
+  await registry.stop();
+});
+
+test("setup gets Codex too, only when you ask for it", async () => {
+  const { open, asked, registry } = await begin();
+  const { installCodex, lookCodex } = await open();
+  await expect(lookCodex()).rejects.toThrow("Codex 1.2.3 is not here. Run: turnyard setup codex");
+
+  expect(await installCodex()).toEqual({ kind: "new", version: "1.2.3" });
+  expect(await installCodex()).toEqual({ kind: "there", version: "1.2.3" });
+  expect(asked).toEqual(["/@openai/codex-linux-x64/-/codex-linux-x64-1.2.3.tgz"]);
   await registry.stop();
 });

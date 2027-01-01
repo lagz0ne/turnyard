@@ -48,15 +48,18 @@ turnyard help
 
 ## Use Claude Code
 
-You need Linux, Git, Docker and a Claude API key. Run the server as a normal user, not as root.
+You need Linux, Git, Docker, and an API key of Anthropic or OpenAI. Run the server as a normal user, not as root.
 
 **1. Set it up.** This gets the original Claude Code from npm, because our file does not have it in it. It also makes the image of the containers, with Git, Node, Bun, Python and ripgrep:
 
 ```sh
 turnyard setup
+
+# only if you want Codex too
+turnyard setup codex
 ```
 
-**2. Sign in once.** Paste an API key from the [Claude Console](https://platform.claude.com/):
+**2. Sign in once.** Paste an API key from the [Claude Console](https://platform.claude.com/), or from [OpenAI](https://platform.openai.com/) for Codex. The key says which agent it is for:
 
 ```sh
 turnyard login work
@@ -71,6 +74,8 @@ turnyard login work --as work \
   --proxy http://127.0.0.1:8317
 ```
 
+- A proxy account is for Claude Code. For Codex, add `--agent codex`. This is also the way to use a ChatGPT plan: CLIProxyAPI signs in to it, and we cannot do that.
+
 - With `--as`, our gate writes this name before the model, as in `work/claude-opus-5-6`. So each account of ours uses one account of the proxy, and a container cannot choose another one.
 - In CLIProxyAPI, set `force-model-prefix: true`, and give each account its own `prefix`. If two accounts have the same one, it moves to the second when the first is full.
 - CLIProxyAPI signs in to a plan as if it were Claude Code. The rules above do not allow that, and some of its users report closed accounts.
@@ -82,7 +87,7 @@ turnyard login work --as work \
   "projects": {
     "home": {
       "repo": "https://github.com/you/shop",
-      "account": "work"
+      "accounts": ["work"]
     }
   }
 }
@@ -106,7 +111,13 @@ TURNYARD_AGENT=claude turnyard serve
 
 turnyard send shop --wait \
   "Fix the slow search"
+
+# another agent for one thread
+turnyard send shop-2 --agent codex \
+  "Find the slow query"
 ```
+
+A thread keeps its agent. On the page, you pick the agent when you start a thread. You see only the agents that the project has an account for.
 
 Does something not work? This looks at the machine, and says what to do. It makes no model call:
 
@@ -117,22 +128,23 @@ turnyard hosts --look
 | In a project | What                                                                               | If you say nothing   |
 | ------------ | ---------------------------------------------------------------------------------- | -------------------- |
 | `repo`       | The Git repository of its threads: an address or a path.                           | empty folders        |
-| `account`    | Who pays: the name from `turnyard login`.                                          | you must name one    |
+| `accounts`   | Who pays: names from `turnyard login`. An agent gets the first one that fits it.   | you must name one    |
 | `hosts`      | What a container can reach over HTTPS. For another port: `"localhost:5432"`.       | `registry.npmjs.org` |
 | `base`       | What each new thread starts with: a command, and the files that name the packages. | only the code        |
 | `push`       | `git push` of an agent: `ask` you, `yes` or `no`.                                  | `ask`                |
 | `image`      | Its container. Start your own `FROM turnyard`, so that it has what an agent needs. | `turnyard`           |
 
-- **Commands run without a question.** They run in the container of the thread, and the container ends with each run. Claude Code asks you only when it needs a decision.
+- **Commands run without a question.** They run in the container of the thread, and the container ends with each run. The agent asks you only when it needs a decision.
 - **The container has no network and no sign-in.** It has one door, our gate, and a pass that ends with the run. The gate sends its model calls on with your key, and opens the addresses in `hosts`.
 - **It sees only its own thread:** its clone in `~/.turnyard/threads` and its home folder in `~/.turnyard/agents`. What it installs outside these two is gone after the run.
 - An address in `hosts` can also take data out. Add only the ones that you trust.
 - **`git push` waits for your yes.** You see the branch and its commits. Then our server pushes, once, with the Git sign-in of this machine. Without a push, the work stays here. An agent can add commits to a branch, but it cannot delete a branch or write over one.
-- **What it knows:** the rules in `AGENTS.md` or `CLAUDE.md` of the project, and the skills in `.claude/skills`.
+- **What it knows:** the rules and the skills of the project. Claude Code reads `AGENTS.md` or `CLAUDE.md`, and `.claude/skills`. Codex reads `AGENTS.md` and `.agents/skills`.
 - **What it costs:** after each run you see the tokens, and how much came from the cache.
-- **A thread that gets long:** Claude Code makes a summary by itself, and the thread says so. Send `/compact` as a task to do it now.
+- **A thread that gets long:** the agent makes a summary by itself, and the thread says so. With Claude Code, send `/compact` as a task to do it now.
 - **Subagents and background commands belong to the task.** You see each one start and end, and the steps of a subagent have its name in front. The task is done when they are done. What still runs ten minutes after the last words of the agent is stopped, and so is everything when the agent asks you something.
-- It has no MCP servers yet.
+- **Codex works alone:** it has no subagents here yet, and what still runs at its last words is stopped.
+- There are no MCP servers yet.
 
 ## Use it from your phone
 
@@ -234,8 +246,9 @@ turnyard branch shop-1 shop-3 \
 | `TURNYARD_PUBLIC`              | The address of the page, if you open it from another device. | only this machine  |
 | `TURNYARD_GITHUB`              | The one GitHub account that can sign in to the page.         | only links         |
 | `TURNYARD_PLACES`              | How many agents work at once.                                | 3                  |
-| `TURNYARD_AGENT`               | `claude` or `script`, for a thread that names no agent.      | `script`           |
+| `TURNYARD_AGENT`               | `claude`, `codex` or `script`, for a thread that names none. | `script`           |
 | `TURNYARD_CLAUDE_MODEL`        | The model of Claude Code.                                    | its own choice     |
+| `TURNYARD_CODEX_MODEL`         | The model of Codex.                                          | its own choice     |
 | `TURNYARD_URL`, `TURNYARD_KEY` | A server in another place, for the command line.             | this machine       |
 
 The server reads `turnyard.json` when it starts. It makes a key in `key`, in its folder. Each call needs it.
@@ -245,7 +258,7 @@ The server reads `turnyard.json` when it starts. It makes a key in `key`, in its
 - `src/thread/`: the rules of a thread. `decide` is one pure function.
 - `src/stores/`: memory and SQLite. Both pass the same tests.
 - `src/host/`: runs an agent for a thread: its folder, its container, and the gate.
-- `src/agents/`: Claude Code, and the script.
+- `src/agents/`: Claude Code, Codex, and the script.
 - `image/`: what an agent finds in its container.
 - `src/page/`: the page: what it shows, and what it can do.
 - `src/surfaces/`: the API, the command line, the messages to phones, the tasks from GitHub issues, and the sign-in of phones and with GitHub.
@@ -263,7 +276,7 @@ bun run test    # only the tests
 bun run build && bun run browser
 ```
 
-The tests stop the whole server at each call that it makes, in three ways. They also kill the real program in the middle of its work. The real Claude Code runs in them too, with a model that plays a script, so they cost nothing and need no account. They need Docker and the image.
+The tests stop the whole server at each call that it makes, in three ways. They also kill the real program in the middle of its work. The real Claude Code and the real Codex run in them too, with a model that plays a script, so they cost nothing and need no account. They need Docker and the image.
 
 ## Licence
 

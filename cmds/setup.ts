@@ -7,26 +7,37 @@ import lock from "root/bun.lock" with { type: "text" };
 import image from "root/image/Dockerfile" with { type: "text" };
 
 import { kit } from "@/agents/claude/kit";
+import { codexProgram } from "@/agents/codex/program";
+import { npm } from "@/agents/npm";
 
-import { envShape } from "./env";
+import { envShape, SOURCE } from "./env";
 
-// `turnyard setup`: gets Claude Code, and makes the image of its containers. You can run it again.
+// `turnyard setup`: gets Claude Code, and makes the image of the containers. `turnyard setup codex`
+// gets Codex. You can run both again.
 
-await run(async ({ env, stdout, stderr, exit, signal }) => {
+await run(async ({ env, args, stdout, stderr, exit, signal }) => {
   const { TURNYARD_HOME: home } = envShape.parse(env);
   if (process.platform !== "linux") {
-    stderr.write("Claude Code needs a server on Linux. The other commands work here too.\n");
+    stderr.write("An agent needs a server on Linux. The other commands work here too.\n");
     exit(1);
     return createScope({ signal });
   }
 
   await mkdir(home, { recursive: true, mode: 0o700 });
-  const program = kit({
-    dir: Bun.isStandaloneExecutable ? join(home, "claude-code") : undefined,
-    lock,
-    wire: fetch,
-  });
-  const scope = createScope({ signal, capsules: [program] });
+  const parts = npm({ lock, wire: fetch });
+  const from = { parts: parts.find, get: parts.get, there: parts.isThere };
+  const program = kit({ dir: SOURCE ? undefined : join(home, "claude-code"), ...from });
+  const other = codexProgram({ dir: join(home, "codex"), source: SOURCE, ...from });
+  const scope = createScope({ signal, capsules: [parts, program, other] });
+
+  if (args[1] === "codex") {
+    stdout.write("Gets Codex from npm. It is about 120 MB.\n");
+    await scope.run(other.install, { signal });
+    stdout.write(`Codex is here: ${await scope.run(other.look, { signal })}.\n`);
+    exit(0);
+    return scope;
+  }
+
   stdout.write("Gets Claude Code from npm. It is about 100 MB.\n");
   const got = await scope.run(program.install, { signal });
   if (got.kind !== "source") stdout.write(`Claude Code is here: ${got.version}.\n`);

@@ -12,15 +12,19 @@ import { accounts } from "@/host/accounts";
 import { envShape } from "./env";
 
 // `turnyard login <account>`: takes an API key or the token of a plan, and keeps it here. With
-// `--proxy <address> [--as <name>]` it takes the key of your proxy, which has the real sign-in.
+// `--proxy <address> [--as <name>] [--agent codex]` it takes the key of your proxy, which has the real sign-in.
 
 await run(async ({ env, args, stdout, stderr, exit, signal }) => {
-  const options = { proxy: { type: "string" }, as: { type: "string" } } as const;
+  const options = {
+    proxy: { type: "string" },
+    as: { type: "string" },
+    agent: { type: "string" },
+  } as const;
   const { values, positionals } = parseArgs({ args: [...args], options, allowPositionals: true });
 
   const [, name = ""] = positionals;
-  const { proxy: url, as } = values;
-  const proxy = url === undefined ? undefined : { url, as };
+  const { proxy: url, as, agent } = values;
+  const proxy = url === undefined ? undefined : { url, as, agent };
   const mine = accounts({ dir: join(envShape.parse(env).TURNYARD_HOME, "accounts") });
   const scope = createScope({ signal, capsules: [mine] });
 
@@ -28,7 +32,7 @@ await run(async ({ env, args, stdout, stderr, exit, signal }) => {
   if (process.stdin.isTTY) {
     const what = proxy
       ? "the key of your proxy"
-      : "an API key, or the token of `claude setup-token`";
+      : "an API key of Anthropic or OpenAI, or the token of `claude setup-token`";
     stdout.write(`Paste ${what}. You will not see it.\n`);
 
     // The screen does not get what you type.
@@ -51,7 +55,7 @@ await run(async ({ env, args, stdout, stderr, exit, signal }) => {
     case "bad token":
       stderr.write(
         proxy
-          ? "This is no address of a proxy, no name or no key of it.\n"
+          ? "This is no address of a proxy, no name, no agent or no key of it.\n"
           : "This is no API key, and no token of `claude setup-token`.\n",
       );
       exit(2);

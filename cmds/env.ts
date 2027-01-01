@@ -1,9 +1,15 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { z } from "zod/mini";
 
 import { PLACES } from "@/thread/numbers";
+
+/** The packages of `bun install`, when this runs from the source. */
+export const SOURCE = Bun.isStandaloneExecutable
+  ? undefined
+  : fileURLToPath(new URL("../node_modules", import.meta.url));
 
 export const envShape = z.object({
   /** The folder with the data and the key. */
@@ -15,10 +21,12 @@ export const envShape = z.object({
   TURNYARD_GITHUB: z.optional(z.string().check(z.regex(/^[a-z\d](-?[a-z\d])*$/i))),
   /** How many agents can work at the same time. */
   TURNYARD_PLACES: z._default(z.coerce.number(), PLACES),
-  /** The agent of a thread, when the task does not name one: `claude` or `script`. */
-  TURNYARD_AGENT: z._default(z.enum(["claude", "script"]), "script"),
+  /** The agent of a thread, when the task does not name one: `claude`, `codex` or `script`. */
+  TURNYARD_AGENT: z._default(z.enum(["claude", "codex", "script"]), "script"),
   /** The model of Claude Code. */
   TURNYARD_CLAUDE_MODEL: z.optional(z.string()),
+  /** The model of Codex. */
+  TURNYARD_CODEX_MODEL: z.optional(z.string()),
   /** The server that the commands call, when it is not on this machine, and its key. */
   TURNYARD_URL: z.optional(z.string()),
   TURNYARD_KEY: z.optional(z.string()),
@@ -28,5 +36,6 @@ export const envShape = z.object({
   DOCKER_HOST: z.optional(z.string()),
   /** Where the gate sends the model calls. */
   ANTHROPIC_BASE_URL: z._default(z.string(), "https://api.anthropic.com"),
+  OPENAI_BASE_URL: z._default(z.string(), "https://api.openai.com"),
   USER: z._default(z.string(), "you"),
 });

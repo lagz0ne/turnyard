@@ -95,7 +95,11 @@ const nameOf = operation({
 /** Sends the words that wait here. They stay until the server has them. */
 const send = operation({
   label: "hand.send",
-  input: z.object({ for: z.string(), project: z.optional(z.string()) }),
+  input: z.object({
+    for: z.string(),
+    /** For a new thread. */
+    start: z.optional(z.object({ project: z.string(), agent: z.string() })),
+  }),
   depends: { drafts, change, clear, nameOf, call: api["thread.send"] },
   run: async (
     { drafts, change, clear, nameOf, call },
@@ -109,7 +113,7 @@ const send = operation({
     change.run({ input: { for: input.for, tried: { id, text } } });
     const thread = input.for || nameOf.run({ input: { text, id } });
     const { how } = draft;
-    const got = await call.run({ input: { thread, id, text, how, project: input.project } });
+    const got = await call.run({ input: { thread, id, text, how, ...input.start } });
     if (got.kind === "done") clear.run({ input: { for: input.for } });
     return { ...got, thread };
   },

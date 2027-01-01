@@ -21,14 +21,14 @@ import type { Why } from "@/thread/why";
 const help = `turnyard: a queue of tasks in each thread, done by coding agents
 
   turnyard serve                       start the server, with a host in it
-  turnyard setup                       get Claude Code, and make the image of its containers
+  turnyard setup [codex]               get Claude Code and the image of the containers, or Codex
   turnyard login <account>             keep an API key or the token of a plan on this machine
   turnyard send <thread> <words>       put a task in a thread
       --wait       stay until it is done, or until it needs you
       --now        for the agent that works now, not for the end of the list
       --at <time>  start it at this time, such as 02:00
       --id <id>    the same id twice is one task
-      --project <name>  --agent <name>  for a new thread
+      --project <name>  --agent <claude|codex>  for a new thread
   turnyard take <from> <to> [<words>]  bring the work of one thread into another
       --wait
   turnyard branch <thread> <new> <words>

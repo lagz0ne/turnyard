@@ -466,8 +466,8 @@ part({
 
 | Agent | When it has a question |
 |---|---|
-| Claude Code, our own loop | It stops, and can go on days later. |
-| Codex, ACP agents | It stays on and keeps its place. |
+| Claude Code, Codex, our own loop | It stops, and can go on days later. |
+| ACP agents | It stays on and keeps its place. |
 
 - A plain command can be the agent too. It needs no model, and it is done when it ends with 0.
 - We add only a short text to the agent's own prompt: how to ask you, and how to draw.
@@ -609,9 +609,11 @@ $ turnyard join --code 7KQ2-M9 \
 **You sign in to an account once on a machine. All threads there can use it.**
 
 ```text
-$ turnyard login work --agent claude
-$ turnyard login work --agent codex
+$ turnyard login work
+$ turnyard login work-openai
 ```
+
+An API key says itself which agent it is for.
 
 You do not set up Docker. For each run, the host starts the container and gives it only the address of our gate and a pass. No sign-in goes in.
 

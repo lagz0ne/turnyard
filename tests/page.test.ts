@@ -132,7 +132,9 @@ test("words that were sent, but got no answer, count once", async () => {
   // The phone was closed. Its words are still here, and go out again with the same id.
   await phone.close();
   const later = await open(phone.shelf);
-  const got = await later.scope.run(hand.send, { input: { for: "", project: "home" } });
+  const got = await later.scope.run(hand.send, {
+    input: { for: "", start: { project: "home", agent: "script" } },
+  });
   expect(got).toMatchObject({
     kind: "done",
     thread: expect.stringMatching(/^say-mot-duong-say-\w{4}$/),
@@ -306,4 +308,23 @@ test("steps in a row are one block, and a result that was just said shows once",
   await write(phone, "a", "say Done.");
   await expect.poll(thread.ends).toEqual(["Done.", "Done."]);
   expect(thread.texts()).toEqual(["Done.", "Bye"]);
+});
+
+test("a new thread can start with each agent that its project has an account for", async () => {
+  const { open, line } = await makeBoth({ token: "sk-proj-false" });
+  const phone = await open();
+  const starts = hold(phone.scope.resolve(page.board.starts));
+  await expect
+    .poll(() => starts())
+    .toEqual([
+      { project: "home", agent: "script" },
+      { project: "home", agent: "codex" },
+    ]);
+
+  phone.scope.run(hand.change, { input: { for: "", text: "hello" } });
+  const start = { project: "home", agent: "codex" };
+  const got = await phone.scope.run(hand.send, { input: { for: "", start } });
+  expect(got).toMatchObject({ kind: "done" });
+  const { threads } = JSON.parse((await line(["list", "--json"])).out);
+  expect(threads).toMatchObject([{ project: "home", agent: "codex" }]);
 });

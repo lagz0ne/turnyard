@@ -23,9 +23,14 @@ function Row({ row }: { row: RowView }) {
   );
 }
 
+const names: Readonly<Record<string, string>> = { claude: "Claude Code", codex: "Codex" };
+
 /** A new thread. */
 function Start() {
-  const names = useData(board.projects) ?? [];
+  const ways = (useData(board.starts) ?? []).map((start) => ({
+    start,
+    name: `${start.project} · ${names[start.agent] ?? start.agent}`,
+  }));
   const send = useRun(hand.send);
   const go = useNavigate();
   return (
@@ -33,11 +38,9 @@ function Start() {
       className="write"
       onSubmit={async (event) => {
         event.preventDefault();
-        const project = new FormData(event.currentTarget).get("project");
+        const picked = Number(new FormData(event.currentTarget).get("start"));
         const got = await send
-          .runAsync({
-            input: { for: "", project: typeof project === "string" ? project : undefined },
-          })
+          .runAsync({ input: { for: "", start: ways[picked]?.start } })
           .catch(() => undefined);
         if (got?.kind !== "done" || !got.thread) return;
         await go({ to: "/t/$thread", params: { thread: got.thread } });
@@ -46,14 +49,16 @@ function Start() {
       <Why said={send.data} error={send.error} />
       <Write to="" label="What do you want done?" busy={send.isPending}>
         <div className="row">
-          {names.length > 1 ? (
-            <select name="project" aria-label="Project">
-              {names.map((name) => (
-                <option key={name}>{name}</option>
+          {ways.length > 1 ? (
+            <select name="start" aria-label="Project and agent">
+              {ways.map(({ name }, i) => (
+                <option key={name} value={i}>
+                  {name}
+                </option>
               ))}
             </select>
           ) : (
-            <span>{names[0]}</span>
+            <span>{ways[0]?.name}</span>
           )}
           <button className="main" disabled={send.isPending}>
             Start

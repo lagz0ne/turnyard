@@ -23,9 +23,10 @@ import {
   issues,
   type LineView,
   PAGE,
-  projects,
   type RowView,
   type Said,
+  type Start,
+  starts,
   type ThreadView,
 } from "./contract";
 
@@ -40,6 +41,7 @@ type Sent = {
   text?: string | undefined;
   how?: "next" | "now" | undefined;
   project?: string | undefined;
+  agent?: string | undefined;
 };
 
 const sendSlot = tag<Op<Promise<Changed>, Sent>>({ label: "desk.send" });
@@ -70,20 +72,60 @@ const knownSlot = tag<Op<Promise<Viewer | undefined>, { cookie: string | null }>
 
 const wantSlot = tag<Op<Promise<Said>, { phone: string; box: Mailbox }>>({ label: "desk.want" });
 
-const names = tag<readonly string[]>({ label: "desk.projects" });
+const projects = tag<Readonly<Record<string, { readonly accounts: string[] }>>>({
+  label: "desk.projects",
+});
+
+/** The agent of a thread, when nobody names one. */
+const usual = tag<string>({ label: "desk.usual" });
+
+/** The agents that these accounts work in. */
+const worksSlot = tag<Op<Promise<readonly string[]>, { names: string[] }>>({
+  label: "desk.works",
+});
+
 const withIssues = tag<boolean>({ label: "desk.issues" });
 
 /** Who taps. */
 const viewer = tag<Viewer>({ label: "desk.viewer" });
 
+/** In each project: the usual agent, and the others that its accounts work in. */
+const startsOf = operation({
+  label: "desk.startsOf",
+  depends: { projects: projects.required, usual: usual.required, works: worksSlot.required },
+  run: async ({ projects, usual, works }): Promise<Start[]> => {
+    const all = await Promise.all(
+      Object.entries(projects).map(async ([project, { accounts }]) => {
+        const fit = await works.run({ input: { names: accounts } });
+        // The script needs no account.
+        const first = fit.includes(usual) || !fit.length || usual === "script" ? [usual] : [];
+        const agents = new Set([...first, ...fit]);
+        return [...agents].map((agent) => ({ project, agent }));
+      }),
+    );
+    return all.flat();
+  },
+});
+
+/** Somebody can sign in to an account at any time. So each phone that comes looks again. */
+const lookAgain = operation({
+  label: "desk.lookAgain",
+  depends: { startsOf, starts: starts.controller },
+  run: async ({ startsOf, starts }) => {
+    starts.set(await startsOf.run());
+  },
+});
+
 /** Each read and each call of a page goes through this. */
 const signedIn = operation({
   label: "desk.signedIn",
   input: transport.hook.start,
-  depends: { request: transport.request.required, known: knownSlot.required },
-  run: async ({ request, known }, { input }) => {
+  depends: { request: transport.request.required, known: knownSlot.required, lookAgain },
+  run: async ({ request, known, lookAgain }, { input }) => {
     const who = await known.run({ input: { cookie: request.headers.get("cookie") } });
-    return who === undefined ? input.refuse({ signIn: true }) : { tags: [viewer(who)] };
+    if (who === undefined) return input.refuse({ signIn: true });
+    await lookAgain.run();
+    return { tags: [viewer(who)] };
   },
 });
 
@@ -222,14 +264,16 @@ export const desk = capsule({
     live: liveSlot.required,
     known: knownSlot.required,
     want: wantSlot.required,
-    projects: names.required,
+    projects: projects.required,
+    usual: usual.required,
+    works: worksSlot.required,
     issues: withIssues.required,
   },
   exports: { signedIn, loadRows, loadThreads, loadLines, send, tell, want },
   hooks: {
-    async start({ next, load, config }) {
+    async start({ next, load, run, config }) {
       const words = { role: "worker", explain: "Says what changed to the pages" } as const;
-      load(projects, words).set(config.projects);
+      await run(lookAgain, {}, words);
       load(issues, words).set(config.issues);
       await load(ear, words);
       return next();

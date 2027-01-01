@@ -1,6 +1,6 @@
 import { mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { serve, ws } from "@tinkered/bun";
 import { exits } from "@tinkered/cli/test";
@@ -8,6 +8,9 @@ import { type Clock, createScope } from "@tinkered/core";
 
 import { claude } from "@/agents/claude";
 import { kit } from "@/agents/claude/kit";
+import { codex } from "@/agents/codex";
+import { codexProgram } from "@/agents/codex/program";
+import { npm } from "@/agents/npm";
 import { push } from "@/agents/push";
 import { script } from "@/agents/script";
 import { host } from "@/host";
@@ -56,14 +59,19 @@ type What = {
 
 const projectOf = (what: What) => {
   const { repo, hosts, image, base, rule: push = "yes" } = what;
-  return projectShape.parse({ repo, hosts, image, base, push, account: "work" });
+  return projectShape.parse({ repo, hosts, image, base, push, accounts: ["work"] });
 };
 
 /** What the server talks to, outside of this machine. */
-const outsideOf = ({ claude, maker }: { claude?: string; maker?: typeof fetch }) => ({
-  provider: claude ?? "http://127.0.0.1:9",
-  maker: maker ?? fetch,
-});
+const outsideOf = ({
+  claude,
+  agent = claude ? "claude" : "script",
+  maker = fetch,
+}: {
+  claude?: string;
+  agent?: string;
+  maker?: typeof fetch;
+}) => ({ provider: claude ?? "http://127.0.0.1:9", usual: agent, maker });
 
 /** Its folder and its stores. A server that stops and starts again needs stores that stay. */
 const makeStores = async (kept?: string) => {
@@ -118,6 +126,8 @@ export const makeHouse = async (
     clock?: Clock.Handle;
     /** The real Claude Code, with this address in place of its provider. */
     claude?: string;
+    /** The agent of each thread. */
+    agent?: string;
     /** The repository of the threads. */
     repo?: string;
     /** What its container can reach. */
@@ -139,7 +149,7 @@ export const makeHouse = async (
     home?: string | undefined;
   } = {},
 ) => {
-  const { provider, maker } = outsideOf(options);
+  const { provider, usual, maker } = outsideOf(options);
   const { home, here, store, stores } = await makeStores(options.home);
   const outside = push({ file: join(home, "pushes.jsonl") });
   const player = script({ pace: options.pace ?? 0 });
@@ -159,7 +169,7 @@ export const makeHouse = async (
   const way = join(home, "gate");
   const watched = gate({
     dir: way,
-    provider,
+    providers: { claude: provider, codex: provider },
     wire: fetch,
     signIn: signIns.read,
     git: origin.serve,
@@ -190,10 +200,19 @@ export const makeHouse = async (
     project: work.find,
     place: ground.open,
     gate: watched.open,
+    fit: signIns.fit,
   });
-  const program = kit({});
+  const parts = npm({ lock: await readFile("bun.lock", "utf8"), wire: fetch });
+  const from = { parts: parts.find, get: parts.get, there: parts.isThere };
+  const program = kit(from);
   const slowly = lateKit({ load: program.load, by: options.slowWords });
   const coder = claude({ box: inside.open, kit: slowly.load, linger: options.linger });
+  const second = codexProgram({
+    dir: join(home, "codex"),
+    source: resolve("node_modules"),
+    ...from,
+  });
+  const other = codex({ box: inside.open, program: second.load });
   const core = harness({
     threads: store.threads,
     queue: store.queue,
@@ -203,12 +222,12 @@ export const makeHouse = async (
     live: here.live,
     acts: [outside.act, origin.act],
     hosts: { box: 1 },
-    agent: options.claude ? "claude" : "script",
+    agent: usual,
     rule: work.rule,
   });
   const box = host({
     name: "box",
-    agents: [player.work, coder.work],
+    agents: [player.work, coder.work, other.work],
     save: safe.save,
     bring: safe.bring,
     listen: wanted.listen,
@@ -223,8 +242,10 @@ export const makeHouse = async (
     name: "box",
     docker: tool.version,
     image: tool.image,
-    agent: program.look,
+    claude: program.look,
+    codex: second.look,
     signIn: signIns.read,
+    works: signIns.works,
     needs: work.needs,
     wire: fetch,
     looked: core.hostLooked,
@@ -266,7 +287,9 @@ export const makeHouse = async (
     live: here.live,
     known: doors.known,
     want: ringer.want,
-    projects: ["home"],
+    projects: { home: { accounts: ["work"] } },
+    usual,
+    works: signIns.works,
     issues: Boolean(options.github),
   });
   const socket = ws.server({
@@ -352,7 +375,10 @@ export const makeHouse = async (
     signIns,
     watched,
     inside,
+    parts,
     program,
+    second,
+    other,
     slowly,
     coder,
     box,

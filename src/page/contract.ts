@@ -74,13 +74,16 @@ export const grows = data({
   key: ({ thread }) => ({ thread }),
 });
 
-/** The names of the projects, for a new thread. */
-export const projects = data<readonly string[]>({ label: "page.projects", initial: [] });
+/** How a new thread can start: in this project, with this agent. */
+export type Start = { readonly project: string; readonly agent: string };
+
+/** All ways to start a new thread. The usual agent of a project comes first. */
+export const starts = data<readonly Start[]>({ label: "page.starts", initial: [] });
 
 /** This server can take tasks from the issues of your repositories. */
 export const issues = data<boolean>({ label: "page.issues", initial: false });
 
-export const board = remoteData({ rows, threads, lines, grows, projects, issues });
+export const board = remoteData({ rows, threads, lines, grows, starts, issues });
 
 const said = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("done") }),
@@ -98,6 +101,7 @@ export const api = rpc({
       text: z.string().check(z.trim(), z.minLength(1)),
       how: z.enum(["next", "now"]),
       project: z.optional(z.string()),
+      agent: z.optional(z.string()),
     }),
     output: said,
   },

@@ -27,7 +27,9 @@ const onceSlot = tag<Once>({ label: "bases.once" });
 
 const gitSlot = tag<Operation.Handle<Promise<string>, { args: string[] }>>({ label: "bases.git" });
 
-const waySlot = tag<Operation.Handle<Promise<Omit<Pass, "kind" | "used">>, { hosts: string[] }>>({
+const waySlot = tag<
+  Operation.Handle<Promise<Omit<Pass, "kind" | "used" | "resets">>, { hosts: string[] }>
+>({
   label: "bases.way",
 });
 

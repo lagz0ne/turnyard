@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 import type { Fact } from "@/thread/looks";
 import { LOOK } from "@/thread/numbers";
 
-import type { SignIn } from "./accounts";
+import type { Coder, SignIn } from "./accounts";
 
 // The look at this machine: what works, and what you must do for the rest. It makes no model call,
 // so it costs nothing, and it starts nothing of a project.
@@ -16,10 +16,16 @@ const name = tag<string>({ label: "probe.name" });
 /** Each answers what is there, or it fails and says what to do. */
 const dockerSlot = tag<Ask<void>>({ label: "probe.docker" });
 const imageSlot = tag<Ask<{ image: string }>>({ label: "probe.image" });
-const agentSlot = tag<Ask<void>>({ label: "probe.agent" });
+const claudeSlot = tag<Ask<void>>({ label: "probe.claude" });
+const codexSlot = tag<Ask<void>>({ label: "probe.codex" });
 
 const signInSlot = tag<Operation.Handle<Promise<SignIn>, { name: string }>>({
   label: "probe.signIn",
+});
+
+/** The agents that these accounts work in. */
+const worksSlot = tag<Operation.Handle<Promise<readonly Coder[]>, { names: string[] }>>({
+  label: "probe.works",
 });
 
 const needsSlot = tag<Operation.Handle<{ images: string[]; accounts: string[] }, void>>({
@@ -62,7 +68,7 @@ const lookAccount = operation({
 });
 
 type Part =
-  | { readonly kind: "docker" | "agent" }
+  | { readonly kind: "docker" | Coder }
   | { readonly kind: "image" | "account"; readonly name: string };
 
 const askPart = operation({
@@ -71,15 +77,18 @@ const askPart = operation({
   depends: {
     docker: dockerSlot.required,
     image: imageSlot.required,
-    agent: agentSlot.required,
+    claude: claudeSlot.required,
+    codex: codexSlot.required,
     lookAccount,
   },
-  run: ({ docker, image, agent, lookAccount }, { input: { part }, signal }) => {
+  run: ({ docker, image, claude, codex, lookAccount }, { input: { part }, signal }) => {
     switch (part.kind) {
       case "docker":
         return docker.run({ signal });
-      case "agent":
-        return agent.run({ signal });
+      case "claude":
+        return claude.run({ signal });
+      case "codex":
+        return codex.run({ signal });
       case "image":
         return image.run({ input: { image: part.name }, signal });
       case "account":
@@ -88,7 +97,7 @@ const askPart = operation({
   },
 });
 
-const titles = { docker: "Docker", agent: "Claude Code" };
+const titles = { docker: "Docker", claude: "Claude Code", codex: "Codex" };
 
 /** One line of the look. */
 const factOf = operation({
@@ -118,12 +127,15 @@ const factOf = operation({
 
 const look = operation({
   label: "probe.look",
-  depends: { needs: needsSlot.required, factOf },
-  run: ({ needs, factOf }): Promise<Fact[]> => {
+  depends: { needs: needsSlot.required, works: worksSlot.required, factOf },
+  run: async ({ needs, works, factOf }): Promise<Fact[]> => {
     const { images, accounts } = needs.run();
+    const fit = await works.run({ input: { names: accounts } });
+    // With no sign-in at all, you still see what is here for the usual agent.
+    const agents: readonly Coder[] = fit.length ? fit : ["claude"];
     const parts: Part[] = [
       { kind: "docker" },
-      { kind: "agent" },
+      ...agents.map((kind) => ({ kind })),
       ...images.map((name) => ({ kind: "image", name }) as const),
       ...accounts.map((name) => ({ kind: "account", name }) as const),
     ];
@@ -137,7 +149,10 @@ export const probe = capsule({
     name: name.required,
     docker: dockerSlot.required,
     image: imageSlot.required,
-    agent: agentSlot.required,
+    claude: claudeSlot.required,
+    codex: codexSlot.required,
+    /** The agents that an account works in. */
+    works: worksSlot.required,
     /** The sign-in of an account. */
     signIn: signInSlot.required,
     /** The images and accounts of all projects. */

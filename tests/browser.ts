@@ -24,7 +24,7 @@ const env = {
   NODE_EXTRA_CA_CERTS: join(home, "door.crt"),
 };
 
-const projects = { home: { account: "work" }, shop: { account: "work" } };
+const projects = { home: { accounts: ["work"] }, shop: { accounts: ["work"] } };
 await Bun.write(join(home, "turnyard.json"), JSON.stringify({ projects }));
 
 const [key, cert] = [join(home, "door.key"), join(home, "door.crt")];
@@ -177,7 +177,7 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   await page
     .getByLabel("What do you want done?")
     .fill("ask Which color? | red | blue; say Painted");
-  await page.getByLabel("Project").selectOption("shop");
+  await page.getByLabel("Project").selectOption("shop · script");
   await page.getByRole("button", { name: "Tasks from GitHub issues" }).waitFor();
   await look(page, "new");
   await press("Start");

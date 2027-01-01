@@ -1,0 +1,99 @@
+import { createHash } from "node:crypto";
+
+import { operation } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import type { Line, Task } from "@/thread/shapes";
+
+// Our words to an agent, the same for each one: where it works, and what it missed.
+
+/** What it must know about this place. */
+export const about = operation({
+  label: "words.about",
+  input: z.object({
+    hosts: z.custom<readonly string[]>(),
+    remote: z.boolean(),
+    /** Its tool for a question. */
+    ask: z.string(),
+    /** What happens to work that it starts and does not wait for. */
+    beside: z.string(),
+  }),
+  run: (
+    _,
+    { input: { hosts, remote, ask, beside } },
+  ) => `You work on the tasks of a queue. The person is often away, and each question can wait for hours.
+Ask with ${ask}, and only when the answer changes your work.
+You work in a container. ${
+    remote
+      ? "`git fetch` and `git push` work. A push goes to the person first, who can say no: push only when the task asks for it."
+      : "Your folder has no remote repository, so you cannot push."
+  }
+${beside}
+The network reaches only these addresses: ${hosts.join(", ") || "none"}.`,
+});
+
+/** A short name for these words: a run shows which ones it had. */
+export const nameOfWords = operation({
+  label: "words.nameOfWords",
+  input: z.object({ words: z.string() }),
+  run: (_, { input: { words } }) => createHash("sha256").update(words).digest("hex").slice(0, 8),
+});
+
+/** For a session that starts with no memory of its thread. */
+export const memoryOf = operation({
+  label: "words.memoryOf",
+  input: z.object({ past: z.string() }),
+  run: (
+    _,
+    { input: { past } },
+  ) => `(You worked in this thread before, but your session is lost. This is what the thread kept, with the oldest first. Your folder has the files as they are now.
+
+${past}
+
+The task comes now.)
+
+`,
+});
+
+/** What it must know about the work of another thread that came in. */
+export const noteOf = operation({
+  label: "words.noteOf",
+  input: z.object({ task: z.custom<Task>(), lines: z.custom<readonly Line[]>() }),
+  run: (_, { input: { task, lines } }) => {
+    const { from } = task;
+    const joined = lines.map((line) => line.body).find((body) => body.kind === "joined");
+    if (!from || joined?.kind !== "joined") return undefined;
+
+    const { files, both } = joined;
+    return both.length
+      ? `
+
+(The work of the thread "${from.thread}" is the commit ${from.save}. It is not in your folder yet, because both of you changed: ${both.join(", ")}. Bring all its changes in: see \`git diff HEAD...${from.save}\` and \`git show ${from.save}:<file>\`. Keep what both wanted.)`
+      : `
+
+(The work of the thread "${from.thread}" is in your folder now: ${files.join(", ") || "nothing new"}.)`;
+  },
+});
+
+const ends = {
+  done: "It is done.",
+  failed: "It failed.",
+  refused: "The person said no.",
+  skipped: "It did not happen.",
+};
+
+/** What came of a call that ended the run before this one. */
+export const newsOf = operation({
+  label: "words.newsOf",
+  input: z.object({ lines: z.custom<readonly Line[]>() }),
+  run: (_, { input: { lines } }) => {
+    const bodies = lines.map((line) => line.body);
+    const since = bodies.slice(bodies.findLastIndex((body) => body.kind === "run") + 1);
+    const outcome = since.findLast((body) => body.kind === "outcome");
+    const asked = bodies.findLast((body) => body.kind === "question")?.question;
+    if (!outcome || !asked || !("call" in asked)) return undefined;
+
+    const { name, input } = asked.call;
+    return `About your "${name} ${input}": ${ends[outcome.end]} ${outcome.text}`.trim();
+  },
+});

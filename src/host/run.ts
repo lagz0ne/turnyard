@@ -95,6 +95,11 @@ const talkWith = operation({
           await grow.settle({ input: { thread: id, text: said.text } });
           heard = { words: [] };
           continue;
+        case "used":
+          await lease.say(said);
+          // Its last word comes now. A task that it hears here would be lost.
+          heard = { words: [] };
+          continue;
         case "run":
           await lease.say({ ...said, trace });
           hears = true;
@@ -103,7 +108,6 @@ const talkWith = operation({
         case "text":
         case "did":
         case "work":
-        case "used":
         case "summary":
         case "want":
           await lease.say(said);

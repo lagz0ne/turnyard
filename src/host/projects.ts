@@ -9,8 +9,9 @@ import type { Rule } from "@/thread/shapes";
 export const projectShape = z.strictObject({
   /** The Git repository of its threads: an address or a path. None: each folder starts empty. */
   repo: z.optional(z.string()),
-  /** The account that pays for its model calls. See `turnyard login`. */
-  account: z.string(),
+  /** The accounts that can pay for its model calls. A run uses the first one that works in its
+   * agent, and never one that is not here. See `turnyard login`. */
+  accounts: z.array(z.string()).check(z.minLength(1)),
   /** The addresses that a container can reach, over HTTPS. Another port needs its number. */
   hosts: z._default(z.array(z.string()), ["registry.npmjs.org"]),
   /** What happens when an agent runs `git push`. */
@@ -62,7 +63,7 @@ const needs = operation({
     const each = Object.values(all);
     return {
       images: [...new Set(each.map((one) => one.image))],
-      accounts: [...new Set(each.map((one) => one.account))],
+      accounts: [...new Set(each.flatMap((one) => one.accounts))],
     };
   },
 });

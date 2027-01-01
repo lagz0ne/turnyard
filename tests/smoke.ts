@@ -2,14 +2,16 @@ import { mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { makeCodexModel } from "./codex-model";
 import { makeModel } from "./model";
 
 // Runs a program file as you would: `bun tests/smoke.ts dist/turnyard [claude]`. With `claude`, it
-// gets the real Claude Code from npm, and talks to a model that plays a script.
+// gets the real Claude Code and the real Codex from npm, with a model that plays a script.
 
 const [file = "", agent = "script"] = process.argv.slice(2);
 const home = await mkdtemp(join(tmpdir(), "turnyard-smoke-"));
 const model = makeModel();
+const codexModel = makeCodexModel();
 
 const env = {
   ...process.env,
@@ -17,6 +19,7 @@ const env = {
   TURNYARD_PORT: "4719",
   TURNYARD_AGENT: agent,
   ANTHROPIC_BASE_URL: model.url,
+  OPENAI_BASE_URL: codexModel.url,
 };
 
 /** One command, from an empty folder: nothing of this repository can help it. */
@@ -41,8 +44,11 @@ must((await call("", "--version")).code === 0, "version");
 
 if (agent === "claude") {
   must((await call("", "setup")).code === 0, "setup");
+  must((await call("", "setup", "codex")).code === 0, "setup codex");
   must((await call("sk-ant-api03-false", "login", "work")).code === 0, "login");
-  const projects = { home: { account: "work" } };
+  must((await call("sk-proj-false", "login", "openai")).code === 0, "login for Codex");
+
+  const projects = { home: { accounts: ["work", "openai"] } };
   await writeFile(join(home, "turnyard.json"), JSON.stringify({ projects }));
 }
 
@@ -66,9 +72,14 @@ try {
 
   const { out, code } = await call("", "send", "a", "--wait", words);
   must(out.includes("hello") && code === (agent === "claude" ? 0 : 10), "a task");
+  if (agent === "claude") {
+    const other = await call("", "send", "b", "--agent", "codex", "--wait", words);
+    must(other.out.includes("(codex ") && other.code === 0, "a task for Codex");
+  }
   must((await readdir(home)).includes("turnyard.db"), "its data");
 } finally {
   server.kill();
   await server.exited;
   await model.close();
+  await codexModel.close();
 }

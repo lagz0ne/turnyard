@@ -151,11 +151,11 @@ test("login keeps a token that only you can read", async () => {
   const proxy = ["--proxy", "http://127.0.0.1:8317"];
   expect((await callWith("door-key", "login", "mine", ...proxy, "--as", "work")).code).toBe(0);
   expect(await readFile(join(home, "accounts", "mine"), "utf8")).toBe(
-    '{"url":"http://127.0.0.1:8317","key":"door-key","as":"work"}',
+    '{"url":"http://127.0.0.1:8317","key":"door-key","as":"work","agent":"claude"}',
   );
   expect(await callWith("door-key", "login", "mine", "--proxy", "here")).toMatchObject({
     code: 2,
-    note: "This is no address of a proxy, no name or no key of it.\n",
+    note: "This is no address of a proxy, no name, no agent or no key of it.\n",
   });
   expect(await readFile(file, "utf8")).toBe("sk-ant-oat01-false");
 });
@@ -182,7 +182,7 @@ test(
     });
     await writeFile(
       join(home, "turnyard.json"),
-      '{ "projects": { "home": { "account": "work" } } }',
+      '{ "projects": { "home": { "accounts": ["work"] } } }',
     );
     const server = await serve();
     // A sign-in works at once, also when the server runs already.

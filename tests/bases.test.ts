@@ -87,7 +87,7 @@ test("save, take and branch work the same over a base", slow, async () => {
 
 /** Only the folders, with no agent. */
 const beginAlone = async (repo: string, home: string, more: Partial<Project> = {}) => {
-  const all = { home: projectShape.parse({ repo, account: "work", base, ...more }) };
+  const all = { home: projectShape.parse({ repo, accounts: ["work"], base, ...more }) };
   const work = projects({ all });
   const tool = docker({ home, env: { PATH: process.env.PATH } });
   const place = folders({ home, once: tool.once });
