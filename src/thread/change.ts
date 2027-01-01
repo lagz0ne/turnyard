@@ -18,9 +18,6 @@ export const actSlot = tag<Operation.Handle<Promise<Acted | undefined>, Effect>>
   label: "harness.acts",
 });
 
-/** Each host with its number of places. */
-export const hosts = tag<Readonly<Record<string, number>>>({ label: "harness.hosts" });
-
 /** Calls to the outside that this server must make. They are gone when it dies: then a person
  * says if one happened. */
 export const calls = resource({

@@ -132,6 +132,44 @@ test("only the host that has the thread can write, and each word counts once", a
   expect(state()?.lease.host).toBeUndefined();
 });
 
+test("a thread stays on the machine that took it first", async () => {
+  const { say, send, take, state } = await makeThread();
+  send("t1");
+  expect(state()?.home).toBeUndefined();
+
+  take();
+  expect(state()?.home).toBe("box");
+
+  say({ kind: "stopped", lease: 1 });
+  expect(say({ kind: "take", host: "ship" })).toEqual({ kind: "no", why: "Its files are on box." });
+  expect(take()).toMatchObject({ kind: "step", thread: { home: "box", lease: { n: 2 } } });
+});
+
+test("a new thread can name its machine, and an old one is on the server", async () => {
+  const { say, take, state } = await makeThread();
+  const task = { id: "t1", by: "duke", text: "do it", how: "next", at: 1000 } as const;
+  const about = { kind: "send", had: false, project: "home", agent: "script" } as const;
+  say({ ...about, task, home: "ship" });
+  expect(take()).toEqual({ kind: "no", why: "Its files are on ship." });
+  expect(say({ kind: "take", host: "ship" })).toMatchObject({ kind: "step" });
+
+  // A thread from before machines had names.
+  const old = state();
+  if (!old) throw new Error("There is no thread.");
+  const own = rules();
+  const scope = await createScope({ capsules: [own] }).ready;
+  closers.push(() => scope.close());
+  const said = scope.run(own.decide, {
+    input: {
+      id: "a",
+      thread: { ...old, home: undefined, lease: { n: 3, until: 0, wrote: 0 } },
+      input: { kind: "take", host: "ship" },
+      now: 2000,
+    },
+  });
+  expect(said).toEqual({ kind: "no", why: "Its files are on here." });
+});
+
 test("a turn that fails waits longer each time, and then it asks", async () => {
   const { send, take, write, wait, answer, state } = await makeThread();
   send("t1");

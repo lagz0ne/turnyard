@@ -15,7 +15,7 @@ import type {
   No,
   Same,
 } from "./shapes";
-import { nextTask, step, wantsHost } from "./view";
+import { homeOf, nextTask, step, wantsHost } from "./view";
 
 // What a host and the server can say to a thread.
 
@@ -98,14 +98,16 @@ const failed = operation({
 export const take = operation({
   label: "thread.take",
   input: z.object({ ...given, input: z.custom<InputOf<"take">>() }),
-  depends: { step, wantsHost, nextTask },
-  run: ({ step, wantsHost, nextTask }, { input: { thread, now, input } }): Step | No => {
+  depends: { step, wantsHost, nextTask, homeOf },
+  run: ({ step, wantsHost, nextTask, homeOf }, { input: { thread, now, input } }): Step | No => {
+    const home = homeOf.run({ input: { thread } }) ?? input.host;
+    if (home !== input.host) return { kind: "no", why: `Its files are on ${home}.` };
     if (!wantsHost.run({ input: { thread, now } })) {
       return { kind: "no", why: "It does not want a host now." };
     }
 
     const lease = { n: thread.lease.n + 1, host: input.host, until: now + LEASE, wrote: 0 };
-    const taken = { ...thread, lease, notBefore: undefined };
+    const taken = { ...thread, home, lease, notBefore: undefined };
     const task = thread.turn ? undefined : nextTask.run({ input: { thread, now } });
     if (!task) return step.run({ input: { thread: taken, now } });
 

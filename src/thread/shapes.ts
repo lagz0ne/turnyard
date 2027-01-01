@@ -159,7 +159,7 @@ export const questionShape = z.discriminatedUnion("about", [
 export type Question = z.infer<typeof questionShape>;
 
 /** The files of a thread after a run: a Git commit of ours. */
-const savedShape = z.object({
+export const savedShape = z.object({
   commit: z.string(),
   /** Not in it, such as files that Git ignores. */
   left: z.array(z.string()),
@@ -316,6 +316,8 @@ export const threadShape = z.object({
   title: z.string(),
   project: z.string(),
   agent: z.string(),
+  /** The machine with its files. Only that one may work on it. None: no machine had it yet. */
+  home: z.optional(z.string()),
   lease: z.object({
     /** The number of the last lease. */
     n: z.number(),
@@ -420,6 +422,8 @@ export type Input =
       readonly order?: Order | undefined;
       /** The account of its parent. */
       readonly account?: string | undefined;
+      /** The machine for a thread that is new. None: the first one that can. */
+      readonly home?: string | undefined;
     }
   | {
       readonly kind: "answer";

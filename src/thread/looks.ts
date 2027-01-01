@@ -4,8 +4,8 @@ import { z } from "zod/mini";
 import { openBell } from "@/stores/bell";
 import { liveSlot } from "@/stores/slots";
 
+import { places } from "./hosts";
 import { LOOKED, REPAIR } from "./numbers";
-import { places } from "./why";
 
 // What each host says about itself: what works there, and what is missing. The server never calls
 // a host. A host waits here for your press, and then it looks again.
@@ -89,7 +89,8 @@ export const press = operation({
   run: async (deps, { clock, signal }) => {
     const { looks, openBell, live, places, machines } = deps;
     const bell = openBell.run({ input: { topic: TOPIC } });
-    const wants = (await places.run()).map(({ name }) => {
+    const there = (await places.run()).filter((host) => !host.off);
+    const wants = there.map(({ name }) => {
       const press = (looks.presses.get(name) ?? 0) + 1;
       looks.presses.set(name, press);
       return { name, press };

@@ -1,5 +1,8 @@
 import { capsule, tag, type Operation } from "@tinkered/core";
 
+import type { Ask } from "@/thread/harness";
+import type { Offer } from "@/thread/hosts";
+import { ASK } from "@/thread/numbers";
 import type { Thread } from "@/thread/shapes";
 
 import { agentSlot } from "./agent";
@@ -8,11 +11,15 @@ import { bringSlot, growSlot, listenSlot, nowSlot, runOnce, saveSlot } from "./r
 
 const name = tag<string>({ label: "host.name" });
 
-const nextSlot = tag<
-  Operation.Handle<Promise<Thread | undefined>, { host: string; until: AbortSignal }>
->({ label: "host.next" });
+/** How many agents can work here at the same time. */
+const places = tag<number>({ label: "host.places" });
 
-const startsSlot = tag<Operation.Handle<Promise<void>, { host: string }>>({ label: "host.starts" });
+/** What this machine can work on now. */
+const offersSlot = tag<Operation.Handle<Promise<Offer[]>, void>>({ label: "host.offers" });
+
+const nextSlot = tag<
+  Operation.Handle<Promise<Thread | undefined>, Ask & { host: string; until: AbortSignal }>
+>({ label: "host.next" });
 
 /**
  * A machine that runs agents. It asks the server for a thread when it has a free place, and the
@@ -22,6 +29,8 @@ export const host = capsule({
   label: "host",
   config: {
     name: name.required,
+    places: places.required,
+    offers: offersSlot.required,
     agents: agentSlot.all,
     /** What it does with the files of a thread. */
     save: saveSlot.required,
@@ -29,7 +38,6 @@ export const host = capsule({
     /** What its containers want from the outside. */
     listen: listenSlot.required,
     // The six calls to the server.
-    starts: startsSlot.required,
     next: nextSlot.required,
     wait: waitSlot.required,
     read: readSlot.required,
@@ -40,29 +48,43 @@ export const host = capsule({
   hooks: {
     async start({ config, next, settle, session, closing, clock, log, defer }) {
       await next();
-      const { name: host } = config;
+      const { name: host, places } = config;
       const asks = { role: "worker", explain: "Asks the server for work" } as const;
       const runs = { role: "worker", explain: "One run, with its own trace" } as const;
-      const open = new Set<Promise<unknown>>();
-      const rest = () => clock.sleep(1000, closing).catch(() => undefined);
+      const open = new Map<string, Promise<unknown>>();
 
-      /** Repeats until the server answers. */
-      const insist = async <T, I>(op: Operation.Handle<Promise<T>, I>, input: I) => {
-        while (!closing.aborted) {
-          const got = await settle(op, { input }, asks);
-          if (got.status === "success") return got.value;
+      /** One question for work. It ends after some time: the next one says what changed here. */
+      const ask = async () => {
+        const offers = await settle(config.offers, {}, asks);
+        const over = new AbortController();
+        const until = AbortSignal.any([over.signal, closing]);
+        const late = clock.sleep(ASK, until).then(
+          () => over.abort(),
+          () => undefined,
+        );
+        const input = {
+          host,
+          places,
+          offers: offers.status === "success" ? offers.value : [],
+          has: [...open.keys()],
+          until,
+        };
+        const got = await settle(config.next, { input }, asks);
+        over.abort();
+        await late;
+        if (got.status === "success") return got.value;
 
-          await rest();
-        }
+        await clock.sleep(1000, closing).catch(() => undefined);
         return undefined;
       };
 
       const work = async () => {
-        await insist(config.starts, { host });
         while (!closing.aborted) {
-          const thread = await insist(config.next, { host, until: closing });
+          const thread = await ask();
           if (!thread) continue;
 
+          // Its last run can still be ending. The thread is free before that.
+          await open.get(thread.id);
           const own = session({ trace: null }, runs);
           const one = own
             .settle(runOnce, { input: { thread, host, closing } })
@@ -70,10 +92,10 @@ export const host = capsule({
               if (got.status !== "success") log.error("host: a run broke", { thread: thread.id });
               await own.close();
             })
-            .finally(() => open.delete(one));
-          open.add(one);
+            .finally(() => open.delete(thread.id));
+          open.set(thread.id, one);
         }
-        await Promise.all(open);
+        await Promise.all(open.values());
       };
       const working = work();
       defer(async () => {

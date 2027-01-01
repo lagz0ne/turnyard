@@ -1,0 +1,344 @@
+import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
+import { afterEach, describe, expect, test } from "vite-plus/test";
+
+import { projects } from "@/host/projects";
+import { linkClient } from "@/link/client";
+import { VERSION, VERSION_HEADER } from "@/link/contract";
+
+import { closeAll, closers } from "./coder";
+import { makeHouse } from "./house";
+import { joinAs, makeShip } from "./ship";
+
+// A second machine: how it joins, how it gets work over HTTP, and what it can not do. The agent is a
+// script here.
+
+afterEach(closeAll);
+
+type Options = Parameters<typeof makeHouse>[0];
+
+const makeYard = async (options: Options = {}) => {
+  const house = await makeHouse({ machines: ["box", "ship"], ...options });
+  closers.push(house.close);
+
+  /** Joins as the person does it: with what the command line shows. */
+  const join = async (name: string) => {
+    const { code: exit, out, note } = await house.line(["hosts", "--add", name]);
+    const [, code = ""] = /turnyard join \S+ (\S+)/.exec(out) ?? [];
+    return { exit, note, out, code, ...(await joinAs(house.url, code)) };
+  };
+  const ship = async (more: Partial<Parameters<typeof makeShip>[0]> = {}) => {
+    const { home } = more.home === undefined ? await join("ship") : { home: more.home };
+    const machine = await makeShip({ ...more, home });
+    closers.push(machine.close);
+    return machine;
+  };
+  const send = (thread: string, script: string, ...flags: string[]) =>
+    house.line(["send", thread, script, "--wait", ...flags]);
+  return { house, join, ship, send };
+};
+
+describe("a machine joins", () => {
+  test("with a code that works once, and gets a key of its own", async () => {
+    const { house, join } = await makeYard();
+    const first = await join("ship");
+    expect(first.out).toMatch(
+      /^On ship, run:\n {2}turnyard join https:\/\/turnyard.example [2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}\n/,
+    );
+    expect(first.got).toEqual({ kind: "joined", name: "ship" });
+    expect(first.kept).toMatchObject({ url: house.url.replace(/\/$/, ""), name: "ship" });
+
+    const again = await joinAs(house.url, first.code);
+    expect(again.got).toEqual({
+      kind: "no",
+      why: "This code is over, or someone used it. Ask for a new one.",
+    });
+    expect(again.kept).toBeUndefined();
+
+    expect((await join("ship")).note).toBe('There is a machine "ship" already.\n');
+    expect((await join("here")).note).toContain("small letters and numbers");
+    expect((await join("My Box")).note).toContain("small letters and numbers");
+  });
+
+  test("two codes for one name: the first one counts", async () => {
+    const { house } = await makeYard();
+    const codes = await Promise.all(
+      [1, 2].map(async () => {
+        const { out } = await house.line(["hosts", "--add", "ship", "--json"]);
+        return String(JSON.parse(out).code);
+      }),
+    );
+    const got = [];
+    for (const code of codes) got.push((await joinAs(house.url, code)).got.kind);
+    expect(got).toEqual(["joined", "no"]);
+  });
+
+  test("only over HTTPS, and only to a Turnyard", async () => {
+    const { house } = await makeYard();
+    const no = async (url: string) => (await joinAs(url, "code")).got;
+    expect(await no("http://turnyard.example")).toEqual({
+      kind: "no",
+      why: '"http://turnyard.example" is not an address over HTTPS.',
+    });
+    expect(await no("turnyard")).toMatchObject({ kind: "no" });
+
+    expect(await no("http://127.0.0.1:9")).toEqual({
+      kind: "no",
+      why: "No answer from http://127.0.0.1:9.",
+    });
+    expect(await no(new URL("threads", house.url).href)).toMatchObject({ kind: "no" });
+  });
+
+  test("a machine that you removed gets nothing", async () => {
+    const { house, ship } = await makeYard();
+    const machine = await ship();
+    await expect.poll(() => machine.told).toEqual([undefined]);
+
+    expect((await house.line(["hosts", "--remove", "ship"])).out).toContain("ship can not work");
+    await expect
+      .poll(() => machine.told.at(-1), { timeout: 20_000 })
+      .toContain("The server does not know this machine.");
+    expect((await house.line(["hosts", "--remove", "ship"])).note).toBe(
+      'There is no machine "ship".\n',
+    );
+  }, 30_000);
+});
+
+describe("its work", () => {
+  test("a thread goes to the machine that you name, and stays there", async () => {
+    const { house, ship, send } = await makeYard();
+    await ship();
+    const asked = await send("a", "say Hello; ask Which? | red | blue; say Bye", "--on", "ship");
+    expect(asked.code).toBe(10);
+    const last = await house.line(["answer", "a", "2", "--wait"]);
+    expect(last.out).toContain("Bye");
+    await send("a", "say Again");
+
+    const { thread } = await (await house.ask("GET", "/threads/a")).json();
+    expect(thread).toMatchObject({ home: "ship", lease: { n: 3 } });
+    expect((await send("a", "say No", "--on", "box")).note).toBe(
+      '"a" is there already, and it stays on its machine.\n',
+    );
+    expect((await send("b", "say No", "--on", "moon")).note).toBe(
+      'The project "home" is not on "moon". It is on: box, ship.\n',
+    );
+  });
+
+  test("two threads work at the same time, one on each machine", async () => {
+    const { house, ship, send } = await makeYard();
+    await ship();
+    await expect
+      .poll(async () => (await house.line(["hosts"])).out)
+      .toMatch(/ship: 0 of 1 places taken/);
+
+    await house.line(["send", "a", "wait 2s; say A"]);
+    await house.line(["send", "b", "wait 2s; say B"]);
+    await expect
+      .poll(async () => {
+        const all = await Promise.all(["a", "b"].map((id) => house.line(["why", id])));
+        return all.map(({ out }) => `${out.split("\n")[0]}`).toSorted();
+      })
+      .toEqual(["It works now, on box.", "It works now, on ship."]);
+    expect((await send("c", "say C")).out).toContain("C");
+  });
+
+  test("what it does grows on the page, and the look comes with a press", async () => {
+    const { house, ship, send } = await makeYard();
+    await ship();
+    const { out } = await send("a", "say Hello there", "--on", "ship");
+    expect(out).toContain("Hello there");
+
+    const looked = await house.line(["hosts", "--look"]);
+    expect(looked.code).toBe(0);
+    expect(looked.out).toMatch(/ship: 0 of 1 places taken\n {2}\d+ seconds ago:\n {2}(ok|missing)/);
+  }, 30_000);
+
+  test("its agent sees the other threads of its project, and gives them work", async () => {
+    const { house, ship, send } = await makeYard({ children: "yes" });
+    await ship();
+    await send("a", "give say One; say Started", "--on", "ship");
+    await expect
+      .poll(async () => (await house.line(["read", "a.1"])).out)
+      .toMatch(/One|needs|saved/);
+  });
+});
+
+describe("why a thread waits for a machine", () => {
+  const why = async (house: Awaited<ReturnType<typeof makeHouse>>, thread: string) =>
+    (await house.line(["why", thread])).out;
+
+  test("it is off", async () => {
+    const { house, join } = await makeYard();
+    await join("ship");
+    await house.line(["send", "a", "say Hello", "--on", "ship"]);
+    expect(await why(house, "a")).toContain("  ship: it is off. Nobody heard it");
+    expect((await house.line(["hosts"])).out).toMatch(/ship: it is off/);
+  });
+
+  test("it has no account for the agent", async () => {
+    const { house, ship } = await makeYard({ agent: "claude", token: "" });
+    await ship();
+    await house.line(["send", "a", "Hello"]);
+    await expect.poll(() => why(house, "a")).toContain("  ship: it has no account for this agent.");
+  });
+});
+
+describe("a call to the server", () => {
+  const makeCalls = async () => {
+    const { house, join, send } = await makeYard();
+    const { kept } = await join("ship");
+    await send("a", "say Secret", "--on", "box");
+    const call = async (name: string, body: unknown, headers: Record<string, string> = {}) => {
+      const answer = await fetch(new URL(`link/${name}`, house.url), {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${kept?.key}`,
+          [VERSION_HEADER]: VERSION,
+          ...headers,
+        },
+        body: typeof body === "string" ? body : JSON.stringify(body),
+      });
+      return { status: answer.status, body: await answer.json() };
+    };
+    return { house, call };
+  };
+
+  test("says nothing for a thread of another machine", async () => {
+    const { house, call } = await makeCalls();
+    const word = { kind: "write", lease: 1, n: 9, word: { kind: "text", text: "Mine" } };
+    expect(await call("says", { thread: "a", says: word })).toEqual({
+      status: 200,
+      body: { kind: "no", why: "This thread is not on this machine." },
+    });
+
+    expect((await call("grow", { thread: "a", text: "Mine" })).status).toBe(200);
+    expect((await call("now", { thread: "a", text: "Mine" })).status).toBe(200);
+    expect(house.does).not.toContain("Mine");
+    expect((await call("wait", { thread: "a", rev: 0 })).body).toEqual({});
+  });
+
+  test("shows the other threads of its projects, and lets it change none", async () => {
+    const { house, join, send } = await makeYard();
+    const { kept } = await join("ship");
+    await send("b", "say Hello", "--on", "box");
+    const line = linkClient({
+      url: kept?.url ?? "",
+      key: kept?.key ?? "",
+      wire: fetch,
+      learn: projects({ all: {} }).learn,
+      tell: () => undefined,
+    });
+    const capsules = [exits({ file: process.env.TINKER_EXITS }), line];
+    const scope = await createScope({ capsules }).ready;
+    closers.push(() => scope.close());
+
+    const thread = "b";
+    expect(await scope.run(line.state, { input: { thread } })).toMatchObject({ home: "box" });
+    expect(await scope.run(line.state, { input: { thread: "none" } })).toBeUndefined();
+    const rows = await scope.run(line.find, { input: { project: "home" } });
+    expect(rows.map(({ id }) => id)).toEqual(["b"]);
+    expect(await scope.run(line.find, { input: { project: "other" } })).toEqual([]);
+
+    const says = { kind: "beat", lease: 1 } as const;
+    expect(await scope.run(line.says, { input: { thread, host: "ship", says } })).toEqual({
+      kind: "no",
+      why: "This thread is not on this machine.",
+    });
+    expect((await house.line(["hosts"])).out).toContain("ship");
+  });
+
+  test("with no key, another version or wrong words gets a clear answer", async () => {
+    const { call } = await makeCalls();
+    const ask = { places: 1, offers: [], has: [] };
+    expect(await call("next", ask, { authorization: "Bearer no" })).toMatchObject({ status: 401 });
+    expect(await call("next", ask, { authorization: "" })).toMatchObject({ status: 401 });
+    expect(await call("next", ask, { [VERSION_HEADER]: "0" })).toMatchObject({ status: 426 });
+
+    expect(await call("other", {})).toMatchObject({ status: 404 });
+    expect(await call("next", "{")).toMatchObject({ status: 400 });
+    expect(await call("next", {})).toMatchObject({ status: 400 });
+    expect(await call("%E0", {})).toMatchObject({ status: 400 });
+  });
+
+  test("gets the settings first, with no address of a repository", async () => {
+    const { house } = await makeYard({ repo: "https://me:secret@example.com/shop.git" });
+    const { out } = await house.line(["hosts", "--add", "ship", "--json"]);
+    const { kept } = await joinAs(house.url, JSON.parse(out).code);
+
+    const answer = await fetch(new URL("link/next", house.url), {
+      method: "POST",
+      headers: { authorization: `Bearer ${kept?.key}`, [VERSION_HEADER]: VERSION },
+      body: JSON.stringify({ places: 1, offers: [], has: [] }),
+    });
+
+    const text = await answer.text();
+    expect(JSON.parse(text)).toMatchObject({
+      kind: "settings",
+      projects: { home: { repo: "here", machines: ["box", "ship"], accounts: ["work"] } },
+    });
+    expect(text).not.toContain("secret");
+  });
+});
+
+/** A way to the server that cuts each call with one chance: it does not go out, or its answer is
+ * lost. */
+const cutting = (seed: number, chance: number): typeof fetch => {
+  let at = seed;
+  const roll = () => {
+    at = (at * 48271) % 2147483647;
+    return at / 2147483647;
+  };
+  const go = async (...args: Parameters<typeof fetch>) => {
+    const dice = roll();
+    if (dice < chance) throw new Error("It did not go out.");
+    const got = await fetch(...args);
+    if (dice < chance * 2) {
+      await got.body?.cancel();
+      throw new Error("The answer got lost.");
+    }
+    return got;
+  };
+  return Object.assign(go, { preconnect: fetch.preconnect });
+};
+
+test("a bad line: each task is done once, and no try is lost", async () => {
+  const seeds = [11, 12, 13, 14, 15, 16];
+  const story = async (seed: number) => {
+    const { house, ship, send } = await makeYard();
+    await ship({ wire: cutting(seed, 0.12), places: 2 });
+    const work = async (thread: string) => {
+      await send(thread, "say One; say Two; push main; say Three", "--on", "ship");
+      return (await house.line(["read", thread])).out;
+    };
+    return Promise.all([work("a"), work("b")]);
+  };
+
+  for (const out of (await Promise.all(seeds.map(story))).flat()) {
+    for (const word of ["One", "Two", "Three"]) {
+      expect(out.split("\n").filter((row) => row.trim() === word)).toHaveLength(1);
+    }
+    expect(out.match(/- done\./g)).toHaveLength(1);
+    expect(out).not.toContain("(try 1)");
+  }
+}, 60_000);
+
+test("a machine that stops and starts again goes on with its thread", async () => {
+  const { house, join } = await makeYard();
+  const { home } = await join("ship");
+  const read = async () => (await house.line(["read", "a"])).out;
+  const first = await makeShip({ home });
+  await house.line(["send", "a", "say One; wait 2s; say Two", "--on", "ship"]);
+  await expect.poll(read).toContain("One");
+  await first.close();
+
+  // The server never gives it to its own machine, which is free.
+  await Bun.sleep(300);
+  expect((await house.line(["why", "a"])).out).toContain("on ship");
+  const second = await makeShip({ home });
+  closers.push(second.close);
+  await expect.poll(read, { timeout: 10_000 }).toContain("- done.");
+  const out = await read();
+  for (const word of ["One", "Two"]) {
+    expect(out.split("\n").filter((row) => row.trim() === word)).toHaveLength(1);
+  }
+}, 30_000);

@@ -30,12 +30,19 @@ const projectSlot = tag<Operation.Handle<Project, { name: string }>>({ label: "r
 const gitSlot = tag<Operation.Handle<Promise<string>, { args: string[] }>>({ label: "remote.git" });
 
 /** The Git store with the saves of a project. It can read the code too. */
-const storeSlot = tag<Operation.Handle<Promise<string>, { project: string; repo: string }>>({
+const storeSlot = tag<
+  Operation.Handle<Promise<string>, { project: string; repo?: string | undefined }>
+>({
   label: "remote.store",
 });
 
 const wishSlot = tag<Operation.Handle<Promise<Told>, { thread: string; call: Call }>>({
   label: "remote.wish",
+});
+
+/** Brings the commits to who makes the push, when that is not this machine. */
+const carrySlot = tag<Operation.Handle<Promise<void>, { project: string; commit: string }>>({
+  label: "remote.carry",
 });
 
 /** Git runs this for each branch, after it has the commits and before it takes the new place. */
@@ -102,19 +109,29 @@ const noteOf = operation({
 
 const dataShape = z.object({ project: z.string(), branch: z.string(), commit: z.string() });
 
+/** Keeps the commits of a push. The container can end while you think. */
+const keepCommit = operation({
+  label: "remote.keepCommit",
+  input: z.object({ store: z.string(), project: z.string(), commit: z.string() }),
+  depends: { git: gitSlot.required, carry: carrySlot.optional },
+  run: async ({ git, carry }, { input: { store, project, commit } }) => {
+    const args = ["-C", store, "update-ref", `refs/pushes/${commit}`, commit];
+    await git.run({ input: { args } });
+    if (carry.present) await carry.value.run({ input: { project, commit } });
+  },
+});
+
 /** One branch that the agent wants to push. None: its run is over. */
 const wishFor = operation({
   label: "remote.wishFor",
   input: z.object({ line: z.string(), store: z.string(), thread: z.custom<Caller>() }),
-  depends: { git: gitSlot.required, noteOf, wish: wishSlot.required },
-  run: async ({ git, noteOf, wish }, { input: { line, store, thread } }) => {
+  depends: { keepCommit, noteOf, wish: wishSlot.required },
+  run: async ({ keepCommit, noteOf, wish }, { input: { line, store, thread } }) => {
     const [ref = "", , commit = ""] = line.split(" ");
     const [, branch] = /^refs\/heads\/(.+)$/.exec(ref) ?? [];
     if (branch === undefined) return "no Only a branch can go out from here.\n";
 
-    // The container can end while you think. Its commits stay.
-    const args = ["-C", store, "update-ref", `refs/pushes/${commit}`, commit];
-    await git.run({ input: { args } });
+    await keepCommit.run({ input: { store, project: thread.project, commit } });
     const note = await noteOf.run({ input: { store, commit } });
     const data = JSON.stringify({ project: thread.project, branch, commit });
     const call = { name: PUSH, input: branch, note, data };
@@ -351,6 +368,7 @@ export const remote = capsule({
     store: storeSlot.required,
     /** Asks the run of a thread, and waits for what comes of it. */
     wish: wishSlot.required,
+    carry: carrySlot.optional,
   },
   exports: { serve, act },
 });

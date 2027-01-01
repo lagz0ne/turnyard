@@ -39,9 +39,9 @@ export type Threads = {
 
 /** Threads that want a host. A thread is in it once. It can lose one. */
 export type Queue = {
-  readonly push: (item: { thread: string; since: number }) => Promise<void>;
-  /** Takes out the thread that waits longest. Only one taker gets it. */
-  readonly take: () => Promise<string | undefined>;
+  readonly push: (item: { thread: string; since: number; lane: string }) => Promise<void>;
+  /** Takes out the thread that waits longest in one of these lanes. Only one taker gets it. */
+  readonly take: (lanes: readonly string[]) => Promise<string | undefined>;
 };
 
 /** One time for each thread, to look at it again. It can lose one, and it can be late. */

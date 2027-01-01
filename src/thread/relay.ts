@@ -5,6 +5,7 @@ import { listSlot, liveSlot, queueSlot, threadsSlot, timersSlot } from "@/stores
 
 import { change } from "./change";
 import { ROWS, tellAll } from "./hint";
+import { laneOf } from "./hosts";
 import { REPAIR } from "./numbers";
 import { tellFamily } from "./tell-family";
 import { nextLook, rowOf, wantsHost } from "./view";
@@ -23,6 +24,7 @@ const tellOthers = operation({
     list: listSlot.required,
     live: liveSlot.required,
     wantsHost,
+    laneOf,
     nextLook,
     rowOf,
     tellAll,
@@ -39,10 +41,11 @@ const tellOthers = operation({
     await tellAll.run({ input: { kind: "row", thread: id } });
     await live.say(ROWS, "");
     await timers.set({ thread: id, at: nextLook.run({ input }) });
-    if (!wantsHost.run({ input })) return;
+    const lane = deps.laneOf.run({ input: { thread } });
+    if (lane === undefined || !wantsHost.run({ input })) return;
 
     const since = (thread.turn?.task ?? thread.waiting[0])?.at ?? input.now;
-    await queue.push({ thread: id, since });
+    await queue.push({ thread: id, since, lane });
     await live.say("work", "");
   },
 });

@@ -1,9 +1,9 @@
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { limitsSlot, listSlot, threadsSlot } from "@/stores/slots";
+import { threadsSlot } from "@/stores/slots";
 
-import { hosts } from "./change";
+import { waitsFor } from "./hosts";
 import type { Line, Thread } from "./shapes";
 import { awaits, childrenOf, wantsHost } from "./view";
 
@@ -21,13 +21,15 @@ export type Why = {
     | { readonly kind: "children"; readonly threads: readonly string[] }
     | { readonly kind: "call"; readonly call: string; readonly until: number }
     | { readonly kind: "until"; readonly until: number; readonly tries: number }
-    /** It could start now. `hosts` shows who has the places. */
+    /** It wants a machine now. `hosts` shows what stops each one that it could have. */
     | {
         readonly kind: "place";
         readonly hosts: readonly {
           readonly name: string;
           readonly most: number;
           readonly has: readonly { readonly id: string; readonly title: string }[];
+          /** `cannot`: it has no account for this agent. `out`: the project does not name it. */
+          readonly state: "ready" | "off" | "cannot" | "out";
         }[];
       };
   /** The last start of an agent. */
@@ -86,36 +88,19 @@ const ownReason = operation({
   },
 });
 
-/** Who has the places of each host. */
-export const places = operation({
-  label: "why.places",
-  depends: { hosts: hosts.required, limits: limitsSlot.required, list: listSlot.required },
-  run: async ({ hosts, limits, list }) => {
-    const rows = new Map((await list.find({})).map((row) => [row.id, row.title]));
-    return Promise.all(
-      Object.entries(hosts).map(async ([name, most]) => {
-        const has = (await limits.who(name)).map(({ who: id }) => ({
-          id,
-          title: rows.get(id) ?? "",
-        }));
-        return { name, most, has };
-      }),
-    );
-  },
-});
-
 export const why = operation({
   label: "harness.why",
   input: z.object({ thread: z.string() }),
-  depends: { threads: threadsSlot.required, ownReason, places },
+  depends: { threads: threadsSlot.required, ownReason, waitsFor },
   run: async (deps, { input: { thread: id }, clock }): Promise<Why | undefined> => {
-    const { threads, ownReason, places } = deps;
+    const { threads, ownReason, waitsFor } = deps;
     const thread = await threads.load(id);
     if (!thread) return undefined;
 
     const now = clock.currentTimeMillis();
     const own = ownReason.run({ input: { thread, now } });
-    const reason = own ?? ({ kind: "place", hosts: await places.run() } as const);
+    const reason =
+      own ?? ({ kind: "place", hosts: await waitsFor.run({ input: { thread } }) } as const);
     const lines: readonly Line[] = await threads.read({
       id,
       after: Math.max(0, thread.last - 500),

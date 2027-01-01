@@ -1,16 +1,24 @@
 import { capsule, operation, resource, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import type { Offer } from "@/thread/hosts";
 import type { Payer } from "@/thread/shapes";
 
 import { type Coder, coders, Ended, type SignIn } from "./accounts";
-import type { Project } from "./projects";
+import type { Project, Projects } from "./projects";
 
 // Who pays for a run. The project names its accounts, and you can pick one of them for a thread.
 // When the provider refuses an account, or says that it is full, the backup of the project pays.
 // What an account cannot do is only known here, in memory: a server that starts again tries it.
 
 const projectSlot = tag<Operation.Handle<Project, { name: string }>>({ label: "payers.project" });
+
+const listSlot = tag<Operation.Handle<Projects, { machine?: string | undefined }>>({
+  label: "payers.list",
+});
+
+/** The agents that need no account. */
+const free = tag<readonly string[]>({ label: "payers.free" });
 
 /** The sign-in of an account. A pass that the provider refused is renewed first, if it can be. */
 const signInSlot = tag<Operation.Handle<Promise<SignIn>, { name: string; refused?: string }>>({
@@ -194,23 +202,39 @@ const choose = operation({
   },
 });
 
-/** The agents that the accounts of a project can pay. */
-const agents = operation({
-  label: "payers.agents",
-  input: z.object({ project: z.string() }),
-  depends: { project: projectSlot.required, look },
-  run: async (deps, { input: { project } }): Promise<string[]> => {
-    const { accounts } = deps.project.run({ input: { name: project } });
-    const known = await Promise.all(
-      accounts.map((account) => deps.look.settle({ input: { account } })),
-    );
-    const names = known.flatMap((got) => (got.status === "success" ? got.value.agent : []));
-    return [...new Set(names)].toSorted();
+/** What the accounts on this machine can pay for, in each project. */
+const offers = operation({
+  label: "payers.offers",
+  depends: { list: listSlot.required, free: free.required, look },
+  run: async ({ list, free, look }): Promise<Offer[]> => {
+    const each = Object.entries(list.run({ input: {} })).map(async ([project, { accounts }]) => {
+      const known = await Promise.all(
+        accounts.map(async (account) => {
+          const got = await look.settle({ input: { account } });
+          return got.status === "success" ? [{ account, agent: got.value.agent }] : [];
+        }),
+      );
+      const paid = Object.groupBy(known.flat(), ({ agent }) => agent);
+      return [
+        ...free.map((agent) => ({ project, agent, accounts: [] })),
+        ...Object.entries(paid).map(([agent, all]) => ({
+          project,
+          agent,
+          accounts: all.map(({ account }) => account),
+        })),
+      ];
+    });
+    return (await Promise.all(each)).flat();
   },
 });
 
 export const payers = capsule({
   label: "payers",
-  config: { project: projectSlot.required, signIn: signInSlot.required },
-  exports: { pick, choose, agents, heard },
+  config: {
+    project: projectSlot.required,
+    list: listSlot.required,
+    free: free.required,
+    signIn: signInSlot.required,
+  },
+  exports: { pick, choose, offers, heard },
 });

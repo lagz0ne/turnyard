@@ -113,7 +113,7 @@ test("why: each reason has its own words", async () => {
   expect(await reason("a")).toEqual({ kind: "runs", host: "box" });
   expect(await reason("b")).toEqual({
     kind: "place",
-    hosts: [{ name: "box", most: 1, has: [{ id: "a", title: "push x" }] }],
+    hosts: [{ name: "box", most: 1, has: [{ id: "a", title: "push x" }], state: "ready" }],
   });
 
   // The host stops, and nobody knows yet if the push happened.
@@ -308,4 +308,38 @@ test("a stop keeps the files: the thread is free only with its save", async () =
 
   expect(await state("a")).toMatchObject({ saved: "a1", lease: { until: 0 } });
   expect((await bodies("a")).slice(-2).map((body) => body.kind)).toEqual(["close", "saved"]);
+});
+
+test("two machines: the files of a thread choose its machine", async () => {
+  const machines = ["box", "ship"];
+  const { world, scope, core, send, state, reason } = await calm({ machines });
+  const rest = async (thread: string) => {
+    await world.until(async () => (await state(thread))?.turn === undefined);
+    return (await state(thread))?.home;
+  };
+  await scope.run(core.send, {
+    input: { thread: "a", id: "1", by: "duke", text: "say One", on: "ship" },
+  });
+  expect(await rest("a")).toBe("ship");
+
+  // A branch needs the files of its origin.
+  expect(await send("b", "1", "say Two", { branch: { thread: "a" } })).toMatchObject({
+    kind: "step",
+  });
+  expect(await rest("b")).toBe("ship");
+
+  // The project does not name the machine any more.
+  machines.pop();
+  await send("a", "2", "say Three");
+  expect(await reason("a")).toEqual({
+    kind: "place",
+    hosts: [{ name: "ship", most: 0, has: [], state: "out" }],
+  });
+  const refused = await scope.run(core.send, {
+    input: { thread: "c", id: "1", by: "duke", text: "say No", on: "ship" },
+  });
+  expect(refused).toEqual({
+    kind: "no",
+    why: 'The project "home" is not on "ship". It is on: box.',
+  });
 });

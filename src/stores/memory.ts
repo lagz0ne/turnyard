@@ -31,7 +31,7 @@ const nothing: Kept = {
 /** What is kept. A test gives one, so that it is there after the server died. */
 export type Yard = {
   readonly threads: Map<string, Kept>;
-  readonly queue: Map<string, number>;
+  readonly queue: Map<string, { readonly since: number; readonly lane: string }>;
   readonly timers: Map<string, number>;
   readonly limits: Map<string, Map<string, number>>;
   readonly list: Map<string, Row>;
@@ -103,11 +103,13 @@ const queue = resource({
   label: "memory.queue",
   depends: { yard },
   factory: ({ yard: { queue: all } }): Queue => ({
-    push: async ({ thread, since }) => {
-      all.set(thread, since);
+    push: async ({ thread, ...place }) => {
+      all.set(thread, place);
     },
-    take: async () => {
-      const [first] = [...all].toSorted(([, a], [, b]) => a - b);
+    take: async (lanes) => {
+      const [first] = [...all]
+        .filter(([, { lane }]) => lanes.includes(lane))
+        .toSorted(([, a], [, b]) => a.since - b.since);
       if (!first) return undefined;
 
       all.delete(first[0]);

@@ -1,0 +1,142 @@
+import { execFile } from "node:child_process";
+import { mkdtemp, readdir, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+
+import { afterEach, expect, test } from "vite-plus/test";
+
+import { begin, closeAll, closers, git, makeRepo, slow } from "./coder";
+import { TOKEN } from "./house";
+import { joinAs, makeShip } from "./ship";
+
+// The files of two machines: the real Claude Code works on each one, with a model that plays a
+// script. The second machine has the code and the saves only through the server.
+
+afterEach(closeAll);
+
+const makeOrigin = async () => {
+  const repo = await makeRepo();
+  const origin = `${repo}.git`;
+  git(repo, "branch", "-M", "main");
+  git(repo, "clone", "--quiet", "--bare", repo, origin);
+  return origin;
+};
+
+const both = async (options: Parameters<typeof begin>[0] = {}) => {
+  const repo = await makeOrigin();
+  const all = await begin({ repo, machines: ["box", "ship"], ...options });
+  const { house, model } = all;
+
+  const { out } = await house.line(["hosts", "--add", "ship", "--json"]);
+  const { home } = await joinAs(house.url, String(JSON.parse(out).code));
+  const ship = await makeShip({ home, claude: model.url, secrets: { work: TOKEN } });
+  closers.push(ship.close);
+
+  const on = (name: string, thread: string, script: string) =>
+    house.line(["send", thread, `script: ${script}`, "--wait", "--on", name]);
+  return { ...all, repo, ship, on, far: (thread: string) => join(home, "threads", thread) };
+};
+
+test(
+  "a thread there has the code, and its files come over with take and a branch",
+  slow,
+  async () => {
+    const { house, send, on, far, folder } = await both();
+    const { out } = await on("ship", "a", "run cat a.txt; run echo two > b.txt; say Bye");
+    expect(out).toContain("Bye");
+    expect(out).toMatch(/\(saved [0-9a-f]{8}\)/);
+    expect((await readdir(far("a"))).toSorted()).toEqual([".git", "a.txt", "b.txt"]);
+    // No way back to the repository, and no key, is in the folder that the agent sees.
+    expect(await readFile(join(far("a"), ".git", "config"), "utf8")).not.toContain("earer");
+
+    await on("box", "b", "run echo three > c.txt; say Here");
+    const took = await house.line(["take", "a", "b", "--wait"]);
+    expect(took.out).toContain("Took 1 files from a.");
+    expect((await readdir(folder("b"))).toSorted()).toEqual([".git", "a.txt", "b.txt", "c.txt"]);
+    const back = await house.line(["take", "b", "a", "--wait"]);
+    expect(back.out).toContain("Took 1 files from b.");
+    expect(await readdir(far("a"))).toContain("c.txt");
+
+    // A branch goes where the files of its thread are.
+    await house.line(["branch", "a", "a2", "script: run ls; say Branch", "--wait"]);
+    expect(await readdir(far("a2"))).toContain("c.txt");
+    await send("a2", "say More");
+  },
+);
+
+test("the threads of a parent work on both machines, with its files", slow, async () => {
+  const { house, on } = await both({ children: "yes" });
+  await on(
+    "ship",
+    "a",
+    "run touch mine; give run ls, run sleep 2, say Uno & run ls, run sleep 2, say Due; say Started; say Back",
+  );
+  const read = async (thread: string) => (await house.line(["read", thread])).out;
+  await expect.poll(() => read("a"), { timeout: 40_000 }).toContain("- done. Back");
+
+  const homes: string[] = [];
+  for (const id of ["a.1", "a.2"]) {
+    const { thread } = await (await house.ask("GET", `/threads/${id}`)).json();
+    homes.push(String(thread.home));
+    expect(await read(id)).toContain("mine");
+  }
+  expect(homes.toSorted()).toEqual(["box", "ship"]);
+});
+
+test("its agent reads a thread of the other machine, and gives it work", slow, async () => {
+  const { house, model, on } = await both({ children: "yes" });
+  await on("box", "b", "say The key is under the stone");
+  await on("ship", "a", "look b; give @b say For a; say Started; say Back");
+  const read = async (thread: string) => (await house.line(["read", thread])).out;
+
+  await expect.poll(() => read("a"), { timeout: 40_000 }).toContain("- done. Back");
+  expect(await read("b")).toContain("- done. For a");
+  expect(JSON.stringify(model.asked)).toContain("## b: done");
+});
+
+test("its push goes out from the server, once, after your yes", slow, async () => {
+  const { repo, on, answer } = await both({ rule: "ask" });
+  const log = () => git(repo, "log", "--format=%s", "main").trim().split("\n");
+  const asked = await on(
+    "ship",
+    "a",
+    "run echo two > two && git add -A && git -c user.name=a -c user.email=a@a commit -qm two; run git push 2>&1; say Bye",
+  );
+  expect(asked.code).toBe(10);
+  expect(asked.out).toContain('? May it "git push main"? 1 commit: two');
+  expect(log()).toEqual(["one"]);
+
+  expect((await answer("a", "yes")).out).toMatch(/done\. "main" is at/);
+  expect(log()).toEqual(["two", "one"]);
+});
+
+test("the server takes only saves and pushes, and only with a key", slow, async () => {
+  const { house, ship } = await both();
+  const { key } = JSON.parse(await readFile(join(ship.home, "host.json"), "utf8"));
+  const mine = await mkdtemp(join(tmpdir(), "turnyard-far-"));
+  git(mine, "init", "--quiet");
+  git(mine, "commit", "--quiet", "--allow-empty", "-m", "x");
+  const head = git(mine, "rev-parse", "HEAD").trim();
+
+  // Not at once: the server is in this process too.
+  const push = async (refs: string, part = "home/saves", header = `Bearer ${key}`) => {
+    const to = new URL(`link/git/${part}`, house.url).href;
+    const settings = ["-c", `http.extraHeader=Authorization: ${header}`];
+    const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
+    return promisify(execFile)("git", [...settings, "push", to, refs], { cwd: mine, env }).then(
+      () => "ok",
+      (error: unknown) => String(error),
+    );
+  };
+
+  expect(await push(`HEAD:refs/saves/61/${head}`)).toBe("ok");
+  expect(await push(`HEAD:refs/pushes/${head}`)).toBe("ok");
+  expect(await push("HEAD:refs/heads/main")).toContain("Only a save or a push comes in here.");
+  expect(await push(`HEAD:refs/saves/61/${"0".repeat(39)}1`)).toContain("Only a save");
+  expect(await push(`:refs/saves/61/${head}`)).toContain("rejected");
+  expect(await push("HEAD:refs/heads/main", "home/code")).toContain("not found");
+  expect(await push("HEAD:refs/heads/main", "other/saves")).toContain("not found");
+  expect(await push("HEAD:refs/heads/main", "home/other")).toContain("not found");
+  expect(await push(`HEAD:refs/saves/61/${head}`, "home/saves", "Bearer no")).not.toBe("ok");
+});

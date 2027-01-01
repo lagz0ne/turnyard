@@ -1,6 +1,7 @@
-import { capsule, operation, tag } from "@tinkered/core";
+import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { HERE } from "@/thread/numbers";
 import type { Rule } from "@/thread/shapes";
 
 // What you decide for each project. A project that is not in the list gets no agent: so the work of
@@ -9,6 +10,8 @@ import type { Rule } from "@/thread/shapes";
 const fields = z.strictObject({
   /** The Git repository of its threads: an address or a path. None: each folder starts empty. */
   repo: z.optional(z.string()),
+  /** The machines that may work on it: `here` is the one of the server. */
+  machines: z._default(z.array(z.string()).check(z.minLength(1)), [HERE]),
   /** The accounts that can pay for its model calls. A run uses the first one that works in its
    * agent, and never one that is not here. See `turnyard login`. */
   accounts: z.array(z.string()).check(z.minLength(1)),
@@ -42,13 +45,32 @@ export type Project = z.infer<typeof projectShape>;
 /** The file `turnyard.json`. */
 export const settingsShape = z.strictObject({ projects: z.record(z.string(), projectShape) });
 
-const all = tag<Readonly<Record<string, Project>>>({ label: "projects.all" });
+export type Projects = Readonly<Record<string, Project>>;
+
+const given = tag<Projects>({ label: "projects.all" });
+
+/** The projects as this machine knows them now. */
+const now = resource({
+  label: "projects.now",
+  depends: { given: given.required },
+  factory: ({ given }) => ({ all: given }),
+});
+
+/** The server of this machine has other settings now. */
+const learn = operation({
+  label: "projects.learn",
+  input: z.object({ all: z.custom<Projects>() }),
+  depends: { now },
+  run: ({ now }, { input: { all } }) => {
+    now.all = all;
+  },
+});
 
 const find = operation({
   label: "projects.find",
   input: z.object({ name: z.string() }),
-  depends: { all: all.required },
-  run: ({ all }, { input: { name } }): Project => {
+  depends: { now },
+  run: ({ now: { all } }, { input: { name } }): Project => {
     const project = Object.hasOwn(all, name) ? all[name] : undefined;
     if (!project) throw new Error(`There is no project "${name}" in turnyard.json.`);
     return project;
@@ -62,8 +84,8 @@ const pushes = ["git push", "push"];
 const rule = operation({
   label: "projects.rule",
   input: z.object({ project: z.string(), call: z.string() }),
-  depends: { all: all.required },
-  run: ({ all }, { input: { project, call } }): Rule => {
+  depends: { now },
+  run: ({ now: { all } }, { input: { project, call } }): Rule => {
     const own = Object.hasOwn(all, project) ? all[project] : undefined;
     if (!own) return "ask";
     if (call === "send") return own.children;
@@ -74,8 +96,8 @@ const rule = operation({
 /** What all projects need on a machine, each one once. */
 const needs = operation({
   label: "projects.needs",
-  depends: { all: all.required },
-  run: ({ all }) => {
+  depends: { now },
+  run: ({ now: { all } }) => {
     const each = Object.values(all);
     return {
       images: [...new Set(each.map((one) => one.image))],
@@ -84,8 +106,32 @@ const needs = operation({
   },
 });
 
+/** The machines of a project. One that is not in the list is only here, and its run says so. */
+const allowed = operation({
+  label: "projects.allowed",
+  input: z.object({ project: z.string() }),
+  depends: { now },
+  run: ({ now: { all } }, { input: { project } }): readonly string[] => {
+    const own = Object.hasOwn(all, project) ? all[project] : undefined;
+    return own?.machines ?? [HERE];
+  },
+});
+
+/** The projects of one machine. None: all that are known here. */
+const list = operation({
+  label: "projects.list",
+  input: z.object({ machine: z.optional(z.string()) }),
+  depends: { now },
+  run: ({ now: { all } }, { input: { machine } }): Projects =>
+    Object.fromEntries(
+      Object.entries(all).filter(
+        ([, { machines }]) => machine === undefined || machines.includes(machine),
+      ),
+    ),
+});
+
 export const projects = capsule({
   label: "projects",
-  config: { all: all.required },
-  exports: { find, rule, needs },
+  config: { all: given.required },
+  exports: { find, rule, needs, allowed, list, learn },
 });

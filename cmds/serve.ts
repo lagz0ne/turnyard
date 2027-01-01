@@ -30,6 +30,9 @@ import { saves } from "@/host/saves";
 import { tools } from "@/host/tools";
 import { warm } from "@/host/warm";
 import { wishes } from "@/host/wishes";
+import { linkGit } from "@/link/git";
+import { joins } from "@/link/joins";
+import { linkServer } from "@/link/server";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
 import { lock } from "@/stores/lock";
@@ -43,6 +46,7 @@ import { messages } from "@/surfaces/messages";
 import { pageDoor } from "@/surfaces/page-door";
 import { phones } from "@/surfaces/phones";
 import { harness } from "@/thread/harness";
+import { HERE } from "@/thread/numbers";
 import { traces } from "@/traces";
 
 import { envShape, SOURCE } from "./env";
@@ -115,7 +119,14 @@ await run(async ({ env, stdout, signal }) => {
     enter: plans.enter,
     pass: plans.pass,
   });
-  const payer = payers({ project: work.find, signIn: signIns.read });
+  const open = publicUrl ?? `http://127.0.0.1:${port}`;
+  const crew = joins({ file: join(home, "hosts.json"), url: open });
+  const payer = payers({
+    project: work.find,
+    list: work.list,
+    free: ["script"],
+    signIn: signIns.read,
+  });
   const core = harness({
     threads: store.threads,
     queue: store.queue,
@@ -124,13 +135,14 @@ await run(async ({ env, stdout, signal }) => {
     list: store.list,
     live: here.live,
     acts: [outside.act, origin.act],
-    hosts: { here: places },
+    allowed: work.allowed,
+    joined: crew.names,
     agent,
     rule: work.rule,
     choose: payer.choose,
   });
   const own = tools({
-    agents: payer.agents,
+    agents: core.agents,
     wish: wanted.tell,
     find: core.find,
     state: core.state,
@@ -186,12 +198,13 @@ await run(async ({ env, stdout, signal }) => {
   const coder = claude({ model, box: inside.open, kit: program.load });
   const other = codex({ model: codexModel, box: inside.open, program: second.load });
   const box = host({
-    name: "here",
+    name: HERE,
+    places,
+    offers: payer.offers,
     agents: [player.work, coder.work, other.work],
     save: safe.save,
     bring: safe.bring,
     listen: wanted.listen,
-    starts: core.hostStarts,
     next: core.next,
     wait: core.wait,
     read: core.read,
@@ -200,7 +213,7 @@ await run(async ({ env, stdout, signal }) => {
     now: core.now,
   });
   const looker = probe({
-    name: "here",
+    name: HERE,
     docker: tool.version,
     bwrap: fast.version,
     runner: runs,
@@ -220,7 +233,6 @@ await run(async ({ env, stdout, signal }) => {
     needs: work.needs,
     works: signIns.works,
   });
-  const open = publicUrl ?? `http://127.0.0.1:${port}`;
   const doors = phones({ file: join(home, "phones.json"), url: open, github: Boolean(person) });
   const hub = { api: "https://api.github.com", wire: fetch };
   const people = person
@@ -317,9 +329,35 @@ await run(async ({ env, stdout, signal }) => {
     why: core.why,
     hosts: core.machines,
     press: core.press,
+    addHost: crew.invite,
+    removeHost: crew.remove,
     invite: doors.invite,
     phones: doors.list,
     forget: doors.forget,
+  });
+  const gitDoor = linkGit({
+    home,
+    project: work.find,
+    store: place.store,
+    newest: place.newest,
+  });
+  const machines = linkServer({
+    join: crew.join,
+    known: crew.known,
+    allowed: work.allowed,
+    projects: work.list,
+    next: core.next,
+    wait: core.wait,
+    read: core.read,
+    says: core.hostSays,
+    grow: core.grow,
+    now: core.now,
+    looked: core.hostLooked,
+    pressed: core.pressed,
+    state: core.state,
+    find: core.find,
+    agents: core.agents,
+    git: gitDoor.serve,
   });
   const files = assets({
     files: {
@@ -332,7 +370,7 @@ await run(async ({ env, stdout, signal }) => {
     // Only this machine. A page or a phone comes in through your own proxy.
     hostname: "127.0.0.1",
     websocket: front,
-    handlers: [doors, ...people, files, calls],
+    handlers: [doors, ...people, files, machines, calls],
     pages: { "/*": index },
     paths: [
       "/in",
@@ -341,6 +379,7 @@ await run(async ({ env, stdout, signal }) => {
       ...(person ? ["/github", "/github/*"] : []),
       "/threads",
       "/threads/*",
+      "/link/*",
       "/hosts",
       "/hosts/*",
       "/phones",
@@ -372,6 +411,7 @@ await run(async ({ env, stdout, signal }) => {
       plans,
       signIns,
       payer,
+      crew,
       own,
       watched,
       inside,
@@ -383,6 +423,8 @@ await run(async ({ env, stdout, signal }) => {
       keeper,
       ...both,
       files,
+      gitDoor,
+      machines,
       calls,
     ],
   });

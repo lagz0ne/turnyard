@@ -9,6 +9,7 @@ You write tasks. Coding agents do them, one at a time in each thread. What needs
 - The page for your phone.
 - Tasks from the issues of your GitHub repositories.
 - An agent gives parts of its work to other agents, in new threads or old ones, and gets their results.
+- More than one machine, with one queue.
 
 See [SPEC.md](SPEC.md) for all steps.
 
@@ -193,6 +194,7 @@ turnyard hosts --look
 | `backup`     | Who pays when an account `ended`, or when a plan is `full`.                        | the turn waits       |
 | `hosts`      | What a container can reach over HTTPS. For another port: `"localhost:5432"`.       | `registry.npmjs.org` |
 | `base`       | What each new thread starts with: a command, and the files that name the packages. | only the code        |
+| `machines`   | Where its threads can work. `here` is the machine of the server.                   | `["here"]`           |
 | `push`       | `git push` of an agent: `ask` you, `yes` or `no`.                                  | `ask`                |
 | `children`   | An agent gives work to other threads: `ask` you, `yes` or `no`.                    | `ask`                |
 | `image`      | Its container. Start your own `FROM turnyard`, so that it has what an agent needs. | `turnyard`           |
@@ -208,6 +210,41 @@ turnyard hosts --look
 - **Subagents and background commands belong to the task.** You see each one start and end, and the steps of a subagent have its name in front. The task is done when they are done. What still runs ten minutes after the last words of the agent is stopped, and so is everything when the agent asks you something.
 - **Codex works alone:** it has no subagents here yet, and what still runs at its last words is stopped.
 - You cannot add your own MCP servers yet.
+
+## Work on more than one machine
+
+One server has the queue, the threads and the settings. Each other machine runs agents for it. It calls the server, so it needs no open port. The server needs an address over HTTPS, as for your phone below.
+
+**1. Name the machine in the project,** in `turnyard.json` on the server, and start the server again:
+
+```json
+"machines": ["here", "desk"]
+```
+
+**2. Ask the server for a code.** It works once, in the next 10 minutes:
+
+```sh
+turnyard hosts --add desk
+```
+
+**3. On the new machine,** install Turnyard, join, and sign in an account with the same name as in the project:
+
+```sh
+turnyard setup
+turnyard join https://<address> <code>
+turnyard login work
+turnyard host
+```
+
+- **A new thread goes to a machine that is free** and has an account for its agent. Or you name one: `turnyard send shop-3 --on desk "Fix the slow search"`.
+- **A thread stays on its machine,** because its files are there. A branch starts where the files of the old thread are. The threads that an agent starts can go to each machine of the project.
+- **`take` works between machines.** After each run, the files of the thread go to the server too. Git sends only what changed.
+- **The new machine needs no sign-in for Git.** It gets the code from the server. A push goes out from the server, after your yes. The machine never sees the address of the repository.
+- **Your model accounts stay where you signed in.** Each machine has its own, and the server does not get them.
+- **When a machine is off,** its threads wait, and `turnyard why` says so. When it is back, it goes on. You cannot move a thread to another machine yet.
+- `turnyard hosts` shows all machines. `turnyard hosts --remove desk` ends the key of one.
+- The server and the machines need the same version of their link. If not, the machine says so and gets no work. Then update the older one.
+- A proxy in front of the server must let large files through. Some stop at 100 MB.
 
 ## Use it from your phone
 
@@ -316,6 +353,8 @@ turnyard branch shop-1 shop-3 \
 | `TURNYARD_CODEX_MODEL`         | The model of Codex.                                          | its own choice     |
 | `TURNYARD_URL`, `TURNYARD_KEY` | A server in another place, for the command line.             | this machine       |
 
+`turnyard host` uses `TURNYARD_HOME`, `TURNYARD_PLACES`, `TURNYARD_RUNNER` and the two models on its own machine. All else comes from the server.
+
 The server reads `turnyard.json` when it starts. It makes a key in `key`, in its folder. Each call needs it.
 
 ## What is where
@@ -323,6 +362,7 @@ The server reads `turnyard.json` when it starts. It makes a key in `key`, in its
 - `src/thread/`: the rules of a thread. `decide` is one pure function.
 - `src/stores/`: memory and SQLite. Both pass the same tests.
 - `src/host/`: runs an agent for a thread: its folder, its container, and the gate.
+- `src/link/`: how another machine joins, gets its work, and sends its files.
 - `src/agents/`: Claude Code, Codex, and the script.
 - `image/`: what an agent finds in its container.
 - `src/page/`: the page: what it shows, and what it can do.

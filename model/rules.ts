@@ -40,6 +40,8 @@ type World = {
   sent: boolean[];
   runs: Run[];
   calls: { effect: string; task: number; until: number; did: boolean }[];
+  /** The machines that had an agent of it. Its files are there. */
+  machines: string[];
   late: Input | undefined;
   away: boolean;
   // The world outside, and how much can still go wrong.
@@ -74,6 +76,7 @@ const copy = (w: World): World => ({
   got: [...w.got],
   over: [...w.over],
   sent: [...w.sent],
+  machines: [...w.machines],
   runs: w.runs.map((run) => ({ ...run })),
   calls: w.calls.map((call) => ({ ...call })),
   pushes: [...w.pushes],
@@ -262,11 +265,16 @@ const next = (w: World, r: Rules): Next[] => {
       add("server: look", (c) => void say(c, r, { kind: "look" }));
     }
     if (wants(thread, w.now) && w.runs.length < 2) {
-      tell("host", { kind: "take", host: "h" }, (c, said) => {
-        if (said.kind !== "step") return;
-        const { n: lease } = said.thread.lease;
-        c.runs.push({ lease, age: 0, n: 0, at: c.got.length, on: true, ends: false, last: false });
-      });
+      // The other machine asks too, when the first one had it.
+      for (const host of w.machines.length ? ["h", "g"] : ["h"]) {
+        tell("host", { kind: "take", host }, (c, said) => {
+          if (said.kind !== "step") return;
+          const { n: lease } = said.thread.lease;
+          const fresh = { age: 0, n: 0, on: true, ends: false, last: false };
+          c.runs.push({ ...fresh, lease, at: c.got.length });
+          if (!c.machines.includes(host)) c.machines.push(host);
+        });
+      }
     }
     for (const [i, { did, effect }] of w.calls.entries()) {
       if (!did) continue;
@@ -360,6 +368,7 @@ const holds: Record<string, (w: World) => boolean> = {
     const work = w.work[taskNo(w.thread?.turn?.task.id ?? "t0")] ?? [];
     return !w.bad && w.got.every((item, i) => item === work[i]);
   },
+  "one machine has all its files": (w) => w.machines.length <= 1,
   "a push happens at most once": (w) => w.pushes.every((n) => n <= 1),
 };
 
@@ -499,6 +508,7 @@ const world = (work: Item[][], rule: Rule, cuts: number, stops: number): World =
   sent: work.map(() => false),
   runs: [],
   calls: [],
+  machines: [],
   late: undefined,
   away: false,
   pushes: work.map(() => 0),
@@ -533,6 +543,14 @@ const without: Record<string, Rules> = {
       const { thread } = a;
       if (!thread || a.input.kind !== "look") return ask(a);
       return ask({ ...a, thread: { ...thread, lease: { ...thread.lease, until: a.now } } });
+    },
+  },
+  "a thread stays on its machine": {
+    ...base,
+    decide: (a) => {
+      const { thread } = a;
+      if (!thread || a.input.kind !== "take") return ask(a);
+      return ask({ ...a, thread: { ...thread, home: a.input.host } });
     },
   },
   "another account waits for the next run": {

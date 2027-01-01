@@ -229,7 +229,7 @@ take({ from: "shop-1a", to: "shop-1" })
 | Git store of a project | One on each host. | Only the host program. |
 | Base | One for each set of packages, on the host. | Only the host program, once. |
 | Own layer | One for each thread, on a disk that lives longer than the container. | The agent. |
-| Saves | In the Git store, and as a small pack in the `files` slot. | Only the host program. |
+| Saves | In the Git store of the host, and in the one of our server. | Only the host program. |
 | Copies that you add, and what `give` hands out | In the `files` slot, under their hash. | The server. |
 
 ```ts
@@ -243,7 +243,6 @@ type Folder = {
 };
 type Save = {
   id: string; parent: string;
-  pack: string;     // in `files`
   left: string[];   // not saved
 };
 ```
@@ -261,7 +260,8 @@ type Save = {
 - `take` is a task. It works between two runs. During a run, only the agent itself can call it, as a tool.
 - Files that Git ignores are not in a save. A project can name some that must come along. The page says what stayed behind.
 - A host that has no base makes one from Git and the lock file. If this is slow, another host packs its base into one read-only file, and the new host mounts that.
-- Hosts do not talk to each other. A pack goes over our server.
+- Hosts do not talk to each other. Git brings each save to our server, and from there to the host that needs it. It sends only what the other side does not have. The server takes only saves and the commits of a push from a host. Nothing that is there can change or go away.
+- A save counts when the server has it too.
 - When a thread is deleted, its layer and its saves go. A base goes when nobody used it for 7 days.
 
 </details>
@@ -289,7 +289,8 @@ Each part can be exchanged. In tests, all of it runs in memory.
 | `tools` | Our own tools for the agents. |
 | `mediator` | The door to other MCP servers. |
 | `gate` | The door to the models and to Git. Also on a host. |
-| `files` | Packs and copies, in and out. |
+| `files` | Copies, in and out. |
+| `link` | How a host joins, gets its work, and sends its saves. |
 | `folder` | On a host: base, layer, save, take. |
 | `telemetry` | Traces, numbers and program logs. |
 | `page`, `api`, `slack`, `github`, `phone`, `webhook` | One for each surface. |
@@ -605,10 +606,17 @@ send({
 **You join a machine once. It calls us, so it needs no open port.**
 
 ```text
-$ turnyard join --code 7KQ2-M9 \
-    --places 3
+# on the server
+$ turnyard hosts --add desk
+
+# on the new machine
+$ turnyard join \
+    https://yard.example.com \
+    7KQ2-M9AB-C3DE
+$ turnyard host
 ```
 
+- The project names its machines. A new thread goes to the first one that is free, or to the one that you name.
 - Each thread has its own container on its host.
 - A thread stays on its host. You can move it: its last save and its words go to the new one.
 - If the host is off, the task waits and says so.
@@ -673,8 +681,10 @@ model
 | Too old | No. The page says "update it". | Goes on. |
 | Removed | Never. | Is lost. You can still read and move its threads. |
 
-- The host has its own key, and the server keeps only the hash. You choose its projects.
-- A new thread goes to a host with the project, the agent, the account and a free place.
+- The host has its own key, and the server keeps only the hash. A project names its hosts in `machines`, and a host sees only its projects.
+- The host gets the settings of its projects from our server, and their code too. So it needs no sign-in for Git. It never gets the address of a repository. A push goes out from the server.
+- The host and the server both say the version of their link. With two different ones, the host gets no work, and says so.
+- A new thread goes to a host with the project, the agent, the account and a free place. A branch goes to the host with the files of its origin. A child can go to each host of the project.
 - **Probe:** the sign of life comes with each beat. A look (version, sign-in, models, skills) comes at join, after an update, each 30 minutes, or when you press. Each line says that a part works, or what to do. It makes no model call and loads no settings of the project. A real try runs only when you press.
 
 **Two parts on each host, and each does one thing**

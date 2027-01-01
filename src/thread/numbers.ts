@@ -24,6 +24,10 @@ export const RESULT = 8000;
 export const TRIES = 5;
 /** The wait after the first failed try. It doubles each time. */
 export const RETRY = 10 * SECOND;
+/** The machine of the server. A thread from before machines had names is there. */
+export const HERE = "here";
+/** A host asks for work again after this time, and then it says what it can do. */
+export const ASK = 20 * SECOND;
 /** Places on a host, if the start file does not say another number. */
 export const PLACES = 3;
 /** How often the server looks for work that got lost between the stores. */

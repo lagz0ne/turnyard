@@ -26,6 +26,7 @@ type Sent = {
   notBefore?: number | undefined;
   project?: string | undefined;
   agent?: string | undefined;
+  on?: string | undefined;
 };
 
 const key = tag<string>({ label: "api.key" });
@@ -53,6 +54,14 @@ const whySlot = tag<Op<Promise<Why | undefined>, { thread: string }>>({ label: "
 const hostsSlot = tag<Op<Promise<Machines>, void>>({ label: "api.hosts" });
 
 const pressSlot = tag<Op<Promise<Machines>, void>>({ label: "api.press" });
+
+type Invited =
+  | { kind: "code"; url: string; code: string; until: number }
+  | { kind: "no"; why: string };
+
+const addHostSlot = tag<Op<Promise<Invited>, { name: string }>>({ label: "api.addHost" });
+
+const removeHostSlot = tag<Op<Promise<boolean>, { name: string }>>({ label: "api.removeHost" });
 
 const inviteSlot = tag<Op<{ link: string; until: number }, { name: string }>>({
   label: "api.invite",
@@ -107,6 +116,8 @@ const sentShape = z.object({
   notBefore: z.optional(z.number()),
   project: z.optional(z.string()),
   agent: z.optional(z.string()),
+  /** The machine for a new thread. */
+  on: z.optional(z.string()),
 });
 
 const send = operation({
@@ -232,6 +243,32 @@ const hosts = operation({
   run: async ({ hosts }) => Response.json(await hosts.run()),
 });
 
+/** A code for a new machine. */
+const addHost = operation({
+  label: "api.addOneHost",
+  input: asked,
+  depends: { add: addHostSlot.required, no },
+  run: async ({ add, no }, { input: { body } }) => {
+    const given = z.object({ name: z.string() }).safeParse(body);
+    if (!given.success) return no.run({ input: { status: 400, why: "It needs a name." } });
+
+    const got = await add.run({ input: given.data });
+    if (got.kind === "no") return no.run({ input: { status: 409, why: got.why } });
+    return Response.json(got);
+  },
+});
+
+const removeHost = operation({
+  label: "api.removeOneHost",
+  input: asked,
+  depends: { remove: removeHostSlot.required, no },
+  run: async ({ remove, no }, { input: { at } }) => {
+    const { host: name = "" } = at;
+    if (await remove.run({ input: { name } })) return Response.json({ name });
+    return no.run({ input: { status: 404, why: `There is no machine "${name}".` } });
+  },
+});
+
 const look = operation({
   label: "api.look",
   input: asked,
@@ -348,6 +385,8 @@ const routes: readonly (readonly [method: string, path: string, op: Route])[] = 
   ["POST", "/threads/:thread/go", go],
   ["GET", "/hosts", hosts],
   ["POST", "/hosts/look", look],
+  ["POST", "/hosts", addHost],
+  ["DELETE", "/hosts/:host", removeHost],
   ["GET", "/phones", phones],
   ["POST", "/phones", invite],
   ["DELETE", "/phones/:phone", forget],
@@ -402,6 +441,8 @@ export const api = capsule({
     why: whySlot.required,
     hosts: hostsSlot.required,
     press: pressSlot.required,
+    addHost: addHostSlot.required,
+    removeHost: removeHostSlot.required,
     invite: inviteSlot.required,
     phones: phonesSlot.required,
     forget: forgetSlot.required,

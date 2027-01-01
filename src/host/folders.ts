@@ -21,15 +21,21 @@ const onceSlot = tag<Once>({ label: "folders.once" });
 /** What makes the closed places of this server. */
 const runner = tag<"docker" | "bwrap">({ label: "folders.runner" });
 
+type Env = Readonly<Record<string, string | undefined>>;
+
+/** What Git gets in its environment. None: the same as this program. */
+const gitEnv = tag<Env | undefined>({ label: "folders.gitEnv", default: undefined });
+
 /** Git on this machine, with your settings and sign-in. */
 const git = operation({
   label: "folders.git",
   input: z.object({ args: z.array(z.string()) }),
-  run: async (_, { input: { args }, signal }) => {
+  depends: { gitEnv },
+  run: async ({ gitEnv }, { input: { args }, signal }) => {
     // With no answer to ask for, it fails and does not wait for a password. And it never throws an
     // old object away: the folder of a thread can still need it.
     const flags = ["-c", "core.askPass=true", "-c", "gc.auto=0", "-c", "maintenance.auto=false"];
-    const options = { signal, maxBuffer: 64 * 1024 * 1024 };
+    const options = { signal, env: gitEnv, maxBuffer: 64 * 1024 * 1024 };
     const { stdout } = await promisify(execFile)("git", [...flags, ...args], options).catch(
       (error: unknown) => {
         const said = z.object({ stderr: z.string() }).safeParse(error).data?.stderr.trim();
@@ -209,7 +215,7 @@ const openStores = operation({
 /** The store with the saves of a project. It reads the code of the repository too. */
 const store = operation({
   label: "folders.store",
-  input: z.object({ project: z.string(), repo: z.string() }),
+  input: z.object({ project: z.string(), repo: z.optional(z.string()) }),
   depends: { storesOf, openStores },
   run: async ({ storesOf, openStores }, { input }) => {
     const all = storesOf.run({ input });
@@ -395,6 +401,7 @@ export const folders = capsule({
     /** Runs a script in a container: files of an agent never meet the Git of this machine. */
     runner: runner.required,
     once: onceSlot.required,
+    gitEnv,
   },
   exports: { open, has, newest, store, git },
 });

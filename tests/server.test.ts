@@ -194,6 +194,7 @@ const seeded = async (seed: number) => {
     seed,
     rule: one("yes", "ask", "no"),
     places: one(1, 2),
+    machines: seed % 2 ? ["box"] : ["box", "ship"],
     cut: (call) => cuts.get(call),
   });
 
@@ -244,6 +245,12 @@ test(
         const says = all.filter((body) => body.kind === "text" && body.text === id);
         expect(starts, id).toHaveLength(1);
         expect(says.length, id).toBeLessThanOrEqual(1);
+      }
+
+      // A thread stays on the machine with its files.
+      for (const all of lines.values()) {
+        const hosts = all.filter((body) => body.kind === "run").map(({ host }) => host);
+        expect(new Set(hosts).size).toBeLessThanOrEqual(1);
       }
 
       const all = [...lines.values()].flat();

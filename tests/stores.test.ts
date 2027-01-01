@@ -137,15 +137,30 @@ describe.each(backends)("%s", (_, fresh) => {
 
   test("the queue gives the thread that waits longest, once", async () => {
     const { queue } = await (await fresh())();
-    await queue.push({ thread: "b", since: 20 });
-    await queue.push({ thread: "a", since: 10 });
-    await queue.push({ thread: "c", since: 30 });
-    await queue.push({ thread: "c", since: 5 });
+    await queue.push({ thread: "b", since: 20, lane: "x" });
+    await queue.push({ thread: "a", since: 10, lane: "x" });
+    await queue.push({ thread: "c", since: 30, lane: "x" });
+    await queue.push({ thread: "c", since: 5, lane: "x" });
 
-    expect(await queue.take()).toBe("c");
-    expect(await queue.take()).toBe("a");
-    expect(await queue.take()).toBe("b");
-    expect(await queue.take()).toBeUndefined();
+    expect(await queue.take(["x"])).toBe("c");
+    expect(await queue.take(["x"])).toBe("a");
+    expect(await queue.take(["x"])).toBe("b");
+    expect(await queue.take(["x"])).toBeUndefined();
+  });
+
+  test("the queue gives a thread only to who takes from its lane", async () => {
+    const { queue } = await (await fresh())();
+    await queue.push({ thread: "a", since: 10, lane: "x" });
+    await queue.push({ thread: "b", since: 20, lane: "y" });
+    await queue.push({ thread: "c", since: 30, lane: "z" });
+
+    expect(await queue.take([])).toBeUndefined();
+    expect(await queue.take(["y", "z"])).toBe("b");
+    // It wants another one now.
+    await queue.push({ thread: "a", since: 40, lane: "z" });
+    expect(await queue.take(["x"])).toBeUndefined();
+    expect(await queue.take(["y", "z"])).toBe("c");
+    expect(await queue.take(["y", "z"])).toBe("a");
   });
 
   test("a thread has one time, and it comes once", async () => {

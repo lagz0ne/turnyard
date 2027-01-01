@@ -1,0 +1,88 @@
+import { z } from "zod/mini";
+
+import { projectShape } from "@/host/projects";
+import { rowShape } from "@/stores/slots";
+import { askShape } from "@/thread/harness";
+import { factShape } from "@/thread/looks";
+import { lineShape, savedShape, threadShape, wordShape } from "@/thread/shapes";
+
+// What a machine and its server say to each other, as JSON over HTTPS. The machine asks, always.
+// The server never calls it, so the machine needs no open port.
+
+/** Both sides must speak the same one. It goes up when an old machine would not understand. */
+export const VERSION = "1";
+
+export const VERSION_HEADER = "x-turnyard-link";
+
+/** The server answers a call that waits after this time at the latest. A machine waits longer for
+ * it, so an answer is lost only when the network is. */
+export const LONG = 15_000;
+
+export const joinAnswer = z.object({ name: z.string(), key: z.string() });
+
+const inThread = { thread: z.string() };
+
+/** What each call says. */
+export const asks = {
+  /** `seen`: the settings that it has. */
+  next: z.extend(askShape, { seen: z.optional(z.string()) }),
+  wait: z.object({ ...inThread, rev: z.number() }),
+  read: z.object({ ...inThread, after: z.number(), most: z.optional(z.number()) }),
+  says: z.object({
+    ...inThread,
+    says: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("beat"), lease: z.number() }),
+      z.object({
+        kind: z.literal("write"),
+        lease: z.number(),
+        n: z.number(),
+        word: wordShape,
+      }),
+      z.object({
+        kind: z.literal("stopped"),
+        lease: z.number(),
+        saved: z.optional(savedShape),
+      }),
+    ]),
+  }),
+  grow: z.object({ ...inThread, text: z.string() }),
+  now: z.object({ ...inThread, text: z.string() }),
+  looked: z.object({ facts: z.array(factShape), press: z.number() }),
+  pressed: z.object({ after: z.number() }),
+  state: z.object(inThread),
+  find: z.object({ project: z.string() }),
+  agents: z.object({ project: z.string() }),
+};
+
+export type Call = keyof typeof asks;
+
+/** The projects of this machine. The code comes from the server too, so `repo` says only that there
+ * is one: its address, which can have a password in it, stays on the server. */
+export const settingsShape = z.record(z.string(), projectShape);
+
+export const nextAnswer = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("settings"), seen: z.string(), projects: settingsShape }),
+  z.object({ kind: z.literal("thread"), thread: threadShape }),
+  z.object({ kind: z.literal("none") }),
+]);
+
+export const threadAnswer = z.object({ thread: z.optional(threadShape) });
+
+export const linesAnswer = z.object({ lines: z.array(lineShape) });
+
+export const findAnswer = z.object({ rows: z.array(rowShape) });
+
+export const agentsAnswer = z.object({ agents: z.array(z.string()) });
+
+export const pressedAnswer = z.object({ press: z.number() });
+
+export const doneAnswer = z.object({});
+
+/** Why a call got nothing. */
+export const noAnswer = z.object({ why: z.string() });
+
+export const saysAnswer = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("step"), thread: threadShape }),
+  z.object({ kind: z.literal("same"), thread: threadShape }),
+  z.object({ kind: z.literal("no"), why: z.string(), thread: z.optional(threadShape) }),
+]);

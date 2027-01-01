@@ -31,6 +31,7 @@ export const newThread = operation({
     title: input.task.text.split("\n", 1).join("").slice(0, 60),
     project: input.project,
     agent: input.agent,
+    home: input.home,
     lease: { n: 0, until: 0, wrote: 0 },
     account: input.account,
     // Its first save goes on from there.

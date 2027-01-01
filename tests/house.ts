@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 
 import { serve, ws } from "@tinkered/bun";
 import { exits } from "@tinkered/cli/test";
-import { type Clock, createScope } from "@tinkered/core";
+import { type Clock, createScope, operation, type Scope } from "@tinkered/core";
 
 import { claude } from "@/agents/claude";
 import { kit } from "@/agents/claude/kit";
@@ -29,6 +29,9 @@ import { remote } from "@/host/remote";
 import { saves } from "@/host/saves";
 import { tools } from "@/host/tools";
 import { wishes } from "@/host/wishes";
+import { linkGit } from "@/link/git";
+import { joins } from "@/link/joins";
+import { linkServer } from "@/link/server";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
 import { memory } from "@/stores/memory";
@@ -42,6 +45,7 @@ import { pageDoor } from "@/surfaces/page-door";
 import { phones } from "@/surfaces/phones";
 import { harness } from "@/thread/harness";
 import { ALL, hintShape } from "@/thread/hint";
+import { HERE } from "@/thread/numbers";
 import type { Rule } from "@/thread/shapes";
 import { traces } from "@/traces";
 
@@ -63,12 +67,23 @@ type What = {
   more?: Record<string, string>;
   backup?: Project["backup"];
   children?: Rule;
+  machines?: string[];
 };
 
 const projectOf = (what: What) => {
   const { repo, hosts, image, base, backup, children, more = {}, rule: push = "yes" } = what;
   const accounts = ["work", ...Object.keys(more)];
-  return projectShape.parse({ repo, hosts, image, base, push, children, accounts, backup });
+  return projectShape.parse({
+    machines: what.machines ?? ["box"],
+    repo,
+    hosts,
+    image,
+    base,
+    push,
+    children,
+    accounts,
+    backup,
+  });
 };
 
 /** What the server talks to, outside of this machine. */
@@ -155,6 +170,18 @@ const makeFast = (
 /** Each test of a real agent runs with both: `RUNNER=bwrap bun run test`. */
 const RUNS = process.env.RUNNER === "bwrap" ? "bwrap" : "docker";
 
+/** Signs in before the machine starts: it says at its start what it can do. */
+export const signInAll = async (
+  before: Scope.Handle,
+  signIns: ReturnType<typeof accounts>,
+  secrets: Record<string, string>,
+) => {
+  for (const [name, token] of Object.entries(secrets)) {
+    await before.run(signIns.save, { input: { name, token } });
+  }
+  await before.close();
+};
+
 /** What makes the closed places, as `turnyard serve` chooses it. */
 export const makeRunner = (
   home: string,
@@ -188,6 +215,8 @@ export const makeHouse = async (
     backup?: Project["backup"];
     /** May an agent start threads? */
     children?: Rule;
+    /** The machines of its project. `box` is the one in the server. */
+    machines?: string[];
     /** How long background work can go on after the last words. */
     linger?: number;
     /** Our words reach the real Claude Code this much later. */
@@ -210,6 +239,14 @@ export const makeHouse = async (
   const outside = push({ file: join(home, "pushes.jsonl") });
   const player = script({ pace: options.pace ?? 0 });
   const work = projects({ all: { home: projectOf(options) } });
+  /** The machine of the server has the name "box" here. */
+  const allowed = operation({
+    label: "house.allowed",
+    input: work.allowed.input,
+    depends: { allowed: work.allowed },
+    run: ({ allowed }, { input }) =>
+      allowed.run({ input }).map((name) => (name === HERE ? "box" : name)),
+  });
   const machine = { PATH: process.env.PATH, ...options.docker };
   const { tool, fast, runs, runner } = makeRunner(home, machine, options.runner);
   const place = folders({ home, runner: runs, once: runner.once });
@@ -230,7 +267,13 @@ export const makeHouse = async (
   });
   const plans = codexPlan({ program: second.load, env: { ...machine, ...options.codex } });
   const signIns = accounts({ dir: join(home, "accounts"), enter: plans.enter, pass: plans.pass });
-  const payer = payers({ project: work.find, signIn: signIns.read });
+  const crew = joins({ file: join(home, "hosts.json"), url: "https://turnyard.example" });
+  const payer = payers({
+    project: work.find,
+    list: work.list,
+    free: ["script"],
+    signIn: signIns.read,
+  });
   const core = harness({
     threads: store.threads,
     queue: store.queue,
@@ -239,13 +282,14 @@ export const makeHouse = async (
     list: store.list,
     live: here.live,
     acts: [outside.act, origin.act],
-    hosts: { box: 1 },
+    allowed,
+    joined: crew.names,
     agent: usual,
     rule: work.rule,
     choose: payer.choose,
   });
   const own = tools({
-    agents: payer.agents,
+    agents: core.agents,
     wish: wanted.tell,
     find: core.find,
     state: core.state,
@@ -294,11 +338,12 @@ export const makeHouse = async (
   const other = codex({ box: inside.open, program: second.load });
   const box = host({
     name: "box",
+    places: 1,
+    offers: payer.offers,
     agents: [player.work, coder.work, other.work],
     save: safe.save,
     bring: safe.bring,
     listen: wanted.listen,
-    starts: core.hostStarts,
     next: core.next,
     wait: core.wait,
     read: core.read,
@@ -403,19 +448,46 @@ export const makeHouse = async (
     why: core.why,
     hosts: core.machines,
     press: core.press,
+    addHost: crew.invite,
+    removeHost: crew.remove,
     invite: doors.invite,
     phones: doors.list,
     forget: doors.forget,
+  });
+  const gitDoor = linkGit({
+    home,
+    project: work.find,
+    store: place.store,
+    newest: place.newest,
+  });
+  const machines = linkServer({
+    join: crew.join,
+    known: crew.known,
+    allowed,
+    projects: work.list,
+    next: core.next,
+    wait: core.wait,
+    read: core.read,
+    says: core.hostSays,
+    grow: core.grow,
+    now: core.now,
+    looked: core.hostLooked,
+    pressed: core.pressed,
+    state: core.state,
+    find: core.find,
+    agents: core.agents,
+    git: gitDoor.serve,
   });
   const door = serve({
     port: 0,
     hostname: "127.0.0.1",
     websocket: front,
-    handlers: [doors, ...people, calls],
+    handlers: [doors, ...people, machines, calls],
     paths: [
       "/in",
       "/github",
       "/github/*",
+      "/link/*",
       "/threads",
       "/threads/*",
       "/hosts",
@@ -446,6 +518,9 @@ export const makeHouse = async (
     plans,
     signIns,
     payer,
+    crew,
+    gitDoor,
+    machines,
     own,
     watched,
     inside,
@@ -460,12 +535,14 @@ export const makeHouse = async (
     ...both,
     calls,
   ];
+  const secrets = { work: options.token ?? TOKEN, ...options.more };
+  await signInAll(
+    await createScope({ capsules: [parts, second, plans, signIns] }).ready,
+    signIns,
+    secrets,
+  );
   const { clock } = options;
   const scope = await createScope(clock ? { capsules, clock } : { capsules }).ready;
-  const secrets = { work: options.token ?? TOKEN, ...options.more };
-  for (const [name, token] of Object.entries(secrets)) {
-    await scope.run(signIns.save, { input: { name, token } });
-  }
   const url = scope.resolve(serve.url).get()?.href ?? "";
   const does: string[] = [];
   scope.resolve(here.live).hear(ALL, (word) => {

@@ -34,6 +34,12 @@ const begin = async ({ asks = false } = {}) => {
         input: z.object({ project: z.string(), agent: z.string(), account: z.string() }),
         run: async (): Promise<string | undefined> => undefined,
       }),
+      allowed: operation({
+        label: "test.allowed",
+        input: z.object({ project: z.string() }),
+        run: () => [],
+      }),
+      joined: operation({ label: "test.joined", run: async () => [] }),
       agents: operation({
         label: "test.agents",
         input: z.object({ project: z.string() }),
@@ -58,7 +64,8 @@ const begin = async ({ asks = false } = {}) => {
     list: store.list,
     live: store.live,
     acts: [],
-    hosts: {},
+    allowed: around.allowed,
+    joined: around.joined,
     agent: "script",
     rule: around.rule,
     choose: around.choose,

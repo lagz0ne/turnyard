@@ -3,12 +3,19 @@ import { z } from "zod/mini";
 
 import type { Row } from "@/stores/slots";
 
-import { RESULT } from "./numbers";
+import { HERE, RESULT } from "./numbers";
 import type { Body, Child, Effect, End, Order, Step, Task, Thread } from "./shapes";
 
 // What the state of a thread means. Each one only reads.
 
 const at = z.object({ thread: z.custom<Thread>(), now: z.number() });
+
+/** The machine with the files of a thread. None: no machine had it yet. */
+export const homeOf = operation({
+  label: "thread.homeOf",
+  input: z.object({ thread: z.custom<Thread>() }),
+  run: (_, { input: { thread } }) => thread.home ?? (thread.lease.n > 0 ? HERE : undefined),
+});
 
 /** The task whose turn starts next. A task for later does not block the ones behind it. */
 export const nextTask = operation({

@@ -96,17 +96,21 @@ const queue = resource({
   label: "sqlite.queue",
   depends: { db },
   factory: ({ db }): Queue => {
-    db.run("CREATE TABLE IF NOT EXISTS queue (thread TEXT PRIMARY KEY, since INTEGER NOT NULL)");
-    const push = db.query(`INSERT INTO queue VALUES ($thread, $since)
-      ON CONFLICT DO UPDATE SET since = $since`);
-    const take = db.query(`DELETE FROM queue WHERE thread =
-      (SELECT thread FROM queue ORDER BY since, rowid LIMIT 1) RETURNING thread`);
+    // The one from before had no lanes. The threads fill this one again.
+    db.run("DROP TABLE IF EXISTS queue");
+    db.run(`CREATE TABLE IF NOT EXISTS wanted (thread TEXT PRIMARY KEY, since INTEGER NOT NULL,
+      lane TEXT NOT NULL)`);
+    const push = db.query(`INSERT INTO wanted VALUES ($thread, $since, $lane)
+      ON CONFLICT DO UPDATE SET since = $since, lane = $lane`);
+    const take = db.query(`DELETE FROM wanted WHERE thread =
+      (SELECT thread FROM wanted WHERE lane IN (SELECT value FROM json_each(?))
+      ORDER BY since, rowid LIMIT 1) RETURNING thread`);
 
     return {
       push: async (item) => {
         push.run(item);
       },
-      take: async () => z.nullable(threadRow).parse(take.get())?.thread,
+      take: async (lanes) => z.nullable(threadRow).parse(take.get(JSON.stringify(lanes)))?.thread,
     };
   },
 });

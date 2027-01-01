@@ -43,7 +43,12 @@ const begin = async (
   const work = projects({ all: settingsShape.parse({ projects: { shop } }).projects });
   const plans = codexPlan({ program: official.load, env });
   const signIns = accounts({ dir: join(home, "accounts"), enter: plans.enter, pass: plans.pass });
-  const payer = payers({ project: work.find, signIn: signIns.read });
+  const payer = payers({
+    project: work.find,
+    list: work.list,
+    free: ["script"],
+    signIn: signIns.read,
+  });
   const scope = await createScope({
     capsules: [exits({ file: process.env.TINKER_EXITS }), official, work, plans, signIns, payer],
   }).ready;
@@ -60,6 +65,7 @@ const begin = async (
       scope.run(payer.pick, { input: { project: "shop", agent, choice } }),
     choose: (account: string, agent = "claude", project = "shop") =>
       scope.run(payer.choose, { input: { project, agent, account } }),
+    offers: () => scope.run(payer.offers),
     hear: async (account: string, word: Word) => {
       const known = await scope.run(signIns.read, { input: { name: account } });
       await scope.run(payer.heard, { input: { account, signIn: known, word } });

@@ -4,8 +4,19 @@ import { z } from "zod/mini";
 import { openBell } from "@/stores/bell";
 import { limitsSlot, listSlot, liveSlot, queueSlot, threadsSlot, timersSlot } from "@/stores/slots";
 
-import { type Acted, actSlot, calls, change, type Changed, hosts } from "./change";
+import { type Acted, actSlot, calls, change, type Changed } from "./change";
 import { tellAll } from "./hint";
+import {
+  agentsOf,
+  allowedSlot,
+  chooseSlot,
+  greet,
+  heardOf,
+  joinedSlot,
+  lanesOf,
+  offerShape,
+  whyNot,
+} from "./hosts";
 import { hostLooked, machines, press, pressed } from "./looks";
 import { LEASE, REPAIR, SAVED } from "./numbers";
 import { relayRound } from "./relay";
@@ -23,15 +34,10 @@ import type {
   Thread,
   Word,
 } from "./shapes";
-import { rowOf } from "./view";
+import { homeOf, rowOf } from "./view";
 import { why } from "./why";
 
 // What the surfaces and the hosts can call.
-
-/** You choose this account for a thread. It answers why not, or nothing. */
-const chooseSlot = tag<
-  Operation.Handle<Promise<string | undefined>, { project: string; agent: string; account: string }>
->({ label: "harness.choose" });
 
 /** What you decided for the calls of a project. */
 const ruleSlot = tag<Operation.Handle<Rule, { project: string; call: string }>>({
@@ -51,6 +57,8 @@ const newTask = z.object({
   /** For a thread that is new. */
   project: z.optional(z.string()),
   agent: z.optional(z.string()),
+  /** The machine for it. None: for a branch the one of its origin, or else the first that can. */
+  on: z.optional(z.string()),
   /** Bring the work of this thread in first. With no words, that is all. */
   take: z.optional(z.string()),
   /** Makes a new thread that knows another one up to the end of this task. None: the last one. */
@@ -83,8 +91,8 @@ const closeOf = operation({
 const originOf = operation({
   label: "harness.originOf",
   input: z.object({ branch: z.custom<NonNullable<z.infer<typeof newTask>["branch"]>>() }),
-  depends: { threads: threadsSlot.required, closeOf },
-  run: async ({ threads, closeOf }, { input: { branch } }): Promise<Start | No> => {
+  depends: { threads: threadsSlot.required, closeOf, homeOf },
+  run: async ({ threads, closeOf, homeOf }, { input: { branch } }): Promise<Start | No> => {
     const { thread: id, after } = branch;
     const from = await threads.load(id);
     if (!from) return { kind: "no", why: `There is no thread "${id}".` };
@@ -102,6 +110,8 @@ const originOf = operation({
       kind: "start",
       project,
       agent,
+      // The session of its agent is there too.
+      home: homeOf.run({ input: { thread: from } }),
       origin: { thread: id, task: close.task, ...close.mark },
     };
   },
@@ -111,6 +121,7 @@ type Start = {
   readonly kind: "start";
   readonly project: string;
   readonly agent: string;
+  readonly home?: string | undefined;
   readonly origin?: Origin;
 };
 
@@ -174,6 +185,23 @@ const startOf = operation({
   },
 });
 
+/** The machine that you chose for a new thread. */
+const placeOf = operation({
+  label: "harness.placeOf",
+  input: z.object({ thread: z.string(), on: z.string(), start: z.custom<Start>() }),
+  depends: { threads: threadsSlot.required, allowed: allowedSlot.required },
+  run: async ({ threads, allowed }, { input: { thread, on, start } }): Promise<Start | No> => {
+    if (await threads.load(thread)) {
+      return { kind: "no", why: `"${thread}" is there already, and it stays on its machine.` };
+    }
+
+    const all = allowed.run({ input: { project: start.project } });
+    if (all.includes(on)) return { ...start, home: on };
+    const why = `The project "${start.project}" is not on "${on}". It is on: ${all.join(", ")}.`;
+    return { kind: "no", why };
+  },
+});
+
 /** Why nobody can do this task. */
 const wrongIn = operation({
   label: "harness.wrongIn",
@@ -187,17 +215,31 @@ const wrongIn = operation({
 
 type New = Extract<Input, { kind: "send" }>;
 
+/** Where the task starts: in the thread that is there, or in a new one, on the machine that it names. */
+const beginOf = operation({
+  label: "harness.beginOf",
+  input: newTask,
+  depends: { startOf, placeOf },
+  run: async ({ startOf, placeOf }, { input }) => {
+    const { thread, on } = input;
+    const start = await startOf.run({ input });
+    if (start.kind === "no" || on === undefined) return start;
+
+    return placeOf.run({ input: { thread, on, start } });
+  },
+});
+
 /** A task that the thread did not have, with all that must be fixed now. */
 const newOf = operation({
   label: "harness.newOf",
   input: newTask,
-  depends: { wrongIn, startOf, fromOf },
-  run: async ({ wrongIn, startOf, fromOf }, { input, clock }): Promise<New | No> => {
+  depends: { wrongIn, beginOf, fromOf },
+  run: async ({ wrongIn, beginOf, fromOf }, { input, clock }): Promise<New | No> => {
     const { id, by, text = "", take, how = "next", notBefore } = input;
     const wrong = wrongIn.run({ input });
     if (wrong) return { kind: "no", why: wrong };
 
-    const start = await startOf.run({ input });
+    const start = await beginOf.run({ input });
     if (start.kind === "no") return start;
 
     const task = { id, by, text, how, at: clock.currentTimeMillis(), notBefore };
@@ -231,12 +273,10 @@ export const send = operation({
 const refusal = operation({
   label: "harness.refusal",
   input: z.object({ thread: z.string(), account: z.string() }),
-  depends: { threads: threadsSlot.required, choose: chooseSlot.required },
-  run: async ({ threads, choose }, { input: { thread: id, account } }) => {
+  depends: { threads: threadsSlot.required, whyNot },
+  run: async ({ threads, whyNot }, { input: { thread: id, account } }) => {
     const thread = await threads.load(id);
-    if (!thread) return undefined;
-    const { project, agent } = thread;
-    return choose.run({ input: { project, agent, account } });
+    return thread && whyNot.run({ input: { thread, account } });
   },
 });
 
@@ -257,18 +297,18 @@ export const tell = operation({
 /** Takes the next thread for a host, when both are there: a thread and a free place. */
 const takeNext = operation({
   label: "harness.takeNext",
-  input: z.object({ host: z.string() }),
+  input: z.object({ host: z.string(), most: z.number() }),
   depends: {
     queue: queueSlot.required,
     limits: limitsSlot.required,
-    hosts: hosts.required,
+    lanesOf,
     change,
   },
-  run: async (deps, { input: { host }, clock }): Promise<Thread | undefined> => {
-    const { queue, limits, hosts, change } = deps;
-    const most = hosts[host] ?? 0;
+  run: async (deps, { input: { host, most }, clock }): Promise<Thread | undefined> => {
+    const { queue, limits, lanesOf, change } = deps;
+    const lanes = lanesOf.run({ input: { host } });
     while ((await limits.who(host)).length < most) {
-      const id = await queue.take();
+      const id = await queue.take(lanes);
       if (id === undefined) return undefined;
 
       // The place first: a host that starts again finds its old threads by their places.
@@ -283,16 +323,50 @@ const takeNext = operation({
   },
 });
 
+/** A host works on these threads only. It gives back each other one that it has here: it started
+ * again, or the answer with the thread got lost. */
+const giveBack = operation({
+  label: "harness.giveBack",
+  input: z.object({ host: z.string(), has: z.array(z.string()) }),
+  depends: { limits: limitsSlot.required, threads: threadsSlot.required, change },
+  run: async ({ limits, threads, change }, { input: { host, has } }) => {
+    for (const { who: id } of await limits.who(host)) {
+      if (has.includes(id)) continue;
+      const { lease } = (await threads.load(id)) ?? {};
+      if (lease?.host === host) {
+        await change.run({ input: { id, input: { kind: "stopped", lease: lease.n } } });
+      }
+      await limits.give({ name: host, who: id });
+    }
+  },
+});
+
+/** What a host says when it asks for work. */
+export const askShape = z.object({
+  places: z.number(),
+  /** What it can work on. */
+  offers: z.array(offerShape),
+  /** The threads that it works on now. */
+  has: z.array(z.string()),
+});
+
+export type Ask = z.infer<typeof askShape>;
+
 /** The next thread for a host. It waits for one until the signal ends. */
 export const next = operation({
   label: "harness.next",
-  input: z.object({ host: z.string(), until: z.instanceof(AbortSignal) }),
-  depends: { takeNext, openBell },
-  run: async ({ takeNext, openBell }, { input: { host, until } }): Promise<Thread | undefined> => {
+  input: z.extend(askShape, { host: z.string(), until: z.instanceof(AbortSignal) }),
+  depends: { greet, giveBack, takeNext, openBell },
+  run: async (deps, { input }): Promise<Thread | undefined> => {
+    const { greet, giveBack, takeNext, openBell } = deps;
+    const { host, places: most, offers, has, until } = input;
+    greet.run({ input: { host, places: most, offers } });
+    await giveBack.run({ input: { host, has } });
+
     const bell = openBell.run({ input: { topic: "work" } });
     try {
       while (!until.aborted) {
-        const thread = await takeNext.run({ input: { host } });
+        const thread = await takeNext.run({ input: { host, most } });
         if (thread) return thread;
 
         await bell.wait(REPAIR, until);
@@ -330,6 +404,11 @@ export type HostSays =
   | { readonly kind: "write"; readonly lease: number; readonly n: number; readonly word: Word }
   | { readonly kind: "stopped"; readonly lease: number; readonly saved?: Saved | undefined };
 
+/** What a host hears back. */
+export type HostHears =
+  | { readonly kind: "step" | "same"; readonly thread: Thread }
+  | { readonly kind: "no"; readonly why: string; readonly thread?: Thread | undefined };
+
 /** Text that still grows. Nobody keeps it: the whole of it comes as a line. */
 export const grow = operation({
   label: "harness.grow",
@@ -365,9 +444,10 @@ const ruleFor = operation({
 export const hostSays = operation({
   label: "harness.hostSays",
   input: z.object({ thread: z.string(), host: z.string(), says: z.custom<HostSays>() }),
-  depends: { change, ruleFor, limits: limitsSlot.required, hosts: hosts.required },
+  depends: { change, ruleFor, heardOf, limits: limitsSlot.required },
   run: async (deps, { input: { thread: id, host, says }, clock }): Promise<Changed> => {
-    const { change, ruleFor, limits, hosts } = deps;
+    const { change, ruleFor, heardOf, limits } = deps;
+    heardOf.run({ input: { host } });
     if (says.kind === "write") {
       const { word } = says;
       const rule = await ruleFor.run({ input: { thread: id, word } });
@@ -377,25 +457,10 @@ export const hostSays = operation({
     const got = await change.run({ input: { id, input: says } });
     if (says.kind === "beat" && got.kind === "step") {
       const until = clock.currentTimeMillis() + LEASE;
-      await limits.take({ name: host, who: id, until, most: hosts[host] ?? 0 });
+      // It works there, so it has its place, also when the host now has fewer.
+      await limits.take({ name: host, who: id, until, most: Infinity });
     }
     return got;
-  },
-});
-
-/** A host that starts has no agents: it gives back each thread that it had. */
-export const hostStarts = operation({
-  label: "harness.hostStarts",
-  input: z.object({ host: z.string() }),
-  depends: { limits: limitsSlot.required, threads: threadsSlot.required, change },
-  run: async ({ limits, threads, change }, { input: { host } }) => {
-    for (const { who: id } of await limits.who(host)) {
-      const { lease } = (await threads.load(id)) ?? {};
-      if (lease?.host === host) {
-        await change.run({ input: { id, input: { kind: "stopped", lease: lease.n } } });
-      }
-      await limits.give({ name: host, who: id });
-    }
   },
 });
 
@@ -516,10 +581,12 @@ export const harness = capsule({
     list: listSlot.required,
     /** Each makes the calls to the outside that it knows. */
     acts: actSlot.all,
-    hosts: hosts.required,
+    /** The machines that a project may use, and the ones that joined. */
+    allowed: allowedSlot.required,
+    joined: joinedSlot.required,
     agent: agent.required,
     rule: ruleSlot.required,
-    /** Can a thread have this account? */
+    /** Can a thread have this account on the machine of the server? */
     choose: chooseSlot.required,
   },
   exports: {
@@ -536,7 +603,7 @@ export const harness = capsule({
     now,
     row: rowOf,
     hostSays,
-    hostStarts,
+    agents: agentsOf,
     hostLooked,
     pressed,
     machines,

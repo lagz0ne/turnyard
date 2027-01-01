@@ -30,7 +30,7 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
       --now        for the agent that works now, not for the end of the list
       --at <time>  start it at this time, such as 02:00
       --id <id>    the same id twice is one task
-      --project <name>  --agent <claude|codex>  for a new thread
+      --project <name>  --agent <claude|codex>  --on <machine>  for a new thread
   turnyard take <from> <to> [<words>]  bring the work of one thread into another
       --wait
   turnyard branch <thread> <new> <words>
@@ -43,6 +43,9 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
   turnyard why <thread>                why does it wait?
   turnyard hosts [--look]              what works on each machine, and what is missing?
       --look       look now, not at the last look
+      --add <name>     a code for a new machine    --remove <name>  forget one
+  turnyard join <address> <code>       this machine works for that server
+  turnyard host                        start this machine, when it joined a server
   turnyard phone <name>                a link that signs in a phone or a computer, once
   turnyard phones [--forget <id>]      who is signed in to the page?
   turnyard read <thread> [--after <n>] all lines after line n
@@ -446,7 +449,7 @@ const changes = operation({
 
 const flag = z.optional(z.string());
 
-const sendFlags = z.object({ id: flag, at: flag, project: flag, agent: flag });
+const sendFlags = z.object({ id: flag, at: flag, project: flag, agent: flag, on: flag });
 
 /** Waits for a task that is in the thread now. */
 const waitSent = operation({
@@ -496,11 +499,11 @@ const send = operation({
   depends: { sendTask, timeOf },
   run: ({ sendTask, timeOf }, { input: { args, flags } }) => {
     const [thread = "", ...text] = args;
-    const { at, project, agent } = sendFlags.parse(flags);
+    const { at, project, agent, on } = sendFlags.parse(flags);
 
     const how = flags.now ? "now" : "next";
     const notBefore = at === undefined ? undefined : timeOf.run({ input: { text: at } });
-    const body = { text: text.join(" "), how, notBefore, project, agent };
+    const body = { text: text.join(" "), how, notBefore, project, agent, on };
     return sendTask.run({ input: { thread, body, flags } });
   },
 });
@@ -605,10 +608,34 @@ const list = operation({
 });
 
 /** The reason in words. */
+/** What stops a thread on one machine, and who has its places. */
+const showPlaces = operation({
+  label: "cli.showPlaces",
+  input: z.object({
+    host: z.object({
+      name: z.string(),
+      most: z.number(),
+      has: z.readonly(z.array(z.object({ id: z.string(), title: z.string() }))),
+      state: z.enum(["ready", "off", "cannot", "out"]),
+    }),
+  }),
+  run: (_, { input: { host } }) => {
+    const { name, most, has, state } = host;
+    if (state === "off") return [`  ${name}: it is off. Nobody heard it for some minutes.`];
+    if (state === "cannot") return [`  ${name}: it has no account for this agent.`];
+    if (state === "out") return [`  ${name}: it has the files, and the project does not name it.`];
+    return [
+      `  ${name}: ${has.length} of ${most} places taken`,
+      ...has.map(({ id, title }) => `    ${id}  ${title}`),
+    ];
+  },
+});
+
 const explain = operation({
   label: "cli.explain",
   input: z.object({ thread: z.string(), why: z.custom<Why>() }),
-  run: (_, { input: { thread, why } }): string[] => {
+  depends: { showPlaces },
+  run: ({ showPlaces }, { input: { thread, why } }): string[] => {
     const { reason, now } = why;
     const inSeconds = (at: number) => `${Math.max(0, Math.ceil((at - now) / 1000))} seconds`;
     switch (reason.kind) {
@@ -631,10 +658,7 @@ const explain = operation({
       case "place":
         return [
           "It waits for a free place.",
-          ...reason.hosts.flatMap(({ name, most, has }) => [
-            `  ${name}: ${has.length} of ${most} places taken`,
-            ...has.map(({ id, title }) => `    ${id}  ${title}`),
-          ]),
+          ...reason.hosts.flatMap((host) => showPlaces.run({ input: { host } })),
         ];
     }
   },
@@ -665,6 +689,8 @@ const hostShape = z.object({
   name: z.string(),
   most: z.number(),
   has: z.array(z.object({ id: z.string(), title: z.string() })),
+  off: z.boolean(),
+  heard: z.optional(z.number()),
   looked: z.optional(z.number()),
   facts: z.optional(z.array(factShape)),
 });
@@ -676,12 +702,12 @@ const showHost = operation({
   label: "cli.showHost",
   input: z.object({ now: z.number(), host: hostShape }),
   run: (_, { input: { now, host } }) => {
-    const { name, most, has, looked, facts = [] } = host;
+    const { name, most, has, off, looked, facts = [] } = host;
     const width = Math.max(0, ...facts.map((fact) => fact.name.length));
     const age = Math.round((now - (looked ?? now)) / 1000);
     const ago = age < 120 ? `${age} seconds` : `${Math.round(age / 60)} minutes`;
     return [
-      `${name}: ${has.length} of ${most} places taken`,
+      `${name}: ${off ? "it is off" : `${has.length} of ${most} places taken`}`,
       ...has.map(({ id, title }) => `    ${id}  ${title}`),
       looked === undefined ? "  It did not look yet." : `  ${ago} ago:`,
       ...facts.map((fact) => {
@@ -692,11 +718,47 @@ const showHost = operation({
   },
 });
 
+/** What you type on the new machine. */
+const addHost = operation({
+  label: "cli.addHost",
+  input: z.object({ name: z.string(), json: z.boolean() }),
+  depends: { call, print },
+  run: async ({ call, print }, { input: { name, json } }) => {
+    const got = await call.run({ input: { method: "POST", path: "/hosts", body: { name } } });
+    const sent = z
+      .object({ url: z.string(), code: z.string(), until: z.number() })
+      .parse(await got.json());
+
+    const until = new Date(sent.until).toLocaleTimeString();
+    const text = [
+      `On ${name}, run:`,
+      `  turnyard join ${sent.url} ${sent.code}`,
+      "  turnyard host",
+      `The code works once, until ${until}.`,
+      `Then name "${name}" in the "machines" of a project, in turnyard.json.`,
+    ].join("\n");
+    print.run({ input: { text: json ? JSON.stringify(sent) : text } });
+    return 0;
+  },
+});
+
 const hosts = operation({
   label: "cli.hosts",
   input: words,
-  depends: { call, showHost, print },
-  run: async ({ call, showHost, print }, { input: { flags } }) => {
+  depends: { call, pathOf, addHost, showHost, print },
+  run: async ({ call, pathOf, addHost, showHost, print }, { input: { flags } }) => {
+    if (typeof flags.add === "string") {
+      return addHost.run({ input: { name: flags.add, json: Boolean(flags.json) } });
+    }
+    if (typeof flags.remove === "string") {
+      const path = pathOf.run({ input: { parts: ["hosts", flags.remove] } });
+      await call.run({ input: { method: "DELETE", path } });
+      if (!flags.json) {
+        print.run({ input: { text: `${flags.remove} can not work here any more.` } });
+      }
+      return 0;
+    }
+
     const press = { method: "POST", path: "/hosts/look" };
     const got = await call.run({ input: flags.look ? press : { path: "/hosts" } });
     const { now, hosts } = hostsShape.parse(await got.json());
@@ -885,14 +947,23 @@ const json = yes;
 const commands = {
   send: {
     least: 2,
-    options: { wait: yes, now: yes, at: text, id: text, project: text, agent: text, json },
+    options: {
+      wait: yes,
+      now: yes,
+      at: text,
+      id: text,
+      project: text,
+      agent: text,
+      on: text,
+      json,
+    },
   },
   take: { least: 2, options: { wait: yes, id: text, json } },
   branch: { least: 3, options: { after: text, wait: yes, id: text, json } },
   answer: { least: 2, options: { wait: yes, json } },
   list: { least: 0, options: { project: text, json } },
   why: { least: 1, options: { json } },
-  hosts: { least: 0, options: { look: yes, json } },
+  hosts: { least: 0, options: { look: yes, add: text, remove: text, json } },
   phone: { least: 1, options: { json } },
   phones: { least: 0, options: { forget: text, json } },
   read: { least: 1, options: { after: text, follow: yes, json } },

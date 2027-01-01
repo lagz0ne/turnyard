@@ -1,8 +1,7 @@
 import { operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { Changed } from "@/thread/change";
-import type { HostSays } from "@/thread/harness";
+import type { HostHears, HostSays } from "@/thread/harness";
 import { BEAT, EARLY, LEASE } from "@/thread/numbers";
 import type { Line, Saved, Thread, Word } from "@/thread/shapes";
 
@@ -10,7 +9,7 @@ import type { Line, Saved, Thread, Word } from "@/thread/shapes";
 // an answer, and stops its agent before the server can give the thread to another host.
 
 export const saysSlot = tag<
-  Operation.Handle<Promise<Changed>, { thread: string; host: string; says: HostSays }>
+  Operation.Handle<Promise<HostHears>, { thread: string; host: string; says: HostSays }>
 >({ label: "host.says" });
 
 export const waitSlot = tag<
@@ -81,7 +80,7 @@ export const openLease = operation({
       change = Promise.withResolvers<void>();
     };
 
-    const once = async (word: HostSays): Promise<Changed | undefined> => {
+    const once = async (word: HostSays): Promise<HostHears | undefined> => {
       const sent = clock.currentTimeMillis();
       const got = await says.settle({ input: { thread: id, host, says: word } });
       if (got.status !== "success") return undefined;

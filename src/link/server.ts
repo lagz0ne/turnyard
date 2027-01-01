@@ -1,0 +1,389 @@
+import type { Handler } from "@tinkered/bun";
+import { capsule, operation, tag, type Operation, type Scope } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import type { Projects } from "@/host/projects";
+import type { Row } from "@/stores/slots";
+import type { Ask, HostHears, HostSays } from "@/thread/harness";
+import type { Fact } from "@/thread/looks";
+import type { Line, Thread } from "@/thread/shapes";
+import { homeOf } from "@/thread/view";
+
+import { asks, type Call, LONG, VERSION, VERSION_HEADER } from "./contract";
+
+// The server's side of the link. Each call names its machine by its key, and never in words. A
+// machine reaches only the projects that name it, and writes only to the threads that it has.
+
+type Op<T, I> = Operation.Handle<T, I>;
+
+const joinSlot = tag<Op<Promise<{ name: string; key: string } | undefined>, { code: string }>>({
+  label: "link.join",
+});
+
+const knownSlot = tag<Op<Promise<string | undefined>, { header: string | null }>>({
+  label: "link.known",
+});
+
+const allowedSlot = tag<Op<readonly string[], { project: string }>>({ label: "link.allowed" });
+
+const projectsSlot = tag<Op<Projects, { machine?: string | undefined }>>({
+  label: "link.projects",
+});
+
+const nextSlot = tag<Op<Promise<Thread | undefined>, Ask & { host: string; until: AbortSignal }>>({
+  label: "link.next",
+});
+
+const waitSlot = tag<
+  Op<Promise<Thread | undefined>, { thread: string; rev: number; until: AbortSignal }>
+>({ label: "link.wait" });
+
+const readSlot = tag<
+  Op<Promise<readonly Line[]>, { thread: string; after: number; most?: number | undefined }>
+>({ label: "link.read" });
+
+const saysSlot = tag<Op<Promise<HostHears>, { thread: string; host: string; says: HostSays }>>({
+  label: "link.says",
+});
+
+const growSlot = tag<Op<Promise<void>, { thread: string; text: string }>>({ label: "link.grow" });
+
+const nowSlot = tag<Op<Promise<void>, { thread: string; text: string }>>({ label: "link.now" });
+
+const lookedSlot = tag<Op<Promise<void>, { host: string; facts: Fact[]; press: number }>>({
+  label: "link.looked",
+});
+
+const pressedSlot = tag<
+  Op<Promise<number>, { host: string; after: number; most: number; until: AbortSignal }>
+>({ label: "link.pressed" });
+
+const stateSlot = tag<Op<Promise<Thread | undefined>, { thread: string }>>({ label: "link.state" });
+
+const findSlot = tag<Op<Promise<readonly Row[]>, { project?: string | undefined }>>({
+  label: "link.find",
+});
+
+const agentsSlot = tag<Op<Promise<string[]>, { project: string }>>({ label: "link.agents" });
+
+const gitSlot = tag<
+  Op<Promise<Response | undefined>, { request: Request; project: string; rest: string[] }>
+>({ label: "link.git" });
+
+type Asked = { readonly host: string; readonly body: unknown; readonly until: AbortSignal };
+
+const asked = z.custom<Asked>();
+
+const no = operation({
+  label: "link.no",
+  input: z.object({ status: z.number(), why: z.string() }),
+  run: (_, { input: { status, why } }) => Response.json({ why }, { status }),
+});
+
+/** This machine may see the project. */
+const maySee = operation({
+  label: "link.maySee",
+  input: z.object({ host: z.string(), project: z.string() }),
+  depends: { allowed: allowedSlot.required },
+  run: ({ allowed }, { input: { host, project } }) =>
+    allowed.run({ input: { project } }).includes(host),
+});
+
+/** A thread, as far as this machine may see it. */
+const seen = operation({
+  label: "link.seen",
+  input: z.object({ host: z.string(), thread: z.string() }),
+  depends: { state: stateSlot.required, maySee },
+  run: async ({ state, maySee }, { input: { host, thread: id } }) => {
+    const thread = await state.run({ input: { thread: id } });
+    return thread && maySee.run({ input: { host, project: thread.project } }) ? thread : undefined;
+  },
+});
+
+/** The thread is on this machine, also when the project does not name it any more: what is at work
+ * ends there. */
+const has = operation({
+  label: "link.has",
+  input: z.object({ host: z.string(), thread: z.string() }),
+  depends: { state: stateSlot.required, homeOf },
+  run: async ({ state, homeOf }, { input: { host, thread: id } }) => {
+    const thread = await state.run({ input: { thread: id } });
+    return thread !== undefined && homeOf.run({ input: { thread } }) === host;
+  },
+});
+
+/** The settings of a machine, with a name that is new when they are. */
+const settingsOf = operation({
+  label: "link.settingsOf",
+  input: z.object({ host: z.string() }),
+  depends: { projects: projectsSlot.required },
+  run: ({ projects }, { input: { host } }) => {
+    const all = Object.entries(projects.run({ input: { machine: host } })).map(
+      ([name, { repo, ...more }]) => [name, repo === undefined ? more : { ...more, repo: "here" }],
+    );
+    const text = JSON.stringify(Object.fromEntries(all));
+    const seen = new Bun.CryptoHasher("sha256").update(text).digest("hex");
+    return { seen, projects: z.record(z.string(), z.json()).parse(JSON.parse(text)) };
+  },
+});
+
+const next = operation({
+  label: "link.callNext",
+  input: asked,
+  depends: { settingsOf, next: nextSlot.required },
+  run: async ({ settingsOf, next }, { input: { host, body, until } }) => {
+    const { seen, ...ask } = asks.next.parse(body);
+    const settings = settingsOf.run({ input: { host } });
+    if (settings.seen !== seen) return Response.json({ kind: "settings", ...settings });
+
+    const thread = await next.run({ input: { ...ask, host, until } });
+    return Response.json(thread ? { kind: "thread", thread } : { kind: "none" });
+  },
+});
+
+const wait = operation({
+  label: "link.callWait",
+  input: asked,
+  depends: { has, wait: waitSlot.required },
+  run: async ({ has, wait }, { input: { host, body, until } }) => {
+    const { thread, rev } = asks.wait.parse(body);
+    if (!(await has.run({ input: { host, thread } }))) return Response.json({});
+    return Response.json({ thread: await wait.run({ input: { thread, rev, until } }) });
+  },
+});
+
+const read = operation({
+  label: "link.callRead",
+  input: asked,
+  depends: { seen, read: readSlot.required },
+  run: async ({ seen, read }, { input: { host, body } }) => {
+    const input = asks.read.parse(body);
+    const there = await seen.run({ input: { host, thread: input.thread } });
+    return Response.json({ lines: there ? await read.run({ input }) : [] });
+  },
+});
+
+const says = operation({
+  label: "link.callSays",
+  input: asked,
+  depends: { has, says: saysSlot.required },
+  run: async ({ has, says }, { input: { host, body } }) => {
+    const input = asks.says.parse(body);
+    if (!(await has.run({ input: { host, thread: input.thread } }))) {
+      return Response.json({ kind: "no", why: "This thread is not on this machine." });
+    }
+    return Response.json(await says.run({ input: { ...input, host } }));
+  },
+});
+
+const grow = operation({
+  label: "link.callGrow",
+  input: asked,
+  depends: { has, grow: growSlot.required },
+  run: async ({ has, grow }, { input: { host, body } }) => {
+    const input = asks.grow.parse(body);
+    if (await has.run({ input: { host, thread: input.thread } })) await grow.run({ input });
+    return Response.json({});
+  },
+});
+
+const now = operation({
+  label: "link.callNow",
+  input: asked,
+  depends: { has, now: nowSlot.required },
+  run: async ({ has, now }, { input: { host, body } }) => {
+    const input = asks.now.parse(body);
+    if (await has.run({ input: { host, thread: input.thread } })) await now.run({ input });
+    return Response.json({});
+  },
+});
+
+const looked = operation({
+  label: "link.callLooked",
+  input: asked,
+  depends: { looked: lookedSlot.required },
+  run: async ({ looked }, { input: { host, body } }) => {
+    await looked.run({ input: { ...asks.looked.parse(body), host } });
+    return Response.json({});
+  },
+});
+
+const pressed = operation({
+  label: "link.callPressed",
+  input: asked,
+  depends: { pressed: pressedSlot.required },
+  run: async ({ pressed }, { input: { host, body, until } }) => {
+    const { after } = asks.pressed.parse(body);
+    return Response.json({
+      press: await pressed.run({ input: { host, after, most: LONG, until } }),
+    });
+  },
+});
+
+const state = operation({
+  label: "link.callState",
+  input: asked,
+  depends: { seen },
+  run: async ({ seen }, { input: { host, body } }) => {
+    const { thread } = asks.state.parse(body);
+    return Response.json({ thread: await seen.run({ input: { host, thread } }) });
+  },
+});
+
+const find = operation({
+  label: "link.callFind",
+  input: asked,
+  depends: { maySee, find: findSlot.required },
+  run: async ({ maySee, find }, { input: { host, body } }) => {
+    const { project } = asks.find.parse(body);
+    const may = maySee.run({ input: { host, project } });
+    return Response.json({ rows: may ? await find.run({ input: { project } }) : [] });
+  },
+});
+
+const agents = operation({
+  label: "link.callAgents",
+  input: asked,
+  depends: { maySee, agents: agentsSlot.required },
+  run: async ({ maySee, agents }, { input: { host, body } }) => {
+    const { project } = asks.agents.parse(body);
+    const may = maySee.run({ input: { host, project } });
+    return Response.json({ agents: may ? await agents.run({ input: { project } }) : [] });
+  },
+});
+
+const calls: Readonly<Record<Call, Op<Promise<Response>, Asked>>> = {
+  next,
+  wait,
+  read,
+  says,
+  grow,
+  now,
+  looked,
+  pressed,
+  state,
+  find,
+  agents,
+};
+
+const callShape = z.keyof(z.object(asks));
+
+/** One call, with its words. */
+const callOne = operation({
+  label: "link.callOne",
+  input: z.object({
+    host: z.string(),
+    name: z.string(),
+    request: z.instanceof(Request),
+    closing: z.instanceof(AbortSignal),
+  }),
+  depends: { ...calls, no },
+  run: async (deps, { input: { host, name, request, closing } }) => {
+    const call = callShape.safeParse(name);
+    if (!call.success) {
+      return deps.no.run({ input: { status: 404, why: "There is no such call." } });
+    }
+
+    // No JSON at all is a wrong word too.
+    const body: unknown = await request.json().catch(() => undefined);
+    if (!asks[call.data].safeParse(body).success) {
+      return deps.no.run({ input: { status: 400, why: "These are not the words of this call." } });
+    }
+
+    const until = AbortSignal.any([request.signal, closing, AbortSignal.timeout(LONG)]);
+    return deps[call.data].run({ input: { host, body, until } });
+  },
+});
+
+/** Git for one project. */
+const callGit = operation({
+  label: "link.callGit",
+  input: z.object({
+    host: z.string(),
+    request: z.instanceof(Request),
+    project: z.string(),
+    rest: z.array(z.string()),
+  }),
+  depends: { maySee, git: gitSlot.required, no },
+  run: async ({ maySee, git, no }, { input: { host, request, project, rest } }) => {
+    const may = maySee.run({ input: { host, project } });
+    const got = may ? await git.run({ input: { request, project, rest } }) : undefined;
+    return got ?? no.run({ input: { status: 404, why: "There is no such repository." } });
+  },
+});
+
+/** A new machine with its code. */
+const callJoin = operation({
+  label: "link.callJoin",
+  input: z.object({ header: z.nullable(z.string()) }),
+  depends: { join: joinSlot.required, no },
+  run: async ({ join, no }, { input: { header } }) => {
+    const code = header?.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
+    const got = await join.run({ input: { code } });
+    if (got) return Response.json(got);
+    return no.run({
+      input: { status: 403, why: "This code is over, or someone used it. Ask for a new one." },
+    });
+  },
+});
+
+export const linkServer = capsule({
+  label: "link",
+  config: {
+    join: joinSlot.required,
+    /** The machine that has a key. */
+    known: knownSlot.required,
+    allowed: allowedSlot.required,
+    projects: projectsSlot.required,
+    next: nextSlot.required,
+    wait: waitSlot.required,
+    read: readSlot.required,
+    says: saysSlot.required,
+    grow: growSlot.required,
+    now: nowSlot.required,
+    looked: lookedSlot.required,
+    pressed: pressedSlot.required,
+    state: stateSlot.required,
+    find: findSlot.required,
+    agents: agentsSlot.required,
+    git: gitSlot.required,
+  },
+  hooks: {
+    async start({ config, next, closing, log }): Promise<Handler> {
+      await next();
+
+      const answerTo = async (request: Request, scope: Scope.Handle, parts: readonly string[]) => {
+        const say = (status: number, why: string) => scope.run(no, { input: { status, why } });
+        const [name = "", project = "", ...rest] = parts;
+        const header = request.headers.get("authorization");
+        // Git does not know our version, and its own protocol has one.
+        if (name !== "git" && request.headers.get(VERSION_HEADER) !== VERSION) {
+          return say(426, "This machine and its server have different versions of Turnyard.");
+        }
+        if (name === "join") return scope.run(callJoin, { input: { header } });
+
+        // Before anything of the body is read.
+        const host = await scope.run(config.known, { input: { header } });
+        if (host === undefined) return say(401, "The server does not know this machine.");
+        if (name === "git") return scope.run(callGit, { input: { host, request, project, rest } });
+        return scope.run(callOne, { input: { host, name, request, closing } });
+      };
+
+      return {
+        fetch: async (request, scope) => {
+          const [, first, ...parts] = new URL(request.url).pathname.split("/");
+          if (first !== "link") return undefined;
+          try {
+            return await answerTo(request, scope, parts.map(decodeURIComponent));
+          } catch (error) {
+            if (error instanceof URIError) {
+              return Response.json({ why: "This is not a path." }, { status: 400 });
+            }
+            log.error("link: a call broke", { call: parts[0] ?? "" });
+            return Response.json({ why: "The server had a fault." }, { status: 500 });
+          }
+        },
+      };
+    },
+  },
+});
