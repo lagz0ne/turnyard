@@ -1,12 +1,14 @@
 {
   "name": "turnyard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "bin": {
     "turnyard": "cmds/turnyard.ts"
   },
   "type": "module",
   "scripts": {
+    "smoke": "bun tests/smoke.ts dist/turnyard",
+    "build": "bun compile --aot-allow-code-from-disk --external @anthropic-ai/claude-agent-sdk cmds/turnyard.ts --outfile dist/turnyard",
     "start": "bun cmds/turnyard.ts serve",
     "test": "bun --bun vp test run",
     "model": "bun model/rules.ts",

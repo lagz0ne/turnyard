@@ -7,6 +7,7 @@ import { exits } from "@tinkered/cli/test";
 import { type Clock, createScope } from "@tinkered/core";
 
 import { claude } from "@/agents/claude";
+import { kit } from "@/agents/claude/kit";
 import { push } from "@/agents/push";
 import { script } from "@/agents/script";
 import { host } from "@/host";
@@ -111,7 +112,8 @@ export const makeHouse = async (
     place: place.open,
     gate: watched.open,
   });
-  const coder = claude({ box: inside.open });
+  const program = kit({});
+  const coder = claude({ box: inside.open, kit: program.load });
   const core = harness({
     threads: store.threads,
     queue: store.queue,
@@ -173,6 +175,7 @@ export const makeHouse = async (
     signIns,
     watched,
     inside,
+    program,
     coder,
     box,
     calls,

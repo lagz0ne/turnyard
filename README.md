@@ -2,22 +2,27 @@
 
 You write tasks. Coding agents do them, one at a time in each thread. What needs you comes back to you.
 
-**Built:** the core, the API and the command line (step 1), and the first part of step 2: the real Claude Code, in a container for each thread, with a gate that keeps your sign-in, and a save of its files after each run, and a Git push that waits for your yes. A shared base and subagents come next. See [SPEC.md](SPEC.md) for all steps.
+**Built:** the core, the API and the command line (step 1), and the first part of step 2: the real Claude Code, in a container for each thread, with a gate that keeps your sign-in, a save of its files after each run, and a Git push that waits for your yes. A shared base and subagents come next. See [SPEC.md](SPEC.md) for all steps.
+
+## Install
+
+For Linux (Intel or ARM) and a Mac with Apple silicon:
+
+```sh
+curl -fsSL https://github.com/lagz0ne/turnyard/releases/latest/download/install.sh | sh
+```
+
+It puts one file in `~/.local/bin`. Or run it from the source, with [Bun](https://bun.sh) 1.5: `bun install`, then `alias turnyard="bun $PWD/cmds/turnyard.ts"`.
 
 ## Try it
 
-You need [Bun](https://bun.sh) 1.5.
-
 ```sh
-bun install
-bun cmds/turnyard.ts serve
+turnyard serve
 ```
 
 In a second terminal:
 
 ```sh
-alias turnyard="bun $PWD/cmds/turnyard.ts"
-
 turnyard send shop --wait \
   "ask Which? | red | blue; push main"
 turnyard answer shop 2 --wait
@@ -36,10 +41,10 @@ turnyard help
 
 You need Linux, Git, Docker and a Claude API key. Run the server as a normal user, not as root.
 
-**1. Make the image.** An agent finds Git, Node, Bun, Python and ripgrep in it:
+**1. Set it up.** This gets the original Claude Code from npm, because our file does not have it in it. It also makes the image of the containers, with Git, Node, Bun, Python and ripgrep:
 
 ```sh
-docker build -t turnyard image
+turnyard setup
 ```
 
 **2. Sign in once.** Paste an API key from the [Claude Console](https://platform.claude.com/):
@@ -66,8 +71,7 @@ It takes the token of `claude setup-token` too, for your own plan on your own ma
 **4. Start.** A thread is in the project `home` if you do not say `--project`:
 
 ```sh
-TURNYARD_AGENT=claude \
-  bun cmds/turnyard.ts serve
+TURNYARD_AGENT=claude turnyard serve
 
 turnyard send shop --wait \
   "Fix the slow search"

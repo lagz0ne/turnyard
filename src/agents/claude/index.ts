@@ -2,12 +2,11 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 
-import {
-  type HookCallback,
-  type HookJSONOutput,
-  type Options,
-  query,
-  type SDKUserMessage,
+import type {
+  HookCallback,
+  HookJSONOutput,
+  Options,
+  SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
@@ -17,6 +16,7 @@ import type { Box } from "@/host/boxes";
 import type { Line, Task, Thread } from "@/thread/shapes";
 
 import { hear, type Hearing } from "./hear";
+import type { Kit } from "./kit";
 import { answersFor } from "./person";
 
 // Claude Code as an agent: the real program in a container, by its Agent SDK. It keeps its own
@@ -29,6 +29,8 @@ const model = tag<string | undefined>({ label: "claude.model", default: undefine
 const boxSlot = tag<Operation.Handle<Promise<Box>, { thread: Thread }>>({
   label: "claude.box",
 });
+
+const kitSlot = tag<Operation.Handle<Promise<Kit>, void>>({ label: "claude.kit" });
 
 /** What it must know about this place. */
 const about = operation({
@@ -205,7 +207,7 @@ const optionsOf = operation({
 });
 
 type Program = {
-  readonly messages: ReturnType<typeof query>;
+  readonly messages: ReturnType<Kit["query"]>;
   readonly tell: (task: Task, note?: string) => Promise<void>;
   readonly say: (text: string) => Promise<void>;
 };
@@ -217,18 +219,20 @@ const start = operation({
     options: z.custom<Options>(),
     hearing: z.custom<Hearing>(),
     box: z.custom<Box>(),
+    kit: z.custom<Kit>(),
     until: z.instanceof(AbortSignal),
   }),
   depends: { wordId },
-  run: ({ wordId }, { input: { thread, options, hearing, box, until } }): Program => {
+  run: ({ wordId }, { input: { thread, options, hearing, box, kit, until } }): Program => {
     const words = new TransformStream<SDKUserMessage, SDKUserMessage>(undefined, undefined, {
       highWaterMark: Infinity,
     });
     const into = words.writable.getWriter();
-    const messages = query({
+    const messages = kit.query({
       prompt: words.readable,
       options: {
         ...options,
+        pathToClaudeCodeExecutable: kit.program,
         spawnClaudeCodeProcess: (program) => box.start(program),
       },
     });
@@ -345,10 +349,20 @@ const converse = operation({
 const play = operation({
   label: "claude.play",
   input: z.custom<Job>(),
-  depends: { box: boxSlot.required, findSession, startOf, optionsOf, start, brief, converse },
+  depends: {
+    box: boxSlot.required,
+    kit: kitSlot.required,
+    findSession,
+    startOf,
+    optionsOf,
+    start,
+    brief,
+    converse,
+  },
   run: async function* (deps, { input, random }): AsyncGenerator<Said, void, Heard> {
     const { thread, lines, until } = input;
     const { session = random.uuid() } = thread;
+    const kit = await deps.kit.run();
     const box = await deps.box.run({ input: { thread } });
     try {
       const known = await deps.findSession.run({ input: { state: box.state, session } });
@@ -369,7 +383,7 @@ const play = operation({
         input: { box, lines, hearing, start },
       });
       const program = deps.start.run({
-        input: { thread: thread.id, options, hearing, box, until },
+        input: { thread: thread.id, options, hearing, box, kit, until },
       });
       const briefing = deps.brief.settle({
         input: { program, thread: thread.id, lines, known: known?.text ?? "" },
@@ -395,6 +409,8 @@ export const claude = capsule({
     model,
     /** Opens a container for a run. */
     box: boxSlot.required,
+    /** Claude Code itself. */
+    kit: kitSlot.required,
   },
   exports: { work },
 });

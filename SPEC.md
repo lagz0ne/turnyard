@@ -892,7 +892,7 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | Step | What is in it | Done when |
 |---|---|---|
 | 1 | `decide`, the slots in memory and SQLite, API, command line, a scripted agent, traces in a file, `why`. | The seeded test passes with each cut. |
-| 2 | One repository, one host, a container for each thread, base, layer, save, take, the gate for models and Git, the probe, subagents, branches. | A kill at any time loses nothing. |
+| 2 | One repository, one host, a container for each thread, base, layer, save, take, the gate for models and Git, the probe, subagents, branches, one program file with `setup`. | A kill at any time loses nothing. |
 | 3 | List, thread, waiting tasks, links and copies, parts, sign-in. | You use it from your phone. |
 | 4 | Phone messages, then one bridge: Slack or GitHub. | You close the page and wait. |
 | 5 | Codex with CLIProxyAPI, ACP, child threads, a project chat and a mission as surfaces, a second host, files between hosts, moving a thread, the account switch, other MCP servers, the terminal app. | One day of work on two hosts. |

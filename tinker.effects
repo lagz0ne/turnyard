@@ -151,6 +151,16 @@ harness.wait value writes{}
 harness.why value writes{}
 harness.wrongIn value writes{}
 host.run value writes{}
+kit.fetchPart value writes{}
+kit.find value writes{}
+kit.fromSource value writes{}
+kit.install new writes{}
+kit.install source writes{}
+kit.install there writes{}
+kit.isThere value writes{}
+kit.load value writes{}
+kit.parts value writes{}
+kit.place value writes{}
 lease.isMine value writes{}
 lease.open value writes{}
 projects.find value writes{}

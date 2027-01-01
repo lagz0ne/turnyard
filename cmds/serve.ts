@@ -3,9 +3,11 @@ import { join } from "node:path";
 
 import { run, serve } from "@tinkered/bun";
 import { createScope } from "@tinkered/core";
+import packages from "root/bun.lock" with { type: "text" };
 import { z } from "zod/mini";
 
 import { claude } from "@/agents/claude";
+import { kit } from "@/agents/claude/kit";
 import { push } from "@/agents/push";
 import { script } from "@/agents/script";
 import { host } from "@/host";
@@ -86,7 +88,15 @@ await run(async ({ env, stdout, signal }) => {
     place: place.open,
     gate: watched.open,
   });
-  const coder = claude({ model, box: inside.open });
+  const packed = {
+    // Only the program file needs a place for it: `bun install` has it in the source.
+    dir: Bun.isStandaloneExecutable ? join(home, "claude-code") : undefined,
+    lock: packages,
+  };
+  const finder = kit(packed);
+  const code = await createScope({ signal, capsules: [finder] }).run(finder.find, { signal });
+  const program = kit({ ...packed, given: code && (await import(code)) });
+  const coder = claude({ model, box: inside.open, kit: program.load });
   const core = harness({
     threads: store.threads,
     queue: store.queue,
@@ -150,6 +160,7 @@ await run(async ({ env, stdout, signal }) => {
       signIns,
       watched,
       inside,
+      program,
       coder,
       box,
       calls,

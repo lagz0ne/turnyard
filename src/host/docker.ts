@@ -71,7 +71,7 @@ const ready = operation({
     const found = await command.run({ input: { args: ["images", "--quiet", image] } });
 
     if (found) return;
-    throw new Error(`There is no image "${image}". For ours: docker build -t turnyard image`);
+    throw new Error(`There is no image "${image}". For ours, run: turnyard setup`);
   },
 });
 

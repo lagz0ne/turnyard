@@ -39,13 +39,13 @@ claude.hearResult exits{value} faults{} reads{} writes{} calls{claude.release} u
 claude.newsOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map .findLastIndex .findLast .findLast || if} own{2} depth{1} reach{0} weight{2}
 claude.noteOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map .find || if ?:(||)} own{4} depth{1} reach{0} weight{4}
 claude.optionsOf exits{value} faults{} reads{} writes{} calls{claude.about,claude.guard} uses{} needs{} tables{} tree{fn(claude.guard) ?: claude.about fn} own{1} depth{4} reach{4} weight{28}
-claude.play exits{value} faults{?} reads{} writes{} calls{claude.brief,claude.converse,claude.findSession,claude.optionsOf,claude.start,claude.startOf,slot:claude.box} uses{} needs{await,given,random} tables{} tree{slot:claude.box claude.findSession claude.startOf claude.optionsOf claude.start claude.brief ?? claude.converse} own{0} depth{5} reach{24} weight{153}
+claude.play exits{value} faults{?} reads{} writes{} calls{claude.brief,claude.converse,claude.findSession,claude.optionsOf,claude.start,claude.startOf,slot:claude.box,slot:claude.kit} uses{} needs{await,given,random} tables{} tree{slot:claude.kit slot:claude.box claude.findSession claude.startOf claude.optionsOf claude.start claude.brief ?? claude.converse} own{0} depth{5} reach{25} weight{153}
 claude.release exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 claude.shortOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.find ?:} own{1} depth{1} reach{0} weight{1}
-claude.start exits{value} faults{} reads{} writes{} calls{claude.wordId} uses{} needs{@anthropic-ai/claude-agent-sdk,await,given,page} tables{} tree{fn fn(.catch) if fn fn(claude.wordId) fn} own{1} depth{2} reach{1} weight{2}
+claude.start exits{value} faults{} reads{} writes{} calls{claude.wordId} uses{} needs{await,given,page} tables{} tree{fn fn(.catch) if fn fn(claude.wordId) fn} own{1} depth{2} reach{1} weight{2}
 claude.startOf exits{value} faults{} reads{} writes{} calls{claude.copyOrigin} uses{} needs{await} tables{} tree{if ?? || if claude.copyOrigin if} own{4} depth{2} reach{2} weight{9}
 claude.wordId exits{value} faults{} reads{} writes{} calls{} uses{} needs{node} tables{} tree{} own{0} depth{0} reach{0} weight{0}
-claude.work exits{value} faults{} reads{} writes{} calls{claude.play} uses{} needs{} tables{} tree{?:(claude.play)} own{1} depth{6} reach{25} weight{227}
+claude.work exits{value} faults{} reads{} writes{} calls{claude.play} uses{} needs{} tables{} tree{?:(claude.play)} own{1} depth{6} reach{26} weight{228}
 cli.afterOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? || if} own{2} depth{1} reach{0} weight{2}
 cli.answer exits{value} faults{} reads{} writes{} calls{cli.call,cli.changes,cli.pathOf,cli.print,cli.waitFor} uses{} needs{await} tables{} tree{cli.call cli.pathOf if cli.changes if(cli.waitFor) if(cli.print)} own{3} depth{5} reach{11} weight{109}
 cli.branch exits{value} faults{} reads{} writes{} calls{cli.doneTask,cli.sendTask} uses{} needs{await} tables{} tree{?:(cli.doneTask) cli.sendTask} own{1} depth{5} reach{14} weight{130}
@@ -133,6 +133,14 @@ harness.wait exits{value} faults{} reads{} writes{} calls{stores.openBell} uses{
 harness.why exits{value} faults{} reads{} writes{} calls{why.ownReason,why.places} uses{?} needs{await,clock,given} tables{} tree{if why.ownReason ??(why.places) .findLast ?:} own{2} depth{2} reach{5} weight{16}
 harness.wrongIn exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&& if || if} own{4} depth{1} reach{0} weight{4}
 host.run exits{value} faults{} reads{} writes{} calls{lease.open,run.saveAfter,run.whyOf,run.workWith} uses{} needs{await,given,log,obs} tables{} tree{lease.open run.workWith ?? if ?:(run.whyOf) run.saveAfter && if} own{4} depth{4} reach{19} weight{119}
+kit.fetchPart exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given,node,signal} tables{} tree{|| if for if} own{4} depth{1} reach{0} weight{4}
+kit.find exits{value} faults{} reads{} writes{} calls{kit.isThere,kit.place} uses{} needs{await} tables{} tree{kit.place if kit.isThere ?:} own{2} depth{2} reach{3} weight{6}
+kit.fromSource exits{value} faults{} reads{} writes{} calls{} uses{module:claude-agent-sdk} needs{await} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+kit.install exits{new,source,there} faults{} reads{} writes{} calls{kit.fetchPart,kit.isThere,kit.parts,kit.place} uses{} needs{await,node} tables{} tree{kit.place if kit.isThere if kit.parts .map(kit.fetchPart)} own{2} depth{2} reach{4} weight{14}
+kit.isThere exits{value} faults{} reads{} writes{} calls{} uses{} needs{node} tables{} tree{.then .then} own{0} depth{1} reach{0} weight{0}
+kit.load exits{value} faults{} reads{} writes{} calls{kit.fromSource,kit.place} uses{} needs{await} tables{} tree{kit.place if(kit.fromSource) if} own{2} depth{2} reach{3} weight{7}
+kit.parts exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map(??(.find) ?? ?? || if)} own{3} depth{2} reach{0} weight{3}
+kit.place exits{value} faults{} reads{} writes{} calls{kit.parts} uses{} needs{} tables{} tree{if ??(kit.parts)} own{1} depth{2} reach{1} weight{4}
 lease.isMine exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&&} own{1} depth{0} reach{0} weight{1}
 lease.open exits{value} faults{?} reads{} writes{} calls{lease.isMine,slot:host.says,slot:host.wait} uses{} needs{await,bun,clock,given,page} tables{} tree{fn(.catch) fn(if lease.isMine if) fn(slot:host.says if if && if if) fn(.catch) fn(inTurn(while(if))) fn(while(inTurn ?:)) fn(while(slot:host.wait if else)) fn(while(if else)) fn fn(Promise(.addEventListener if) && while) fn(inTurn(for(if))) fn} own{50} depth{4} reach{3} weight{55}
 projects.find exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?: if} own{2} depth{1} reach{0} weight{2}
@@ -220,13 +228,14 @@ wishes.tell exits{value} faults{} reads{} writes{} calls{} uses{wishes.runs} nee
 capsule accounts exports{read=accounts.read,save=accounts.save} governs{} config{dir} hooks{}
 capsule api exports{} governs{} config{find,follow,key,read,send,state,tell,why} hooks{start}
 capsule boxes exports{open=boxes.open} governs{} config{command,door,env,flags,gate,place,project,ready} hooks{}
-capsule claude exports{work=claude.work} governs{} config{box,model} hooks{}
+capsule claude exports{work=claude.work} governs{} config{box,kit,model} hooks{}
 capsule cli exports{command=cli.command} governs{} config{by,key,stderr,stdout,terminal,url,wire} hooks{}
 capsule docker exports{command=docker.command,flags=docker.flags,once=docker.once,ready=docker.ready} governs{} config{env,home} hooks{}
 capsule folders exports{git=folders.git,has=folders.has,open=folders.open,store=folders.store} governs{} config{home,once} hooks{}
 capsule gate exports{open=gate.open} governs{} config{dir,git,provider,token,wire} hooks{}
 capsule harness exports{find=harness.find,follow=harness.follow,grow=harness.grow,hostSays=harness.hostSays,hostStarts=harness.hostStarts,next=harness.next,read=harness.read,send=harness.send,state=harness.state,tell=harness.tell,wait=harness.wait,why=harness.why} governs{} config{acts,agent,hosts,limits,list,live,queue,rule,threads,timers} hooks{start}
 capsule host exports{} governs{} config{agents,bring,grow,listen,name,next,read,save,says,starts,wait} hooks{start}
+capsule kit exports{find=kit.find,install=kit.install,load=kit.load} governs{} config{arch,dir,given,lock,registry,wire} hooks{}
 capsule lock exports{} governs{} config{file} hooks{start}
 capsule memory exports{limits=memory.limits,list=memory.list,live=memory.live,queue=memory.queue,threads=memory.threads,timers=memory.timers} governs{} config{yard} hooks{}
 capsule projects exports{find=projects.find,rule=projects.rule} governs{} config{all} hooks{}
@@ -245,4 +254,4 @@ hook traces#start reads{} writes{} runs{traces.clean,traces.save} wraps{} uses{}
 outside . files{1} lines{36}
 outside docs files{10} lines{699}
 outside model files{16} lines{1581}
-outside tests files{14} lines{2402}
+outside tests files{16} lines{2566}

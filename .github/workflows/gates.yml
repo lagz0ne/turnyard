@@ -1,10 +1,12 @@
 name: gates
 
-# Each push to main gets one verdict.
+# Each push to main gets one verdict. A good one with a new version becomes a release.
 
 on:
   push:
     branches: [main]
+  # The day that the repository becomes public, it gets its first release.
+  public:
   workflow_dispatch:
 
 permissions:
@@ -29,3 +31,70 @@ jobs:
       - run: bun run check:plain
       # The rules of a thread, in each order of events.
       - run: bun run model
+
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      new: ${{ steps.look.outputs.new }}
+      version: ${{ steps.look.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(jq -r .version package.json)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          tags="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name')"
+          if echo "$tags" | grep -qx "v$version"; then echo "new=no"; else echo "new=yes"; fi >> "$GITHUB_OUTPUT"
+
+  # Bun makes machine code only for the system that it runs on. So each system makes its own file.
+  file:
+    needs: version
+    if: needs.version.outputs.new == 'yes' && (!github.event.repository.private || github.event_name == 'workflow_dispatch')
+    strategy:
+      matrix:
+        include:
+          - { on: ubuntu-latest, name: turnyard-linux-x64, agent: claude }
+          - { on: ubuntu-24.04-arm, name: turnyard-linux-arm64, agent: claude }
+          - { on: macos-15, name: turnyard-darwin-arm64, agent: script }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Bun 1.5.0
+        run: npm install --global --allow-scripts=bun bun@1.5.0
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      # As you would use it. On Linux with the real Claude Code, and a model that plays a script.
+      - run: bun run smoke ${{ matrix.agent }}
+      - run: mv dist/turnyard dist/${{ matrix.name }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ matrix.name }}
+          path: dist/${{ matrix.name }}
+          retention-days: 3
+
+  release:
+    needs: [check, version, file]
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: dist
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          (cd dist && sha256sum turnyard-* > SHA256SUMS)
+          gh release create "v$VERSION" dist/* install.sh \
+            --target "$GITHUB_SHA" \
+            --title "Turnyard $VERSION" \
+            --notes-file "docs/releases/$VERSION.md"
