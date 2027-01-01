@@ -357,9 +357,15 @@ export const api = capsule({
 
       const answerTo = async (request: Request, scope: Scope.Handle) => {
         const url = new URL(request.url);
-        const found = scope.run(match, {
+        const got = scope.settle(match, {
           input: { method: request.method, path: url.pathname },
         });
+        // A bad path is the fault of the caller: as a value, it does not mark this server as failed.
+        if (got.status !== "success") {
+          return Response.json({ why: "This is not JSON, or not a path." }, { status: 400 });
+        }
+
+        const found = got.value;
         if (!found) return Response.json({ why: "There is no such call." }, { status: 404 });
 
         const header = request.headers.get("authorization");
@@ -378,7 +384,7 @@ export const api = capsule({
           try {
             return await answerTo(request, scope);
           } catch (error) {
-            if (error instanceof SyntaxError || error instanceof URIError) {
+            if (error instanceof SyntaxError) {
               return Response.json({ why: "This is not JSON, or not a path." }, { status: 400 });
             }
             log.error("api: a call broke", { path: new URL(request.url).pathname });

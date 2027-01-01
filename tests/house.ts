@@ -269,6 +269,10 @@ export const makeHouse = async (
       );
       return files.join("");
     },
-    close: () => scope.close(),
+    // A fault that somebody handled must not mark the server as failed: it would show at the stop.
+    close: async () => {
+      const end = await scope.close();
+      if (end.status === "failed") throw end.error;
+    },
   };
 };

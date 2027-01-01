@@ -104,16 +104,15 @@ const factOf = operation({
       () => undefined,
     );
 
-    try {
-      const text = await Promise.race([askPart.run({ input: { part }, signal: until }), late]);
-      return text === undefined
-        ? { name, ok: false, text: "It does not answer." }
-        : { name, ok: true, text };
-    } catch (error) {
-      return { name, ok: false, text: error instanceof Error ? error.message : "It failed." };
-    } finally {
-      over.abort();
-    }
+    // `settle`: a part that is missing is an answer, not a fault of this server.
+    const asked = askPart.settle({ input: { part }, signal: until });
+    const got = await Promise.race([asked, late]);
+    over.abort();
+
+    if (got?.status === "success") return { name, ok: true, text: got.value };
+    if (got?.status !== "failed") return { name, ok: false, text: "It does not answer." };
+    const { error } = got;
+    return { name, ok: false, text: error instanceof Error ? error.message : "It failed." };
   },
 });
 

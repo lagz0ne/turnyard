@@ -180,8 +180,8 @@ kit.place exits{value} faults{} reads{} writes{} calls{kit.parts} uses{} needs{}
 lease.isMine exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&&} own{1} depth{0} reach{0} weight{1}
 lease.open exits{value} faults{?} reads{} writes{} calls{lease.isMine,slot:host.says,slot:host.wait} uses{} needs{await,bun,clock,given,page} tables{} tree{fn(.catch) fn(if lease.isMine if) fn(slot:host.says if if && if if) fn(.catch) fn(inTurn(while(if))) fn(while(inTurn ?:)) fn(while(slot:host.wait if else)) fn(while(if else)) fn fn(Promise(.addEventListener if) && while) fn(inTurn(for(if))) fn} own{50} depth{4} reach{3} weight{55}
 probe.askPart exits{value} faults{?} reads{} writes{} calls{probe.lookAccount,slot:probe.agent,slot:probe.docker,slot:probe.image} uses{} needs{signal} tables{} tree{switch(case(slot:probe.docker) case(slot:probe.agent) case(slot:probe.image) case(probe.lookAccount))} own{1} depth{2} reach{5} weight{10}
-probe.factOf exits{value} faults{} reads{} writes{} calls{probe.askPart} uses{} needs{await,clock,page,signal} tables{} tree{?: .then .then probe.askPart ?: catch(?:)} own{5} depth{2} reach{6} weight{15}
-probe.look exits{value} faults{?} reads{} writes{} calls{probe.factOf,slot:probe.needs} uses{} needs{} tables{} tree{slot:probe.needs .map .map .map(probe.factOf)} own{0} depth{3} reach{8} weight{29}
+probe.factOf exits{value} faults{} reads{} writes{} calls{probe.askPart} uses{} needs{await,clock,page,signal} tables{} tree{?: .then .then probe.askPart if if ?:} own{4} depth{2} reach{6} weight{14}
+probe.look exits{value} faults{?} reads{} writes{} calls{probe.factOf,slot:probe.needs} uses{} needs{} tables{} tree{slot:probe.needs .map .map .map(probe.factOf)} own{0} depth{3} reach{8} weight{28}
 probe.lookAccount exits{value} faults{?} reads{} writes{} calls{slot:probe.signIn} uses{} needs{await,given,page,signal} tables{} tree{slot:probe.signIn if .catch if} own{2} depth{1} reach{1} weight{2}
 projects.find exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?: if} own{2} depth{1} reach{0} weight{2}
 projects.needs exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map .map} own{0} depth{1} reach{0} weight{0}
@@ -298,4 +298,4 @@ hook traces#start reads{} writes{} runs{traces.clean,traces.save} wraps{} uses{}
 outside . files{1} lines{36}
 outside docs files{10} lines{699}
 outside model files{16} lines{1581}
-outside tests files{19} lines{2949}
+outside tests files{19} lines{2956}
