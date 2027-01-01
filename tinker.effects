@@ -145,8 +145,11 @@ claude.answersFor open writes{}
 claude.brief value writes{}
 claude.converse value writes{}
 claude.copyOrigin value writes{}
+claude.filesOf value writes{}
 claude.findSession value writes{}
+claude.freeName value writes{}
 claude.guard value writes{}
+claude.hasWords value writes{}
 claude.hear value writes{}
 claude.hearBegin value writes{}
 claude.hearBeside value writes{}

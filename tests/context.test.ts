@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { afterEach, expect, test } from "vite-plus/test";
@@ -101,6 +101,24 @@ test("when its session is lost, the agent gets the text of the thread", slow, as
   const { out } = await send("a", "say Once more");
   expect(out).toContain("(starts)");
   expect(model.heard().split("your session is lost")).toHaveLength(2);
+});
+
+test("a session that broke before its first message starts again", slow, async () => {
+  const { model, house, send } = await begin();
+  await send("a", "say One");
+  // The program makes the file first, and writes the messages a moment later.
+  const all = join(house.home, "agents/a/.claude/projects");
+  const names = await readdir(all, { recursive: true });
+  const file = join(all, names.find((name) => name.endsWith(".jsonl")) ?? "");
+  const text = await readFile(file, "utf8");
+  await writeFile(file, text.slice(0, text.indexOf('{"parentUuid"')));
+
+  const { code, out } = await send("a", "say Two");
+
+  expect(code).toBe(0);
+  expect(out).toContain("- done. Two");
+  expect(out).not.toContain("(try");
+  expect(model.heard()).toContain("You: One");
 });
 
 test("a branch gets the text of its origin when that session is lost", slow, async () => {

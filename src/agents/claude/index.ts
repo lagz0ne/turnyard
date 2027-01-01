@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 
 import type {
@@ -61,18 +61,51 @@ const wordId = operation({
   },
 });
 
+/** The program makes the file of a session first, and writes the messages a moment later. When it
+ * broke between the two, it cannot go on with this session, and it does not start one with the same
+ * name. */
+const hasWords = operation({
+  label: "claude.hasWords",
+  input: z.string(),
+  run: (_, { input }) => /^\{.*"type":"user","message":/m.test(input),
+});
+
+/** Each file that a session has in this home folder. */
+const filesOf = operation({
+  label: "claude.filesOf",
+  input: z.object({ state: z.string(), session: z.string() }),
+  run: async (_, { input: { state, session } }) => {
+    const all = join(state, ".claude", "projects");
+    const files: { file: string; text: string }[] = [];
+    for (const project of await readdir(all).catch(() => [])) {
+      const file = join(all, project, `${session}.jsonl`);
+      const text = await readFile(file, "utf8").catch(() => undefined);
+      if (text !== undefined) files.push({ file, text });
+    }
+    return files;
+  },
+});
+
 /** The file of a session. None: this home folder has no such session. */
 const findSession = operation({
   label: "claude.findSession",
   input: z.object({ state: z.string(), session: z.string() }),
-  run: async (_, { input: { state, session } }) => {
-    const all = join(state, ".claude", "projects");
-    for (const project of await readdir(all).catch(() => [])) {
-      const file = join(project, `${session}.jsonl`);
-      const text = await readFile(join(all, file), "utf8").catch(() => "");
-      if (text) return { file: join(all, file), text };
+  depends: { filesOf, hasWords },
+  run: async ({ filesOf, hasWords }, { input }) => {
+    const files = await filesOf.run({ input });
+    return files.find(({ text }) => hasWords.run({ input: text }));
+  },
+});
+
+/** Takes away what is left of a session with no words, so that its name is free. */
+const freeName = operation({
+  label: "claude.freeName",
+  input: z.object({ state: z.string(), session: z.string() }),
+  depends: { filesOf, hasWords },
+  run: async ({ filesOf, hasWords }, { input }) => {
+    for (const { file, text } of await filesOf.run({ input })) {
+      if (!hasWords.run({ input: text })) await rm(file, { force: true });
     }
-    return undefined;
   },
 });
 
@@ -105,9 +138,11 @@ const startOf = operation({
     session: z.string(),
     old: z.boolean(),
   }),
-  depends: { copyOrigin },
-  run: async ({ copyOrigin }, { input: { box, thread, session, old } }) => {
+  depends: { copyOrigin, freeName },
+  run: async ({ copyOrigin, freeName }, { input: { box, thread, session, old } }) => {
     if (old) return { resume: session };
+    await freeName.run({ input: { state: box.state, session } });
+
     const { session: from, point } = thread.origin ?? {};
     if (!from || !point) return { sessionId: session };
 
