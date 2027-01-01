@@ -86,14 +86,21 @@ const version = operation({
     command.run({ input: { args: ["version", "--format", "{{.Server.Version}}"] } }),
 });
 
+const over = new Error("Docker did not answer.");
+
 /** The id of an image. */
 const image = operation({
   label: "docker.image",
   input: z.object({ image: z.string() }),
   depends: { command },
   run: async ({ command }, { input: { image } }) => {
-    const [id] = (await command.run({ input: { args: ["images", "--quiet", image] } })).split("\n");
-    if (id) return id;
+    // By its name. A list of all images takes many seconds on a machine that has a lot of them.
+    const args = ["image", "inspect", "--format", "{{.Id}}", image];
+    const got = await command.settle({ input: { args } });
+    if (got.status === "success") return got.value.replace("sha256:", "").slice(0, 12);
+
+    const { message } = got.status === "failed" && got.error instanceof Error ? got.error : over;
+    if (!message.toLowerCase().includes("no such image")) throw new Error(message);
     throw new Error(`There is no image "${image}". For ours, run: turnyard setup`);
   },
 });

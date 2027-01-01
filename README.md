@@ -141,7 +141,7 @@ turnyard branch shop-1 shop-3 \
   "Use an index" --after 1
 ```
 
-- **`take` is a task.** It brings the files of the last save, not the commits. If both threads changed the same place, nothing is written, and the agent of the second thread joins them.
+- **`take` is a task.** It brings the files of the last save, not the commits. While a push waits for your yes, `take` waits for the save of that moment. If both threads changed the same place, nothing is written, and the agent of the second thread joins them.
 - **A branch starts at the end of a task that is done:** with the words, the files and the Git branch of that moment. The old thread does not change.
 - Files that Git ignores are not in a save. The line of the save names them.
 - Threads of one project can read the saves of each other. Other projects cannot.

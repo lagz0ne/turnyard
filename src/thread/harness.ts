@@ -6,7 +6,7 @@ import { limitsSlot, listSlot, liveSlot, queueSlot, threadsSlot, timersSlot } fr
 
 import { type Acted, actSlot, calls, change, type Changed, hosts } from "./change";
 import { hostLooked, machines, press, pressed } from "./looks";
-import { LEASE, REPAIR } from "./numbers";
+import { LEASE, REPAIR, SAVED } from "./numbers";
 import { relayRound } from "./relay";
 import type {
   Body,
@@ -107,20 +107,46 @@ type Start = {
   readonly origin?: Origin;
 };
 
+/** A thread when its files are saved. When a push waits for your yes, its host still saves for a
+ * moment: the save before that one is old. */
+const savedThread = operation({
+  label: "harness.savedThread",
+  input: z.object({ id: z.string() }),
+  depends: { threads: threadsSlot.required, openBell },
+  run: async ({ threads, openBell }, { input: { id }, clock, signal }) => {
+    const until = clock.currentTimeMillis() + SAVED;
+    const bell = openBell.run({ input: { topic: `thread ${id}` } });
+    try {
+      for (;;) {
+        const thread = await threads.load(id);
+        const left = until - clock.currentTimeMillis();
+        const saves = thread?.question !== undefined && thread.lease.host !== undefined;
+        if (!saves || left <= 0) return { thread, saves };
+
+        await bell.wait(Math.min(REPAIR, left), signal);
+      }
+    } finally {
+      bell.end();
+    }
+  },
+});
+
 /** The save that a task brings in. It is fixed now, so later work does not change the task. */
 const fromOf = operation({
   label: "harness.fromOf",
   input: z.object({ take: z.string(), project: z.string(), alone: z.boolean() }),
-  depends: { threads: threadsSlot.required },
+  depends: { savedThread },
   run: async (
-    { threads },
+    { savedThread },
     { input: { take, project, alone } },
   ): Promise<No | { readonly kind: "from"; readonly from: NonNullable<Task["from"]> }> => {
-    const other = await threads.load(take);
+    const { thread: other, saves } = await savedThread.run({ input: { id: take } });
+
     if (!other) return { kind: "no", why: `There is no thread "${take}".` };
     if (other.project !== project) {
       return { kind: "no", why: `"${take}" is in the project "${other.project}".` };
     }
+    if (saves) return { kind: "no", why: `"${take}" still saves its files. Try again soon.` };
     if (!other.saved || other.unsaved) {
       return { kind: "no", why: `"${take}" has no save of its last files.` };
     }

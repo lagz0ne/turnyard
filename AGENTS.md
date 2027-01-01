@@ -14,10 +14,11 @@ After you change it, run `bun run model`. A new rule needs a case there that fai
 
 ## After you edit
 
-1. `bun run check:style`: format and lint.
-2. `bun run check:plain`: `tinker check`. After you change an operation or a test, add `--write`,
+1. `bun run check:types`: `bun check`, 0.2 seconds. Not plain `bun check`: that runs all checks.
+2. `bun run check:style`: format and lint.
+3. `bun run check:plain`: `tinker check`. After you change an operation or a test, add `--write`,
    read the diff of `tinker.graph` and `tinker.effects`, and commit them.
-3. `bun run model`: about 90 seconds.
+4. `bun run model`: about 90 seconds.
 
 - A new call to a store or to the outside goes through `tests/world.ts`, so the tests can cut it.
 - A test scope lists `exits` first. Only the stories with a cut leave it out.

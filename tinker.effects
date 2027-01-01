@@ -174,6 +174,7 @@ harness.press value writes{}
 harness.pressed value writes{}
 harness.read value writes{}
 harness.ruleFor value writes{}
+harness.savedThread value writes{}
 harness.send no writes{}
 harness.send same writes{}
 harness.send step writes{}

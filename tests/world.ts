@@ -58,11 +58,13 @@ export const makeWorld = async (
     act?: (effect: Effect, pushed: string[]) => Promise<Acted>;
     /** Each task leaves a file with its id, and each run a save. */
     files?: boolean;
+    /** How long a save takes, in milliseconds. */
+    slow?: number;
     /** Files that two threads changed in the same place. */
     both?: string[];
   } = {},
 ) => {
-  const { rule = "yes", places = 1, seed = 7, cut, files = false, both = [] } = options;
+  const { rule = "yes", places = 1, seed = 7, cut, files = false, both = [], slow = 0 } = options;
 
   const time = makeTime();
   const random = makeTestRandom({ seed });
@@ -197,8 +199,9 @@ export const makeWorld = async (
     const save = operation({
       label: "cut.save",
       input: z.custom<{ thread: Thread; also?: string }>(),
-      run: (_, { input: { thread, also = "" } }) =>
+      run: (_, { input: { thread, also = "" }, clock }) =>
         through(async (): Promise<Saved | undefined> => {
+          if (slow) await clock.sleep(slow);
           const all = disk.get(thread.id);
           const commit = [...new Set([...(all ?? []), ...also.split("+")])]
             .filter(Boolean)

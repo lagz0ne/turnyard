@@ -183,6 +183,31 @@ test("with words, or when both changed the same place, the agent goes on", async
   expect(await state("b")).toMatchObject({ saved: "b1+a1" });
 });
 
+test("a take waits for the save of a thread whose push waits for a yes", async () => {
+  // Each step: how long the save takes, and what the take gets.
+  for (const [slow, got] of [
+    [20_000, { kind: "step", thread: { waiting: [{ from: { save: "a1+a2" } }] } }],
+    [60_000, { kind: "no", why: '"a" still saves its files. Try again soon.' }],
+  ] as const) {
+    const { world, send, state } = await calm({
+      files: true,
+      places: 2,
+      slow,
+      rule: "ask",
+    });
+    await send("a", "a1", "say one");
+    expect(await world.until(async () => (await state("a"))?.saved === "a1")).toBe(true);
+    await send("a", "a2", "push main");
+    expect(await world.until(async () => (await state("a"))?.question !== undefined)).toBe(true);
+    expect(await state("a")).toMatchObject({ saved: "a1", lease: { host: "box" } });
+
+    const taken = send("b", "b1", undefined, { take: "a" });
+    const over = taken.then(() => true);
+    while (!(await Promise.race([over, world.settle().then(() => false)]))) world.jump();
+    expect(await taken).toMatchObject(got);
+  }
+});
+
 test("a task that cannot take says why", async () => {
   const { world, send } = await calm({ files: true });
   await send("a", "a1", "wait 60s", { project: "shop" });

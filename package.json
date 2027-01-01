@@ -1,6 +1,6 @@
 {
   "name": "turnyard",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "license": "UNLICENSED",
   "bin": {
@@ -14,8 +14,9 @@
     "test": "bun --bun vp test run",
     "model": "bun model/rules.ts",
     "check:plain": "bun --bun tinker check",
+    "check:types": "bun check --no-script",
     "check:style": "vp fmt --check && vp lint",
-    "check": "bun run check:style && bun run check:plain && bun run model"
+    "check": "bun run check:types && bun run check:style && bun run check:plain && bun run model"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.358",

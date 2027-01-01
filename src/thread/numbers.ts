@@ -24,5 +24,7 @@ export const REPAIR = 5 * SECOND;
 export const LOOK = 30 * 60 * SECOND;
 /** A press waits this long for the hosts. */
 export const LOOKED = 15 * SECOND;
+/** A `take` waits this long for the save of a run that just ended. */
+export const SAVED = 30 * SECOND;
 /** How long traces are kept, in days. */
 export const TRACE_DAYS = 14;
