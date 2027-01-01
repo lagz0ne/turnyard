@@ -190,8 +190,22 @@ const loops = Array.from({ length: turns }, async (_, n) => {
 const readers = [];
 const perReader = 2500;
 let opened = 0;
-type Told = { at: number; late: number[]; still: number; heard: number; broken: number };
+type Told = { at: number; still: number; heard: number; broken: number };
 const seen: Told[] = [];
+
+// How late each word was, counted by milliseconds: in an hour it is millions of them.
+let calmNow = false;
+const late = new Uint32Array(60_000);
+let words = 0;
+
+/** So late was this part of the words, or less. */
+const lateBy = (part: number) => {
+  let left = Math.ceil(words * part);
+  return Math.max(
+    0,
+    late.findIndex((many) => (left -= many) <= 0),
+  );
+};
 
 for (let n = 0; n < pages; n += perReader) {
   const many = Math.min(perReader, pages - n);
@@ -217,7 +231,15 @@ for (let n = 0; n < pages; n += perReader) {
       for (const row of rows) {
         const got = JSON.parse(row);
         if ("open" in got) opened += got.open;
-        else seen.push({ at: performance.now(), ...got });
+        else {
+          const { late: lates, ...rest } = got;
+          seen.push({ at: performance.now(), ...rest });
+          for (const ms of calmNow ? lates : []) {
+            const at = Math.min(late.length - 1, Math.max(0, Math.round(ms)));
+            late[at] = (late[at] ?? 0) + 1;
+            words += 1;
+          }
+        }
       }
     }
   })();
@@ -231,20 +253,39 @@ await Bun.sleep(Math.max(0, 15_000 - (performance.now() - began)));
 const from = performance.now();
 const before = await usage();
 let killed = 0;
+calmNow = true;
+
+// A long run says each minute what it uses, so that a slow leak shows.
+const minutes = setInterval(async () => {
+  const now = await usage();
+  const last = seen.slice(-Math.ceil(pages / perReader));
+
+  const text = Object.entries(now).map(([name, { mb }]) => `${name} ${mb} MB`);
+  const still = last.reduce((total, one) => total + one.still, 0);
+  const at = Math.round((performance.now() - from) / 60_000);
+  say(`Minute ${at}: ${text.join(", ")}. ${still} pages stood still, ${sent.length} tasks sent.`);
+}, 60_000);
 
 if (kill) {
   await Bun.sleep((seconds * 1000) / 2);
+  calmNow = false;
   killed = performance.now();
+
   await all.at(-1)?.stop("SIGKILL");
   say("One server is dead.");
   await Bun.sleep((seconds * 1000) / 2);
 } else await Bun.sleep(seconds * 1000);
 
+calmNow = false;
+clearInterval(minutes);
 const after = await usage();
 
-const states = await fetch(`${url}/threads`, { headers: { authorization: `Bearer ${key}` } })
-  .then((got) => got.json())
-  .then(({ threads }: { threads: { state: string }[] }) => threads.map(({ state }) => state));
+const statesOf = () =>
+  fetch(`${url}/threads`, { headers: { authorization: `Bearer ${key}` } })
+    .then((got) => got.json())
+    .then(({ threads }: { threads: { state: string }[] }) => threads.map(({ state }) => state));
+
+const states = await statesOf();
 
 const took = (performance.now() - from) / 1000;
 
@@ -252,10 +293,10 @@ const counts = Map.groupBy(states, (state) => state);
 say(`At the end: ${[...counts].map(([state, all]) => `${all.length} ${state}`).join(", ")}.`);
 say(`Sent: ${shows(sent)}. Not sent: ${failed.length}.`);
 const calm = seen.filter(({ at }) => at > from && (!killed || at < killed));
-const lates = calm.flatMap(({ late }) => late);
-say(`Words on a page: ${shows(lates)}.`);
+const [half, most, nearly] = [0.5, 0.95, 0.99].map(lateBy);
+say(`Words on a page: 50% ${half} ms, 95% ${most} ms, 99% ${nearly} ms (${words}).`);
 // Nobody calls that live.
-const slow = lates.length === 0 || worst(lates, 0.5) > 2000;
+const slow = words === 0 || lateBy(0.5) > 2000;
 if (slow) say("The words come too late.");
 
 if (killed) {
@@ -290,6 +331,16 @@ for (const [name, now] of Object.entries(after)) {
 over = true;
 for (const reader of readers) reader.kill();
 await Promise.race([Promise.all(loops), Bun.sleep(35_000)]);
+// With more turns than this computer can carry, some tasks still wait.
+const ends = performance.now();
+
+while (performance.now() - ends < 1_200_000) {
+  if ((await statesOf()).every((state) => state === "rests")) break;
+  await Bun.sleep(3000);
+}
+
+say(`All was done after ${Math.round((performance.now() - ends) / 1000)} s more.`);
+
 const auth = { authorization: `Bearer ${key}` };
 let wrong: string[] = [];
 const ticks: number[] = [];

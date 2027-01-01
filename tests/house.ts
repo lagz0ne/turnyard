@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -739,7 +740,15 @@ export const makeHouse = async (
     const place = await createScope({
       capsules: [exits({ file: process.env.TINKER_EXITS }), own],
     }).ready;
+    // A test ends after a minute. Before that, a command that hangs says how far it came.
+    const late = setTimeout(() => {
+      const runs = execFileSync("ps", ["-eo", "pid,ppid,stat,etimes,args"]).toString().split("\n");
+      const agents = runs.filter((run) => /bwrap|claude|codex|docker run/.test(run));
+      const cut = agents.map((run) => run.slice(0, 200));
+      console.error(["This hangs:", ...argv, out.text(), note.text(), ...cut].join("\n"));
+    }, 50_000);
     const code = await place.run(own.command, { input: { argv } });
+    clearTimeout(late);
     await place.close();
     return { code, out: out.text(), note: note.text() };
   };
