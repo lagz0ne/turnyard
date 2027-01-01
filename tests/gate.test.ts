@@ -415,6 +415,12 @@ test("a full account says when it has room, in its words or beside them", async 
   // The agent hears it too.
   expect(await full.json()).toEqual({ error: { resets_at: 4_000_000_000 } });
   expect(resets()).toBe(4_000_000_000_000);
+
+  // Words that were cut off do not hide the time beside them.
+  answer = () => new Response('{"error": {', { status: 429, headers: { "retry-after": "60" } });
+  await call(pass, "/v1/responses");
+  expect(resets()).toBeGreaterThanOrEqual(before + 60_000);
+  expect(resets()).toBeLessThan(4_000_000_000_000);
 });
 
 test("the gate hears what each answer says about the account", async () => {

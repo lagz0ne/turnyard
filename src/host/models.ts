@@ -222,8 +222,11 @@ const fullUntil = operation({
     if (headers.get("anthropic-ratelimit-unified-status") === "rejected") {
       return Number(headers.get("anthropic-ratelimit-unified-reset") ?? 0) * 1000;
     }
-    const words = await got.clone().text();
-    const known = fullShape.safeParse(words.startsWith("{") ? JSON.parse(words) : words).data;
+    const words = await got
+      .clone()
+      .json()
+      .catch(() => undefined);
+    const known = fullShape.safeParse(words).data;
     return known && known.error.resets_at * 1000;
   },
 });
