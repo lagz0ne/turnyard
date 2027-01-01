@@ -365,7 +365,8 @@ It runs on Tinker (Core, React, Bun) and TanStack Router.
 
 <!-- figure: surfaces -->
 
-- **We tell you once, in the right place.** You look at the thread: nothing. You were here in the last 3 minutes: only there. You are away: the phone.
+- **We tell you once, in the right place.** You look at the thread or the list: nothing. You are on another page of ours: we wait until you leave it. You are away: the phone.
+- **Two things are worth a message:** a thread asks you something, or all its work is done.
 - **The first answer counts.** The buttons go away in the other places.
 - **Only you can say yes.** Other people in Slack or GitHub can give information.
 - **The list shows first what needs you,** then new results, then what runs, what waits, and the rest.
@@ -427,6 +428,10 @@ $ turnyard read shop-1 --follow
 - The key of a program says what it may do: send, read, answer. "Answer" is a separate choice.
 - For each follower, the thread notes the last line that it told. A line can come twice, and none gets lost.
 - A webhook of ours follows Standard Webhooks.
+- A message to a phone is Web Push. It is locked, so only the phone can read it. The maker of the phone sees when one comes, and not what it says.
+- A newer message of a thread takes the place of the one before. The same one twice, as after a stop, rings once.
+- "You are here" ends when you put the page away, or 3 minutes after you last touched it.
+- A phone gets no messages when you sign it out. It gets none about what happened before you turned them on.
 
 ```ts
 part({
@@ -872,7 +877,9 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | Tries when a run breaks | 5, and then a question. The wait doubles, from 10 seconds. |
 | Places on a host | 3, if you do not say another number |
 | Repair | each 5 seconds |
-| "You are here" | used in the last 3 minutes |
+| "You are here" | touched in the last 3 minutes, and not put away |
+| A message for a phone that is off | waits 1 day |
+| A message that did not go out | again after 30 seconds |
 | Output that a host keeps while the server is away | 50 MB for a thread, 5 GB in all |
 | A code to join a host | 10 minutes, once |
 

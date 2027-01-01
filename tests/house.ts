@@ -25,9 +25,11 @@ import { wishes } from "@/host/wishes";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
 import { memory } from "@/stores/memory";
+import { sqlite } from "@/stores/sqlite";
 import { api } from "@/surfaces/api";
 import { cli } from "@/surfaces/cli";
 import { github } from "@/surfaces/github";
+import { messages } from "@/surfaces/messages";
 import { pageDoor } from "@/surfaces/page-door";
 import { phones } from "@/surfaces/phones";
 import { harness } from "@/thread/harness";
@@ -56,7 +58,23 @@ const projectOf = (what: What) => {
   return projectShape.parse({ repo, hosts, image, base, push, account: "work" });
 };
 
-const providerOf = ({ claude = "http://127.0.0.1:9" }: { claude?: string }) => claude;
+/** What the server talks to, outside of this machine. */
+const outsideOf = ({ claude, maker }: { claude?: string; maker?: typeof fetch }) => ({
+  provider: claude ?? "http://127.0.0.1:9",
+  maker: maker ?? fetch,
+});
+
+/** Its folder and its stores. A server that stops and starts again needs stores that stay. */
+const makeStores = async (kept?: string) => {
+  const here = memory();
+  if (!kept) {
+    const home = await mkdtemp(join(tmpdir(), "turnyard-house-"));
+    return { home, here, store: here, stores: [here] };
+  }
+
+  const store = sqlite({ file: join(kept, "turnyard.db") });
+  return { home: kept, here, store, stores: [here, store] };
+};
 
 /** Keeps what the command line writes. */
 const makePaper = () => {
@@ -113,11 +131,14 @@ export const makeHouse = async (
     /** What the command `docker` gets, in place of the real one. */
     docker?: Record<string, string>;
     github?: Github;
+    /** The maker of the phones, which takes our messages for them. */
+    maker?: typeof fetch;
+    /** The folder of a server that stopped. */
+    home?: string | undefined;
   } = {},
 ) => {
-  const provider = providerOf(options);
-  const home = await mkdtemp(join(tmpdir(), "turnyard-house-"));
-  const store = memory();
+  const { provider, maker } = outsideOf(options);
+  const { home, here, store, stores } = await makeStores(options.home);
   const outside = push({ file: join(home, "pushes.jsonl") });
   const player = script({ pace: options.pace ?? 0 });
   const work = projects({ all: { home: projectOf(options) } });
@@ -177,7 +198,7 @@ export const makeHouse = async (
     timers: store.timers,
     limits: store.limits,
     list: store.list,
-    live: store.live,
+    live: here.live,
     acts: [outside.act, origin.act],
     hosts: { box: 1 },
     agent: options.claude ? "claude" : "script",
@@ -208,6 +229,16 @@ export const makeHouse = async (
     pressed: core.pressed,
   });
   const { doors, people } = makeDoors(home, options.github);
+  const ringer = messages({
+    file: join(home, "messages.json"),
+    url: "https://turnyard.example",
+    wire: maker,
+    find: core.find,
+    state: core.state,
+    read: core.read,
+    live: here.live,
+    phones: doors.list,
+  });
   const table = desk({
     send: core.send,
     tell: core.tell,
@@ -215,8 +246,9 @@ export const makeHouse = async (
     find: core.find,
     read: core.read,
     row: core.row,
-    live: store.live,
+    live: here.live,
     known: doors.known,
+    want: ringer.want,
     projects: ["home"],
   });
   const socket = ws.server({
@@ -231,12 +263,20 @@ export const makeHouse = async (
       load: { rows: table.loadRows, threads: table.loadThreads, lines: table.loadLines },
     }),
     page.api({
-      implement: { "thread.send": table.send, "thread.tell": table.tell },
+      implement: {
+        "thread.send": table.send,
+        "thread.tell": table.tell,
+        "phone.here": ringer.here,
+        "phone.key": ringer.key,
+        "phone.want": table.want,
+        "phone.hush": ringer.hush,
+      },
       onStart: [table.signedIn],
     }),
     front,
     socket,
     table,
+    ringer,
     doors,
     ...people,
   ];
@@ -279,7 +319,7 @@ export const makeHouse = async (
     seen,
     kept,
     door,
-    store,
+    ...stores,
     outside,
     core,
     player,

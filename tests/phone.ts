@@ -4,6 +4,7 @@ import { createScope } from "@tinkered/core";
 
 import { page } from "@/page";
 import { hand } from "@/page/hand";
+import { told } from "@/page/told";
 
 // A phone with the page open, without a browser: the same parts as `cmds/page/browser.tsx`.
 
@@ -32,8 +33,10 @@ export const makePhone = async (at: {
   url: string;
   cookie?: string;
   shelf?: ReturnType<typeof makeShelf>;
+  /** What the browser can do with messages. */
+  messages?: Parameters<typeof told>[0]["phone"];
 }) => {
-  const { url, cookie = "", shelf = makeShelf() } = at;
+  const { url, cookie = "", shelf = makeShelf(), messages = {} } = at;
   const pasted: string[] = [];
   const sockets: WebSocket[] = [];
   const scope = await createScope({
@@ -51,6 +54,7 @@ export const makePhone = async (at: {
       page.board({ read: ws.client }),
       page.api({ remote: ws.client }),
       hand({ shelf, paste: { writeText: async (text) => void pasted.push(text) } }),
+      told({ phone: messages }),
     ],
   }).ready;
   return {

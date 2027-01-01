@@ -157,7 +157,9 @@ Scan the picture with the camera. The link works once, in the next 10 minutes. T
 - **No connection?** The page says so. What you wrote stays, and it counts once, also when you send it two times.
 - **Lost the phone?** `turnyard phones` shows who is signed in, and `turnyard phones --forget <id>` signs it out.
 - Words from an agent never run as code in the page, and it loads no picture from outside.
-- It sends no message to your phone yet. You must open it.
+- **It reaches you.** Tap "Tell me on this phone" in the list. Then your phone gets a message when a thread needs you, or when all its work is done. A tap opens the thread. What you see on an open page sends no message.
+- **On an iPhone,** first add the page to your home screen, and open it from there. Safari gives messages only to such pages.
+- A message goes through Google, Apple or Mozilla, whoever made your browser. It is locked, and only your phone can read it.
 
 ## Put it on a public address
 
@@ -224,7 +226,7 @@ The server reads `turnyard.json` when it starts. It makes a key in `key`, in its
 - `src/agents/`: Claude Code, and the script.
 - `image/`: what an agent finds in its container.
 - `src/page/`: the page: what it shows, and what it can do.
-- `src/surfaces/`: the API, the command line, and the sign-in of phones and with GitHub.
+- `src/surfaces/`: the API, the command line, the messages to phones, and the sign-in of phones and with GitHub.
 - `cmds/`: the start files. Only they name a store, an agent or a surface.
 - `model/`: runs `decide` in each order of events, with proofs.
 - `docs/page/`: makes the page of the spec: `bun docs/page/build.ts`.

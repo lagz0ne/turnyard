@@ -6,6 +6,8 @@ import { liveSlot } from "@/stores/slots";
 // A word about any thread, for whoever shows many of them. It can get lost, as each word of `live`.
 
 export const ALL = "threads";
+/** The list shows something new. Only a ring, for a loop that reads the list. */
+export const ROWS = "rows";
 
 export const hintShape = z.discriminatedUnion("kind", [
   /** A step is written. It has the lines after `after`, up to `last`. */

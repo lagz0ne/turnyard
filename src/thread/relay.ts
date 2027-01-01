@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 import { listSlot, liveSlot, queueSlot, threadsSlot, timersSlot } from "@/stores/slots";
 
 import { change } from "./change";
-import { tellAll } from "./hint";
+import { ROWS, tellAll } from "./hint";
 import { REPAIR } from "./numbers";
 import { nextLook, rowOf, wantsHost } from "./view";
 
@@ -34,6 +34,7 @@ const tellOthers = operation({
     const input = { thread, now: clock.currentTimeMillis() };
     await list.put(rowOf.run({ input }));
     await tellAll.run({ input: { kind: "row", thread: id } });
+    await live.say(ROWS, "");
     await timers.set({ thread: id, at: nextLook.run({ input }) });
     if (!wantsHost.run({ input })) return;
 

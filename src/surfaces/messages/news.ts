@@ -1,0 +1,121 @@
+import { operation, resource, tag, type Operation } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import type { Row } from "@/stores/slots";
+import type { Body, Line, Thread } from "@/thread/shapes";
+
+// What is worth a message: a thread asks you something, or all its work is done.
+
+type Op<T, I> = Operation.Handle<T, I>;
+
+export const findSlot = tag<Op<Promise<readonly Row[]>, { project?: string | undefined }>>({
+  label: "messages.find",
+});
+
+export const stateSlot = tag<Op<Promise<Thread | undefined>, { thread: string }>>({
+  label: "messages.state",
+});
+
+export const readSlot = tag<
+  Op<Promise<readonly Line[]>, { thread: string; after: number; most?: number | undefined }>
+>({ label: "messages.read" });
+
+/** The line with the news is one of the last ones. */
+const LAST = 100;
+/** A message has room for about this many letters. */
+const LONG = 300;
+
+export type News = {
+  readonly thread: string;
+  /** The number of its line, and its time. */
+  readonly n: number;
+  readonly at: number;
+  readonly kind: "asks" | "done";
+  readonly title: string;
+  readonly text: string;
+};
+
+/** The thread has no news in this step. So look again only after the next one. */
+const looked = resource({ label: "messages.looked", factory: () => new Map<string, number>() });
+
+const cut = operation({
+  label: "messages.cut",
+  input: z.string(),
+  run: (_, { input }) => (input.length > LONG ? `${input.slice(0, LONG - 1)}…` : input),
+});
+
+/** The words of a line that is news: this question, or with no question the end of a task. */
+const wordsOf = operation({
+  label: "messages.wordsOf",
+  input: z.object({ body: z.custom<Body>(), question: z.optional(z.string()) }),
+  run: (_, { input: { body, question } }) => {
+    if (question === undefined) {
+      return body.kind === "close" && body.end === "done" ? body.text : undefined;
+    }
+    return body.kind === "question" && body.question.id === question
+      ? body.question.ask
+      : undefined;
+  },
+});
+
+/** The question that waits, or the end of the last task. */
+const newsIn = operation({
+  label: "messages.newsIn",
+  input: z.object({ thread: z.custom<Thread>(), lines: z.custom<readonly Line[]>() }),
+  depends: { cut, wordsOf },
+  run: ({ cut, wordsOf }, { input: { thread, lines } }): News | undefined => {
+    const { id, title, question, turn, waiting } = thread;
+    if (!question && (turn || waiting.length)) return undefined;
+
+    const [found] = lines.toReversed().flatMap((line) => {
+      const text = wordsOf.run({ input: { body: line.body, question: question?.id } });
+      return text === undefined ? [] : [{ ...line, text }];
+    });
+    if (!found) return undefined;
+
+    const { n, at, text } = found;
+    const of = {
+      thread: id,
+      n,
+      at,
+      title: cut.run({ input: title }),
+      text: cut.run({ input: text }),
+    };
+    return { ...of, kind: question ? "asks" : "done" };
+  },
+});
+
+/** The news of one thread, when you were not told. */
+const newsOf = operation({
+  label: "messages.newsOf",
+  input: z.object({ row: z.custom<Row>(), told: z.number() }),
+  depends: { state: stateSlot.required, read: readSlot.required, looked, newsIn },
+  run: async ({ state, read, looked, newsIn }, { input: { row, told } }) => {
+    const thread = await state.run({ input: { thread: row.id } });
+    if (!thread) return undefined;
+
+    const after = Math.max(told, thread.last - LAST);
+    const lines = await read.run({ input: { thread: row.id, after, most: LAST } });
+    const news = newsIn.run({ input: { thread, lines } });
+    // The list can be older than the thread. Then it comes again.
+    if (!news) looked.set(row.id, row.rev);
+    return news;
+  },
+});
+
+/** All that you were not told, the oldest first. Nothing from before `since`. */
+export const findNews = operation({
+  label: "messages.findNews",
+  input: z.object({ told: z.record(z.string(), z.number()), since: z.number() }),
+  depends: { find: findSlot.required, looked, newsOf },
+  run: async ({ find, looked, newsOf }, { input: { told, since } }) => {
+    const rows = (await find.run({ input: {} })).filter(
+      ({ id, rev, at, state }) =>
+        (state === "needs you" || state === "rests") && at > since && rev > (looked.get(id) ?? -1),
+    );
+    const all = await Promise.all(
+      rows.map((row) => newsOf.run({ input: { row, told: told[row.id] ?? 0 } })),
+    );
+    return all.filter((one) => one !== undefined).toSorted((a, b) => a.at - b.at);
+  },
+});

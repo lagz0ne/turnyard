@@ -28,14 +28,18 @@ import { lock } from "@/stores/lock";
 import { memory } from "@/stores/memory";
 import { sqlite } from "@/stores/sqlite";
 import { api } from "@/surfaces/api";
+import { assets } from "@/surfaces/assets";
 import { github } from "@/surfaces/github";
+import { messages } from "@/surfaces/messages";
 import { pageDoor } from "@/surfaces/page-door";
 import { phones } from "@/surfaces/phones";
 import { harness } from "@/thread/harness";
 import { traces } from "@/traces";
 
 import { envShape } from "./env";
+import icon from "./page/icon.png" with { type: "file" };
 import index from "./page/index.html";
+import worker from "./page/worker.js" with { type: "text" };
 
 // The server, with one host in it. Only this file names a store, an agent or a surface.
 
@@ -176,6 +180,16 @@ await run(async ({ env, stdout, signal }) => {
         }),
       ]
     : [];
+  const ringer = messages({
+    file: join(home, "messages.json"),
+    url: open,
+    wire: fetch,
+    find: core.find,
+    state: core.state,
+    read: core.read,
+    live: here.live,
+    phones: doors.list,
+  });
   const table = desk({
     send: core.send,
     tell: core.tell,
@@ -185,6 +199,7 @@ await run(async ({ env, stdout, signal }) => {
     row: core.row,
     live: here.live,
     known: doors.known,
+    want: ringer.want,
     projects: Object.keys(settings.data.projects),
   });
   const socket = ws.server({
@@ -200,12 +215,20 @@ await run(async ({ env, stdout, signal }) => {
       load: { rows: table.loadRows, threads: table.loadThreads, lines: table.loadLines },
     }),
     page.api({
-      implement: { "thread.send": table.send, "thread.tell": table.tell },
+      implement: {
+        "thread.send": table.send,
+        "thread.tell": table.tell,
+        "phone.here": ringer.here,
+        "phone.key": ringer.key,
+        "phone.want": table.want,
+        "phone.hush": ringer.hush,
+      },
       onStart: [table.signedIn],
     }),
     front,
     socket,
     table,
+    ringer,
     doors,
     ...people,
   ];
@@ -224,15 +247,23 @@ await run(async ({ env, stdout, signal }) => {
     phones: doors.list,
     forget: doors.forget,
   });
+  const files = assets({
+    files: {
+      "/sw.js": { type: "text/javascript", body: worker },
+      "/icon.png": { type: "image/png", body: Bun.file(icon) },
+    },
+  });
   const door = serve({
     port,
     // Only this machine. A page or a phone comes in through your own proxy.
     hostname: "127.0.0.1",
     websocket: front,
-    handlers: [doors, ...people, calls],
+    handlers: [doors, ...people, files, calls],
     pages: { "/*": index },
     paths: [
       "/in",
+      "/sw.js",
+      "/icon.png",
       ...(person ? ["/github", "/github/*"] : []),
       "/threads",
       "/threads/*",
@@ -269,6 +300,7 @@ await run(async ({ env, stdout, signal }) => {
       box,
       looker,
       ...both,
+      files,
       calls,
     ],
   });

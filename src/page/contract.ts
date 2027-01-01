@@ -2,6 +2,7 @@ import { data, remoteData, rpc } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { rowShape } from "@/stores/slots";
+import { mailboxShape } from "@/surfaces/mailbox";
 import { tapShape } from "@/thread/said";
 import { lineShape, questionShape, taskShape } from "@/thread/shapes";
 
@@ -102,4 +103,14 @@ export const api = rpc({
     input: z.object({ thread: z.string(), tap: tapShape }),
     output: said,
   },
+  /** You are on this page, so your phone need not ring. `gone`: you put it away. */
+  "phone.here": {
+    input: z.object({ page: z.string(), thread: z.optional(z.string()), gone: z.boolean() }),
+    output: said,
+  },
+  /** The name that this server has for the maker of the phone. */
+  "phone.key": { input: z.object({}), output: z.string() },
+  /** This phone wants messages. */
+  "phone.want": { input: mailboxShape, output: said },
+  "phone.hush": { input: z.object({ endpoint: z.string() }), output: said },
 });

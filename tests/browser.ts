@@ -21,12 +21,13 @@ const env = {
   TURNYARD_PUBLIC: url,
   TURNYARD_GITHUB: "lagz0ne",
   USER: "you",
+  NODE_EXTRA_CA_CERTS: join(home, "door.crt"),
 };
 
 const [key, cert] = [join(home, "door.key"), join(home, "door.crt")];
 
 await Bun.$`openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=127.0.0.1 \
-  -keyout ${key} -out ${cert}`.quiet();
+  -addext subjectAltName=IP:127.0.0.1 -keyout ${key} -out ${cert}`.quiet();
 
 const door = createServer(
   { key: await Bun.file(key).text(), cert: await Bun.file(cert).text() },
@@ -40,6 +41,87 @@ const door = createServer(
     inside.on("close", () => phone.destroy());
   },
 ).listen(4722, "127.0.0.1");
+
+/** The maker of the phone: it takes the messages of the server. */
+const taken: string[] = [];
+
+const maker = Bun.serve({
+  port: 4723,
+  hostname: "127.0.0.1",
+  tls: { key: Bun.file(key), cert: Bun.file(cert) },
+  fetch: (request) => {
+    taken.push(request.headers.get("content-encoding") ?? "");
+    return new Response(null, { status: 201 });
+  },
+});
+
+/** A test browser has no maker. So its address is ours, and the rest is the real browser. */
+const ownMaker = () => {
+  const mail = {
+    endpoint: "https://127.0.0.1:4723/mail",
+    unsubscribe: async () => true,
+    toJSON: () => ({
+      endpoint: mail.endpoint,
+      keys: {
+        p256dh:
+          "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM",
+        auth: "tBHItJI5svbpez7KI4CCXg",
+      },
+    }),
+  };
+  let on = false;
+  Object.assign(PushManager.prototype, {
+    getSubscription: async () => (on ? mail : null),
+    subscribe: async () => {
+      on = true;
+      return mail;
+    },
+  });
+};
+
+/** A message comes to the real script of the page, and you tap it. */
+const messages = async (page: Page, press: (name: string) => Promise<void>) => {
+  await press("Tell me on this phone");
+  await page.getByText("Messages are on").waitFor();
+  must(taken.join() === "aes128gcm", "the first message");
+  await look(page, "messages-on");
+
+  const [worker] = page.context().serviceWorkers();
+  if (!worker) throw new Error("The page has no script for messages.");
+  const row = page.getByRole("region", { name: "rests" }).getByRole("link");
+  const thread = (await row.getAttribute("href"))?.replace("/t/", "") ?? "";
+  const note = { id: "1", thread, title: "Shop", text: "Which color?" };
+
+  const chrome = await page.context().newCDPSession(page);
+  const found = Promise.withResolvers<string>();
+  chrome.on("ServiceWorker.workerRegistrationUpdated", ({ registrations: [one] }) => {
+    if (one) found.resolve(one.registrationId);
+  });
+  await chrome.send("ServiceWorker.enable");
+  const message = { origin: url, registrationId: await found.promise, data: JSON.stringify(note) };
+  // The same one twice, as after a stop of the server.
+  await chrome.send("ServiceWorker.deliverPushMessage", message);
+  await chrome.send("ServiceWorker.deliverPushMessage", message);
+
+  const shown = () =>
+    worker.evaluate(async () => {
+      const { registration } = Object(globalThis);
+      const all: Notification[] = await registration.getNotifications();
+      return all.map(({ title, body, silent }) => `${title}: ${body} ${silent}`).join();
+    });
+  const end = Date.now() + 5000;
+  while ((await shown()) !== "Shop: Which color? true" && Date.now() < end) await Bun.sleep(50);
+  must((await shown()) === "Shop: Which color? true", `the phone shows "${await shown()}"`);
+
+  await worker.evaluate(async () => {
+    const { registration, NotificationEvent, WindowClient } = Object(globalThis);
+    // Only a real tap may bring a window to the front.
+    WindowClient.prototype.focus = async () => undefined;
+    const [notification] = await registration.getNotifications();
+    dispatchEvent(new NotificationEvent("notificationclick", { notification }));
+  });
+  await page.waitForURL(`${url}/t/${thread}`);
+};
 
 const serve = async () => {
   const server = Bun.spawn([join(process.cwd(), file), "serve"], {
@@ -150,25 +232,29 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   await shows("Turnyard");
   await page.getByRole("region", { name: "rests" }).waitFor();
   await look(page, "list");
+  await messages(page, press);
 };
 
 if (pictures) await mkdir(pictures, { recursive: true });
 let server = await serve();
 
-const browser = await chromium.launch(
-  process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: "chrome" },
-);
+const browser = await chromium.launch({
+  ...(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: "chrome" }),
+  // The script for messages asks for a right certificate, also in a test.
+  args: ["--ignore-certificate-errors"],
+});
 
 try {
   const context = await browser.newContext({
     viewport: { width: 390, height: 780 },
     ignoreHTTPSErrors: true,
-    permissions: ["clipboard-read", "clipboard-write"],
+    permissions: ["clipboard-read", "clipboard-write", "notifications"],
     deviceScaleFactor: pictures ? 2 : 1,
   });
 
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
+  await page.addInitScript(ownMaker);
   page.on("pageerror", (error) => bad.push(String(error)));
 
   const kill = async () => {
@@ -191,6 +277,7 @@ try {
   server.kill();
   await server.exited;
   door.close();
+  await maker.stop();
 }
 
 process.stdout.write("The page works.\n");

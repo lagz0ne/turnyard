@@ -4,6 +4,7 @@ import { useData, useRun } from "@tinkered/react";
 import { projects } from "@/page/contract";
 import type { RowView } from "@/page/contract";
 import { groups, hand } from "@/page/hand";
+import { told } from "@/page/told";
 
 import { Time, Why, Write } from "./parts";
 
@@ -64,12 +65,39 @@ function Start() {
   );
 }
 
+/** Messages to this phone. Nothing here when this browser has none. */
+function Tell() {
+  const state = useData(told.state);
+  const on = useRun(told.turnOn);
+  const off = useRun(told.turnOff);
+
+  if (state === "cannot") return null;
+  if (state === "blocked") return <p>This browser blocks messages.</p>;
+  return (
+    <>
+      <p>
+        {state === "on" ? "Messages are on" : null}
+        <button
+          className="quiet"
+          type="button"
+          disabled={on.isPending || off.isPending}
+          onClick={() => (state === "on" ? off : on).run()}
+        >
+          {state === "on" ? "Turn off" : "Tell me on this phone"}
+        </button>
+      </p>
+      <Why said={on.data} error={on.error} />
+    </>
+  );
+}
+
 export function List() {
   const all = useData(groups);
   return (
     <>
       <header>
         <h1>Turnyard</h1>
+        <Tell />
       </header>
       <main className="list">
         {all?.length === 0 ? <p className="empty">Nothing here. Write the first task.</p> : null}

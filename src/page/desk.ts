@@ -10,6 +10,7 @@ import {
 import { z } from "zod/mini";
 
 import type { Live, Row } from "@/stores/slots";
+import type { Mailbox } from "@/surfaces/mailbox";
 import type { Changed } from "@/thread/change";
 import { ALL, type Hint, hintShape } from "@/thread/hint";
 import type { Said as Told } from "@/thread/said";
@@ -58,15 +59,20 @@ const rowSlot = tag<Op<Row, { thread: Thread; now: number }>>({ label: "desk.row
 
 const liveSlot = tag<Resource.Handle<Live>>({ label: "desk.live" });
 
-/** The name of the phone or computer with this cookie. None: nobody signed in there. */
-const knownSlot = tag<Op<Promise<string | undefined>, { cookie: string | null }>>({
+/** A phone or computer that is signed in. */
+type Viewer = { readonly id: string; readonly name: string };
+
+/** The phone or computer with this cookie. None: nobody signed in there. */
+const knownSlot = tag<Op<Promise<Viewer | undefined>, { cookie: string | null }>>({
   label: "desk.known",
 });
+
+const wantSlot = tag<Op<Promise<Said>, { phone: string; box: Mailbox }>>({ label: "desk.want" });
 
 const names = tag<readonly string[]>({ label: "desk.projects" });
 
 /** Who taps. */
-const viewer = tag<string>({ label: "desk.viewer" });
+const viewer = tag<Viewer>({ label: "desk.viewer" });
 
 /** Each read and each call of a page goes through this. */
 const signedIn = operation({
@@ -135,7 +141,7 @@ const send = operation({
   input: api["thread.send"].input,
   depends: { send: sendSlot.required, viewer: viewer.required, said },
   run: async ({ send, viewer, said }, { input }) =>
-    said.run({ input: await send.run({ input: { ...input, by: viewer } }) }),
+    said.run({ input: await send.run({ input: { ...input, by: viewer.name } }) }),
 });
 
 const tell = operation({
@@ -143,9 +149,17 @@ const tell = operation({
   input: api["thread.tell"].input,
   depends: { tell: tellSlot.required, viewer: viewer.required, said },
   run: async ({ tell, viewer, said }, { input: { thread, tap } }) => {
-    const word = tap.kind === "answer" ? { ...tap, by: viewer } : tap;
+    const word = tap.kind === "answer" ? { ...tap, by: viewer.name } : tap;
     return said.run({ input: await tell.run({ input: { thread, said: word } }) });
   },
+});
+
+/** The phone that asks wants messages. */
+const want = operation({
+  label: "desk.wantMessages",
+  input: api["phone.want"].input,
+  depends: { want: wantSlot.required, viewer: viewer.required },
+  run: ({ want, viewer }, { input }) => want.run({ input: { phone: viewer.id, box: input } }),
 });
 
 /** Says to the pages which parts are old. They read these parts again. */
@@ -205,9 +219,10 @@ export const desk = capsule({
     row: rowSlot.required,
     live: liveSlot.required,
     known: knownSlot.required,
+    want: wantSlot.required,
     projects: names.required,
   },
-  exports: { signedIn, loadRows, loadThreads, loadLines, send, tell },
+  exports: { signedIn, loadRows, loadThreads, loadLines, send, tell, want },
   hooks: {
     async start({ next, load, config }) {
       const words = { role: "worker", explain: "Says what changed to the pages" } as const;

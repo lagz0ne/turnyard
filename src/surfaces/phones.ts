@@ -101,7 +101,7 @@ const forget = operation({
   },
 });
 
-/** The name of the phone that sends this cookie. */
+/** The phone that sends this cookie. */
 const known = operation({
   label: "phones.known",
   input: z.object({ cookie: z.nullable(z.string()) }),
@@ -110,7 +110,8 @@ const known = operation({
     const pass = new Bun.CookieMap(cookie ?? "").get(COOKIE);
     if (!pass) return undefined;
     const hash = hashOf.run({ input: pass });
-    return (await read.run()).find((phone) => phone.hash === hash)?.name;
+    const phone = (await read.run()).find((one) => one.hash === hash);
+    return phone && { id: phone.id, name: phone.name };
   },
 });
 

@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 
 import { page } from "@/page";
 import { hand } from "@/page/hand";
+import { told } from "@/page/told";
 import { screens } from "@/page/view";
 
 // The page in the browser. Nothing else here knows that it is a browser.
@@ -20,6 +21,12 @@ const scope = await createScope({
     page.board({ read: ws.client }),
     page.api({ remote: ws.client }),
     hand({ shelf: localStorage, paste: navigator.clipboard }),
+    told({
+      phone: {
+        workers: "serviceWorker" in navigator ? navigator.serviceWorker : undefined,
+        notes: "Notification" in window ? Notification : undefined,
+      },
+    }),
   ],
 }).ready;
 
@@ -32,11 +39,32 @@ declare module "@tanstack/react-router" {
   }
 }
 
+// You use this page, so your phone need not ring for what you see here. What the server does not
+// hear now, it hears at the next touch.
+router.subscribe("onResolved", () => {
+  const params = router.state.matches.at(-1)?.params;
+  const thread = params && "thread" in params ? params.thread : undefined;
+  void scope.settle(told.arrive, { input: { thread } });
+});
+
+for (const touch of ["pointerdown", "keydown", "scroll"]) {
+  document.addEventListener(touch, () => void scope.settle(told.here), {
+    capture: true,
+    passive: true,
+  });
+}
+
+document.addEventListener("visibilitychange", () => {
+  void scope.settle(document.visibilityState === "visible" ? told.here : told.away);
+});
+
 /** You put the phone away while you looked at a thread: you saw it. */
 document.addEventListener("visibilitychange", () => {
   const thread = router.state.matches.at(-1)?.params;
   if (thread && "thread" in thread) scope.run(hand.look, { input: { thread: thread.thread } });
 });
+
+void scope.settle(told.look);
 
 const box = document.getElementById("app");
 
