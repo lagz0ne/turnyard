@@ -37,7 +37,10 @@ const placeIn = (messages: readonly Message[]) => {
   const text = found.findLast((one) => one.text?.includes(START))?.text ?? "";
   const line = text.slice(text.lastIndexOf(START) + START.length).split("\n")[0] ?? "";
 
-  const done = messages.slice(at + 1).filter((one) => one.role === "assistant").length;
+  // After a cut, the program writes an answer of its own behind the call that did not end.
+  const own = (one: Message) => blocksOf(one).some(({ text }) => text === "No response requested.");
+  const said = messages.slice(at + 1).filter((one) => one.role === "assistant");
+  const done = said.filter((one) => !own(one)).length;
   return { steps: line.split(";").map((step) => step.trim()), done };
 };
 

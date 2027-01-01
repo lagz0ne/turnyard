@@ -35,7 +35,27 @@ function Steps({ steps }: { steps: Extract<Block, { kind: "steps" }>["steps"] })
   );
 }
 
-const ENDS = { done: "Done", stopped: "Stopped", skipped: "Skipped", dropped: "Dropped" } as const;
+const ENDS = { done: "Done", stopped: "Stopped", skipped: "Skipped" } as const;
+
+type Ended = Extract<LineView["body"], { kind: "close" }>;
+
+/** The end of a task, with its result. */
+function End({ at, body: { end, text } }: { at: number; body: Ended }) {
+  // It never began, so it is not the end of what you see above.
+  if (end === "dropped") return <Note>A task that waited was dropped.</Note>;
+
+  return (
+    <div className="close">
+      {text ? <Words text={text} /> : null}
+      <footer>
+        <small>
+          {ENDS[end]} · <Time at={at} />
+        </small>
+        {text ? <Copy text={text} /> : null}
+      </footer>
+    </div>
+  );
+}
 
 function Line({ line: { at, body } }: { line: LineView }) {
   switch (body.kind) {
@@ -108,17 +128,7 @@ function Line({ line: { at, body } }: { line: LineView }) {
         </p>
       );
     case "close":
-      return (
-        <div className="close">
-          {body.text ? <Words text={body.text} /> : null}
-          <footer>
-            <small>
-              {ENDS[body.end]} · <Time at={at} />
-            </small>
-            {body.text ? <Copy text={body.text} /> : null}
-          </footer>
-        </div>
-      );
+      return <End at={at} body={body} />;
   }
 }
 

@@ -33,6 +33,8 @@ import { harness } from "@/thread/harness";
 import type { Rule } from "@/thread/shapes";
 import { traces } from "@/traces";
 
+import { lateKit } from "./late-kit";
+
 // The server of `cmds/serve.ts` on a real port, in this process, and the command line beside it.
 
 const KEY = "the key";
@@ -83,6 +85,8 @@ export const makeHouse = async (
     token?: string;
     /** How long background work can go on after the last words. */
     linger?: number;
+    /** Our words reach the real Claude Code this much later. */
+    slowWords?: number;
     /** What the command `docker` gets, in place of the real one. */
     docker?: Record<string, string>;
   } = {},
@@ -141,7 +145,8 @@ export const makeHouse = async (
     gate: watched.open,
   });
   const program = kit({});
-  const coder = claude({ box: inside.open, kit: program.load, linger: options.linger });
+  const slowly = lateKit({ load: program.load, by: options.slowWords });
+  const coder = claude({ box: inside.open, kit: slowly.load, linger: options.linger });
   const core = harness({
     threads: store.threads,
     queue: store.queue,
@@ -254,6 +259,7 @@ export const makeHouse = async (
     watched,
     inside,
     program,
+    slowly,
     coder,
     box,
     looker,

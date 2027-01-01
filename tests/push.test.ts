@@ -34,10 +34,7 @@ test("a push waits for your yes, holds no program, and goes out once", slow, asy
   const { origin, log } = await makeOrigin();
   const { model, send, answer } = await begin({ repo: origin, rule: "ask" });
 
-  const asked = await send(
-    "a",
-    `${commit("two")}; run git push 2>&1; say Lost; run git push 2>&1; say Bye`,
-  );
+  const asked = await send("a", `${commit("two")}; run git push 2>&1; run git push 2>&1; say Bye`);
   expect(asked.code).toBe(10);
   expect(asked.out).toContain('? May it "git push main"? 1 commit: two');
   expect(log("main")).toEqual(["one"]);

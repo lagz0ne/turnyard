@@ -127,6 +127,7 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   const task = (text: string) => page.getByRole("listitem").filter({ hasText: text });
   await task("say four").getByRole("button", { name: "Drop" }).click();
   await page.getByText("2 tasks wait").waitFor();
+  await shows("A task that waited was dropped.");
   await task("say two").getByRole("button", { name: "Change" }).click();
   await page.getByLabel("The words of this task").fill("say zwei");
   await press("Save");

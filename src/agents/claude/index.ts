@@ -225,10 +225,13 @@ const optionsOf = operation({
   },
 });
 
+type Word = NonNullable<SDKUserMessage["uuid"]>;
+
 type Program = {
   readonly messages: ReturnType<Kit["query"]>;
   readonly tell: (task: Task, note?: string) => Promise<void>;
-  readonly say: (text: string) => Promise<void>;
+  /** Words of ours. They have a name too, so that we hear when it reads them. */
+  readonly say: (text: string, word: Word) => Promise<void>;
 };
 
 const start = operation({
@@ -259,7 +262,7 @@ const start = operation({
     until.addEventListener("abort", stop, { once: true });
     if (until.aborted) stop();
 
-    const write = (text: string, uuid?: SDKUserMessage["uuid"]) =>
+    const write = (text: string, uuid: Word) =>
       into.write({
         type: "user",
         uuid,
@@ -273,7 +276,7 @@ const start = operation({
         hearing.unread.add(word);
         await write(`${text}${note}`, word);
       },
-      say: (text) => write(text),
+      say: write,
     };
   },
 });
@@ -329,9 +332,11 @@ const brief = operation({
     thread: z.string(),
     lines: z.custom<readonly Line[]>(),
     known: z.string(),
+    hearing: z.custom<Hearing>(),
   }),
   depends: { wordId, noteOf, newsOf },
-  run: async ({ wordId, noteOf, newsOf }, { input: { program, thread, lines, known } }) => {
+  run: async ({ wordId, noteOf, newsOf }, { input, random }) => {
+    const { program, thread, lines, known, hearing } = input;
     const tasks = lines.flatMap(({ body }) => (body.kind === "task" ? [body.task] : []));
     const fresh = tasks.filter(
       (task) => !known.includes(wordId.run({ input: { thread, task: task.id } })),
@@ -340,12 +345,22 @@ const brief = operation({
       await program.tell(task, noteOf.run({ input: { task, lines } }));
     }
 
+    if (fresh.length) return;
+    // It can end a turn of its own before our words: it says that the work beside it is lost.
+    // That is not the end of the task.
+    const word = wordId.run({ input: { thread, task: random.uuid() } });
+    hearing.unread.add(word);
     const { resumes_deferred_tool: goesOn } = await program.messages.initializationResult();
-    if (goesOn || fresh.length) return;
+    if (goesOn) {
+      hearing.unread.delete(word);
+      return;
+    }
+
     const news = newsOf.run({ input: { lines } });
     const stopped = "You were stopped in the middle of this task.";
     await program.say(
       `${stopped} ${news ?? "Look at what is done,"} ${news ? "Go" : "and go"} on.`,
+      word,
     );
   },
 });
@@ -437,7 +452,7 @@ const play = operation({
         input: { thread: thread.id, options, hearing, box, kit, until },
       });
       const briefing = deps.brief.settle({
-        input: { program, thread: thread.id, lines, known: known?.text ?? "" },
+        input: { program, thread: thread.id, lines, known: known?.text ?? "", hearing },
       });
       yield* deps.converse.run({ input: { program, hearing } });
       await briefing;

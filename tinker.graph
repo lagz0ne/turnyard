@@ -37,7 +37,7 @@ boxes.start exits{value} faults{?} reads{} writes{} calls{slot:boxes.flags} uses
 claude.about exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?: ||} own{2} depth{1} reach{0} weight{2}
 claude.answerTo exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map .findLast(&&) if .findLast(&&) ?:} own{4} depth{1} reach{0} weight{4}
 claude.answersFor exits{answered,open} faults{} reads{} writes{} calls{claude.answerTo} uses{} needs{} tables{} tree{for(.flatMap(?:) claude.answerTo if(.map))} own{6} depth{3} reach{1} weight{13}
-claude.brief exits{value} faults{} reads{} writes{} calls{claude.newsOf,claude.noteOf,claude.wordId} uses{} needs{@anthropic-ai/claude-agent-sdk,await,given} tables{} tree{.flatMap(?:) .filter(claude.wordId) for(claude.noteOf) || if claude.newsOf ?? ?:} own{6} depth{2} reach{3} weight{16}
+claude.brief exits{value} faults{} reads{} writes{} calls{claude.newsOf,claude.noteOf,claude.wordId} uses{} needs{@anthropic-ai/claude-agent-sdk,await,given,random} tables{} tree{.flatMap(?:) .filter(claude.wordId) for(claude.noteOf) if claude.wordId if claude.newsOf ?? ?:} own{6} depth{2} reach{3} weight{15}
 claude.converse exits{value} faults{} reads{} writes{} calls{claude.listen} uses{} needs{await,given} tables{} tree{for(claude.listen if for(for))} own{8} depth{8} reach{18} weight{352}
 claude.copyOrigin exits{value} faults{} reads{} writes{} calls{claude.findSession} uses{} needs{await,node} tables{} tree{if claude.findSession if} own{2} depth{2} reach{1} weight{5}
 claude.findSession exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,node} tables{} tree{.catch for(.catch if)} own{3} depth{2} reach{0} weight{3}
@@ -61,10 +61,10 @@ claude.nameOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{@anthr
 claude.newsOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map .findLastIndex .findLast .findLast || if} own{2} depth{1} reach{0} weight{2}
 claude.noteOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map .find || if ?:(||)} own{4} depth{1} reach{0} weight{4}
 claude.optionsOf exits{value} faults{} reads{} writes{} calls{claude.about,claude.guard} uses{} needs{} tables{} tree{fn(claude.guard) ?: claude.about fn} own{1} depth{4} reach{4} weight{28}
-claude.play exits{value} faults{?} reads{} writes{} calls{claude.brief,claude.converse,claude.findSession,claude.lostWorks,claude.optionsOf,claude.start,claude.startOf,slot:claude.box,slot:claude.kit} uses{} needs{await,given,random} tables{} tree{slot:claude.kit slot:claude.box claude.findSession claude.startOf claude.lostWorks for claude.optionsOf claude.start claude.brief ?? claude.converse} own{1} depth{8} reach{35} weight{407}
+claude.play exits{value} faults{?} reads{} writes{} calls{claude.brief,claude.converse,claude.findSession,claude.lostWorks,claude.optionsOf,claude.start,claude.startOf,slot:claude.box,slot:claude.kit} uses{} needs{await,given,random} tables{} tree{slot:claude.kit slot:claude.box claude.findSession claude.startOf claude.lostWorks for claude.optionsOf claude.start claude.brief ?? claude.converse} own{1} depth{8} reach{35} weight{406}
 claude.release exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 claude.shortOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.find ?:} own{1} depth{1} reach{0} weight{1}
-claude.start exits{value} faults{} reads{} writes{} calls{claude.wordId} uses{} needs{await,given,page} tables{} tree{fn fn(.catch) if fn fn(claude.wordId) fn} own{1} depth{2} reach{1} weight{2}
+claude.start exits{value} faults{} reads{} writes{} calls{claude.wordId} uses{} needs{await,given,page} tables{} tree{fn fn(.catch) if fn fn(claude.wordId)} own{1} depth{2} reach{1} weight{2}
 claude.startOf exits{value} faults{} reads{} writes{} calls{claude.copyOrigin} uses{} needs{await} tables{} tree{if ?? || if claude.copyOrigin if} own{4} depth{2} reach{2} weight{9}
 claude.stopWorks exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map} own{0} depth{1} reach{0} weight{0}
 claude.wordId exits{value} faults{} reads{} writes{} calls{} uses{} needs{node} tables{} tree{} own{0} depth{0} reach{0} weight{0}
@@ -364,4 +364,4 @@ serve cmds/serve.ts#thread.tell runs{desk.tellThread} onStart{desk.signedIn} onS
 outside . files{1} lines{36}
 outside docs files{10} lines{699}
 outside model files{16} lines{1581}
-outside tests files{22} lines{3514}
+outside tests files{23} lines{3547}

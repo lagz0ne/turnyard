@@ -76,16 +76,19 @@ test("a question stops it, because nothing waits in a container", slow, async ()
   expect(last.out).toContain("- done. ");
 });
 
-test("when its container breaks, the next run says what is lost", slow, async () => {
-  const { house, folder, send } = await begin();
-  const works = send("a", "back sleep 50; run touch begins && sleep 50; say Bye");
+test("when its container breaks, the next run says what is lost, and goes on", slow, async () => {
+  // The program says an end of its own about the lost work, before our words reach it.
+  const { house, folder, send } = await begin({ slowWords: 500 });
+  // It can do the second command again: that one may not be in its session yet.
+  const once = "test -e begins || (touch begins && sleep 50)";
+  const works = send("a", `back sleep 50; run ${once}; say Bye`);
   await expect.poll(() => readdir(folder("a")).catch(() => []), slow).toContain("begins");
   execFileSync("docker", ["kill", containers(house.home)]);
 
   const { code, out } = await works;
 
   expect(code).toBe(0);
-  const order = ["Bash sleep 50 ...", "(try 1)", "Bash sleep 50 stopped", "- done. "];
+  const order = ["Bash sleep 50 ...", "(try 1)", "Bash sleep 50 stopped", "- done. Bye"];
   const places = order.map((part) => out.indexOf(part));
   expect(places).not.toContain(-1);
   expect(places).toEqual(places.toSorted((a, b) => a - b));
