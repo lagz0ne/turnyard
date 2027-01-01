@@ -20,6 +20,7 @@ const bodyShape = z.object({
   model: z.string(),
   tools: z.optional(z.array(z.looseObject({ name: z.optional(z.string()) }))),
   messages: z.array(messageShape),
+  system: z.optional(z.unknown()),
 });
 
 type Message = z.infer<typeof messageShape>;

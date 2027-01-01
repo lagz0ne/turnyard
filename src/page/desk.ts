@@ -44,6 +44,7 @@ type Sent = {
   how?: "next" | "now" | undefined;
   project?: string | undefined;
   agent?: string | undefined;
+  way?: string | undefined;
 };
 
 const sendSlot = tag<Op<Promise<Changed>, Sent>>({ label: "desk.send" });
@@ -209,7 +210,7 @@ const send = operation({
   depends: { send: sendSlot.required, viewer: viewer.required, said, inWay },
   run: async ({ send, viewer, said, inWay }, { input: { way, ...task } }) => {
     const text = inWay.run({ input: { text: task.text, way } });
-    return said.run({ input: await send.run({ input: { ...task, text, by: viewer.name } }) });
+    return said.run({ input: await send.run({ input: { ...task, text, way, by: viewer.name } }) });
   },
 });
 

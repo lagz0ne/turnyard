@@ -173,12 +173,15 @@ const use = operation({
     project: z.string(),
     name: z.string(),
     args: z.record(z.string(), z.unknown()),
+    /** You must say yes to each call, also when your rule needs no question. */
+    ask: z.optional(z.boolean()),
   }),
   depends: { ruleOf, callTool },
-  run: async ({ ruleOf, callTool }, { input: { project, name, args } }): Promise<Used> => {
+  run: async ({ ruleOf, callTool }, { input: { project, name, args, ask } }): Promise<Used> => {
     const [server = "", ...rest] = name.split(JOINT);
     const call = { project, server, tool: rest.join(JOINT), args };
-    switch (ruleOf.run({ input: call })) {
+    const rule = ruleOf.run({ input: call });
+    switch (rule && ask ? "ask" : rule) {
       case "yes": {
         const got = await callTool.settle({ input: call });
         if (got.status === "success") return got.value;

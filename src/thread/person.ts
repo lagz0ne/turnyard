@@ -44,20 +44,30 @@ export const newThread = operation({
   }),
 });
 
+/** Why another thread cannot give work to this one, which must be there. */
+const noWork = operation({
+  label: "thread.noWork",
+  input: z.object({ thread: z.custom<Thread>(), project: z.optional(z.string()) }),
+  run: (_, { input: { thread, project } }): string | undefined => {
+    if (thread.rev === 0 || thread.project !== project) {
+      return `There is no thread "${thread.id}" in this project.`;
+    }
+    return thread.outside
+      ? `Everybody can read "${thread.id}", so no agent gives it work.`
+      : undefined;
+  },
+});
+
 /** A task can need a thread that is there, or one that is not. */
 const wrongPlace = operation({
   label: "thread.wrongPlace",
   input: z.object({ thread: z.custom<Thread>(), input: z.custom<InputOf<"send">>() }),
-  run: (_, { input: { thread, input } }): string | undefined => {
+  depends: { noWork },
+  run: ({ noWork }, { input: { thread, input } }): string | undefined => {
     const { origin, order, project } = input;
-    const isThere = thread.rev > 0;
-    if (order?.old) {
-      return isThere && thread.project === project
-        ? undefined
-        : `There is no thread "${thread.id}" in this project.`;
-    }
+    if (order?.old) return noWork.run({ input: { thread, project } });
 
-    return isThere && (origin ?? order)
+    return thread.rev > 0 && (origin ?? order)
       ? `"${thread.id}" is there already, and this needs a new thread.`
       : undefined;
   },
@@ -87,17 +97,28 @@ const withOrder = operation({
   },
 });
 
+/** What this task says about the thread from now on. None: it stays as it was. */
+const marksOf = operation({
+  label: "thread.marksOf",
+  input: z.object({ thread: z.custom<Thread>(), input: z.custom<InputOf<"send">>() }),
+  run: (_, { input: { thread, input } }) => {
+    const { outside = thread.outside, way = thread.way } = input;
+    return { outside, way };
+  },
+});
+
 /** Puts a task in the list. "Now" goes before each "next", and behind each other "now". */
 export const send = operation({
   label: "thread.send",
   input: z.object({ ...given, input: z.custom<InputOf<"send">>() }),
-  depends: { step, refusal, withOrder },
-  run: ({ step, refusal, withOrder }, { input: { thread, now, input } }): Decision => {
+  depends: { step, refusal, withOrder, marksOf },
+  run: ({ step, refusal, withOrder, marksOf }, { input: { thread, now, input } }): Decision => {
     if (input.had) return { kind: "same" };
     const why = refusal.run({ input: { thread, input } });
     if (why !== undefined) return { kind: "no", why };
 
     const { task, order } = input;
+    const marks = marksOf.run({ input: { thread, input } });
     const place = thread.waiting.filter((each) => each.how === "now").length;
     const waiting: Task[] =
       task.how === "now" ? thread.waiting.toSpliced(place, 0, task) : [...thread.waiting, task];
@@ -105,7 +126,9 @@ export const send = operation({
     const next = order
       ? { ...thread, orders: [...withOrder.run({ input: { thread, order } })] }
       : { ...thread, paused: false };
-    return step.run({ input: { thread: { ...next, waiting }, now, task: task.id } });
+    return step.run({
+      input: { thread: { ...next, ...marks, waiting }, now, task: task.id },
+    });
   },
 });
 

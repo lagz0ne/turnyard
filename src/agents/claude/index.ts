@@ -401,7 +401,13 @@ const play = operation({
         input: { box, thread, session, old: known !== undefined },
       });
       const words = deps.about.run({
-        input: { hosts: box.hosts, remote: box.remote, ask: "AskUserQuestion", beside: BESIDE },
+        input: {
+          hosts: box.hosts,
+          remote: box.remote,
+          ask: "AskUserQuestion",
+          beside: BESIDE,
+          thread,
+        },
       });
       // A session keeps the words that it started with.
       const goesOn = "resume" in start;

@@ -290,7 +290,7 @@ turnyard send fast-search \
 
 - **Project chat:** you write in one place. It gives the work to other threads, tells you what came of it, and keeps what you decided in `NOTES.md`.
 - **Mission:** one goal. Its agent writes the goal, the road and a command that proves the end in `MISSION.md`. Other threads do the legs, and it checks each one.
-- Both are usual threads: the agent reads a text of ours first, and then uses `send`, `list` and `read`. So you can stop them, move them, or ask them in between.
+- Both are usual threads: our text about the way is in the system prompt of each session, and the agent uses `send`, `list` and `read`. So you can stop them, move them, or ask them in between.
 - Each time that they give work away, they ask you. Set `"children": "yes"` in the project to allow it always. A Git push still asks.
 
 Does something not work? This looks at the machine, and says what to do. It makes no model call:
@@ -448,6 +448,7 @@ Eyes on your comment say that a thread has the task. A question and the result c
 
 - **Only your own comments count.** One that you changed, or that an app wrote in your name, does not count. What other people write there goes to the agent as information.
 - **Who can read the issue can read the result.** What you write to the same thread on the page stays out of the issue.
+- **Such a thread sees no other one.** It reads what strangers write, so it has no `list` and no `read`. It gives work only to new threads, and they have the same limits. No other agent can give it work. A tool of another MCP server asks you at each call, also when its rule is `yes`.
 - The thread is `<project>-issue-<number>`. Each issue has one, so the agent still knows the last task.
 - Turnyard asks GitHub every 15 seconds. A comment from a time when it was off still counts.
 - The app reads and writes issues, and not your code. Its key is in `github.json` in `~/.turnyard`.

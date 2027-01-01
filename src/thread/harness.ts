@@ -66,6 +66,10 @@ const newTask = z.object({
   take: z.optional(z.string()),
   /** Makes a new thread that knows another one up to the end of this task. None: the last one. */
   branch: z.optional(z.object({ thread: z.string(), after: z.optional(z.string()) })),
+  /** Strangers can write in this thread, and read its answers. */
+  outside: z.optional(z.boolean()),
+  /** How its agent works. */
+  way: z.optional(z.string()),
 });
 
 /** The end of a task that is done: a branch starts there. */
@@ -116,6 +120,8 @@ const originOf = operation({
       // The session of its agent is there too.
       home: homeOf.run({ input: { thread: from } }),
       origin: { thread: id, task: close.task, moves: from.moved?.n, ...close.mark },
+      outside: from.outside,
+      way: from.way,
     };
   },
 });
@@ -126,6 +132,8 @@ type Start = {
   readonly agent: string;
   readonly home?: string | undefined;
   readonly origin?: Origin;
+  readonly outside?: boolean | undefined;
+  readonly way?: string | undefined;
 };
 
 /** A thread when its files are saved. When a push waits for your yes, its host still saves for a
@@ -224,8 +232,12 @@ const beginOf = operation({
   depends: { startOf, placeOf },
   run: async ({ startOf, placeOf }, { input }) => {
     const { thread, on } = input;
-    const start = await startOf.run({ input });
-    if (start.kind === "no" || on === undefined) return start;
+    const found = await startOf.run({ input });
+    if (found.kind === "no") return found;
+
+    const { outside = found.outside, way = found.way } = input;
+    const start = { ...found, outside, way };
+    if (on === undefined) return start;
 
     return placeOf.run({ input: { thread, on, start } });
   },

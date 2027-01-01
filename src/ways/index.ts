@@ -8,12 +8,13 @@ export const wayShape = z.enum(["project-chat", "mission"]);
 
 export type Way = z.infer<typeof wayShape>;
 
-/** The words of the first task, with the way that its agent takes. */
+/** The words of the first task, with the way that its agent takes. A new session has the text of the
+ * way from its start, but one that is there already has not. */
 export const inWay = operation({
   label: "ways.inWay",
   input: z.object({ text: z.string(), way: z.optional(wayShape) }),
   run: (_, { input: { text, way } }) =>
     way === undefined
       ? text
-      : `${text}\n\n(Read "${way}" first, with the tool "way" of turnyard, and work like that in this thread.)`,
+      : `${text}\n\n(Work in the way "${way}" in this thread. When you do not have its text, read it first with the tool "way" of turnyard.)`,
 });

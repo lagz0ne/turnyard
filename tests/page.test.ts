@@ -342,7 +342,7 @@ test("a new thread can start with each agent that its project has an account for
   expect(threads).toMatchObject([{ project: "home", agent: "codex", title: "hello" }]);
 
   const { out } = await line(["read", threads[0].id]);
-  expect(out).toContain('Read "mission" first');
+  expect(out).toContain('Work in the way "mission"');
 });
 
 test("a phone changes the account of a thread, and hears why not", async () => {

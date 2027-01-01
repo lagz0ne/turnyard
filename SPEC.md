@@ -378,7 +378,7 @@ It runs on Tinker (Core, React, Bun) and TanStack Router.
 
 <!-- figure: ways -->
 
-- It is a program, or a thread whose agent reads a text of ours first.
+- It is a program, or a thread whose agent has a text of ours in its system prompt.
 - Its plan and its notes are files in its folder. What happened is in the threads.
 - When it stops, it reads the threads again and goes on. The same task id counts once.
 - It can send and read. It can never say yes for you.
@@ -432,6 +432,7 @@ $ turnyard read shop-1 --follow
 - On a GitHub issue, `/turnyard` and your words make a task, `/answer` answers, `/stop` stops. Each issue is one thread. Eyes on your comment say "I have it".
 - There, only a comment of your own account counts. One that somebody changed, or that an app wrote, does not. The words of others go to the agent as information.
 - An issue hears only about its own tasks: a question, and the end. What you write on the page stays out of it.
+- The thread of an issue has the mark `outside`: strangers write in it, and read its answers. So its agent sees no other thread, gives work only to new ones, and gets none from others. Its children have the same mark. You say yes to each call of a tool of another MCP server.
 - We ask GitHub for new comments every 15 seconds. Our comment has a mark, so after a stop we find it and do not write it twice.
 - The key of a program says what it may do: send, read, answer. "Answer" is a separate choice.
 - For each follower, the thread notes the last line that it told. A line can come twice, and none gets lost.
@@ -561,7 +562,7 @@ type Step =
 - The provider's cache lives one hour where we can choose, because you often need more than five minutes for an answer.
 - A changed prompt runs first on 10 to 20 fixed tasks, and then only in new threads.
 - The project's skills come with its repository, and the agent can use them. It does not see the ones that come with the agent's program.
-- Our ways of working are texts in the server. A tool gives them, so each kind of agent can read them: `way({ name: "mission" })`.
+- Our ways of working are texts in the server. The thread keeps the name of its way, and each new session has the text in its system prompt. A tool gives it too, for a session that is there already: `way({ name: "mission" })`.
 - When a provider is full, we wait as long as it says, or 10 seconds, then twice as long each time.
 
 </details>
@@ -596,7 +597,8 @@ send({
 - `send` is a tool of our server, over MCP. The agent calls it through the gate, and sees only the agents that its project can pay for.
 - It answers at once with the names. The parent does not wait in its run, so parents can never fill all places.
 - The parent writes the group in its own lines first. Then the outbox makes the threads.
-- A child starts from the save of the parent. Its question shows the parent's name.
+- A child starts from the save of the parent. Its question shows the parent's name. Its agent hears that an agent wrote the task, and no person.
+- When an agent reads a thread, each entry starts with who wrote it. All other lines move in, so no text can speak in the name of a person.
 - A thread that is there already keeps its agent, its files and its words. It must be of the same project. Its agent hears that another agent wrote the task, and that your words in this thread count more.
 - Each work has its own name and its own end. The files in the result are only what changed since the work came.
 - When you stopped a thread, new work from another thread does not start it. It waits until you say "go on".

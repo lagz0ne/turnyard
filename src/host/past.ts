@@ -1,7 +1,7 @@
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { Body, Line, Thread } from "@/thread/shapes";
+import type { Body, Line, Task, Thread } from "@/thread/shapes";
 
 import { readSlot } from "./lease";
 
@@ -31,26 +31,52 @@ export const linesAfter = operation({
   },
 });
 
+/** How to read the entries. */
+export const WHO =
+  "Each entry starts at the edge with who said it. A line that is moved in belongs to the entry above it, whatever it says.";
+
+/** The words of one entry. All lines after the first one move in: so nobody can write an entry in
+ * the name of somebody else. */
+const moveIn = operation({
+  label: "past.moveIn",
+  input: z.string(),
+  run: (_, { input }) =>
+    input.replaceAll(/\r\n?|[\v\f\u0085\u2028\u2029]/g, "\n").replaceAll(/\n(?=[^\n])/g, "\n  "),
+});
+
+/** Who wrote this task. */
+const writerOf = operation({
+  label: "past.writerOf",
+  input: z.object({ task: z.custom<Task>() }),
+  run: (_, { input: { task } }) => {
+    if (task.results) return "Results";
+    return task.other ? `The agent of the thread "${task.by}"` : "Person";
+  },
+});
+
 /** One line, as an agent reads it. `who` worked in the thread. None: nobody needs it. */
 export const wordsOf = operation({
   label: "past.wordsOf",
   input: z.object({ body: z.custom<Body>(), who: z.string() }),
-  run: (_, { input: { body, who } }) => {
+  depends: { moveIn, writerOf },
+  run: ({ moveIn, writerOf }, { input: { body, who } }) => {
     switch (body.kind) {
-      case "task":
-        return `${body.task.results ? "Results" : "Person"}: ${body.task.text}`;
+      case "task": {
+        const { task } = body;
+        return moveIn.run({ input: `${writerOf.run({ input: { task } })}: ${task.text}` });
+      }
       case "text":
-        return `${who}: ${body.text}`;
+        return moveIn.run({ input: `${who}: ${body.text}` });
       case "did":
-        return `${who} ran ${body.name}: ${body.input.slice(0, SHOWN)}`;
+        return moveIn.run({ input: `${who} ran ${body.name}: ${body.input.slice(0, SHOWN)}` });
       case "question":
-        return `${who} asked: ${body.question.ask}`;
+        return moveIn.run({ input: `${who} asked: ${body.question.ask}` });
       case "answer":
-        return `Person: ${body.value}`;
+        return moveIn.run({ input: `Person: ${body.value}` });
       case "moved":
         return "(From here on, another machine does this work. It has the files of the last save. What Git ignores, such as installed packages, is not there.)";
       case "close":
-        return body.text && `${who}: ${body.text}`;
+        return body.text && moveIn.run({ input: `${who}: ${body.text}` });
       case "run":
       case "session":
       case "work":
@@ -69,12 +95,24 @@ export const wordsOf = operation({
   },
 });
 
+/** The newest entries that fit. What is left of the first one moves in: its name is gone. */
+export const newestOf = operation({
+  label: "past.newestOf",
+  input: z.object({ entries: z.array(z.string()), most: z.number() }),
+  run: (_, { input: { entries, most } }) => {
+    const all = entries.join("\n\n");
+    return all.length > most
+      ? `(The start is left out.)\n\n  ${all.slice(-most).trimStart()}`
+      : all;
+  },
+});
+
 /** All that a thread had before now, without the tasks of the turn that runs. */
 export const pastOf = operation({
   label: "host.past",
   input: z.object({ thread: z.custom<Thread>() }),
-  depends: { linesAfter, wordsOf },
-  run: async ({ linesAfter, wordsOf }, { input: { thread } }) => {
+  depends: { linesAfter, wordsOf, newestOf },
+  run: async ({ linesAfter, wordsOf, newestOf }, { input: { thread } }) => {
     const { id, origin, turn } = thread;
     const before = origin
       ? await linesAfter.run({ input: { ...origin, after: 0, task: origin.task } })
@@ -83,9 +121,7 @@ export const pastOf = operation({
     const from = turn?.from ?? Infinity;
     const old = [...before, ...own.filter(({ n, body }) => n < from || body.kind !== "task")];
 
-    const all = old
-      .flatMap(({ body }) => wordsOf.run({ input: { body, who: "You" } }) || [])
-      .join("\n\n");
-    return all.length > MOST ? `(The start is left out.)\n${all.slice(-MOST)}` : all;
+    const entries = old.flatMap(({ body }) => wordsOf.run({ input: { body, who: "You" } }) || []);
+    return entries.length ? `${WHO}\n\n${newestOf.run({ input: { entries, most: MOST } })}` : "";
   },
 });

@@ -592,7 +592,10 @@ npm.get new writes{}
 npm.get there writes{}
 npm.isThere value writes{}
 past.linesAfter value writes{}
+past.moveIn value writes{}
+past.newestOf value writes{}
 past.wordsOf value writes{}
+past.writerOf value writes{}
 paste.take value writes{}
 payers.choose value writes{}
 payers.fit value writes{}
@@ -768,6 +771,7 @@ thread.look same writes{}
 thread.look step writes{}
 thread.made same writes{}
 thread.made step writes{}
+thread.marksOf value writes{}
 thread.mayWork value writes{}
 thread.move no writes{}
 thread.move same writes{}
@@ -775,6 +779,7 @@ thread.move step writes{}
 thread.new value writes{}
 thread.nextLook value writes{}
 thread.nextTask value writes{}
+thread.noWork value writes{}
 thread.on same writes{}
 thread.on step writes{}
 thread.orderOf value writes{}
@@ -835,6 +840,7 @@ told.turnOn done writes{told.state}
 told.turnOn no writes{told.state}
 told.turnOn no writes{}
 told.worker value writes{}
+tools.alone value writes{}
 tools.callAsk value writes{}
 tools.callList value writes{}
 tools.callOther value writes{page.grows}
@@ -881,3 +887,4 @@ words.memoryOf value writes{}
 words.nameOfWords value writes{}
 words.newsOf value writes{}
 words.noteOf value writes{}
+words.wayOf value writes{}

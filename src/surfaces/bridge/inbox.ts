@@ -16,7 +16,14 @@ type Op<T, I> = Operation.Handle<T, I>;
 export const sendSlot = tag<
   Op<
     Promise<Changed>,
-    { thread: string; id: string; by: string; text?: string | undefined; project?: string }
+    {
+      thread: string;
+      id: string;
+      by: string;
+      text?: string | undefined;
+      project?: string;
+      outside?: boolean | undefined;
+    }
   >
 >({ label: "bridge.send" });
 
@@ -116,7 +123,9 @@ const start = operation({
     const { id, user } = comment;
     const text = words && (await wordsFor.run({ input: { issue, before: id, words }, signal }));
     const by = user?.login ?? "";
-    const got = await send.run({ input: { thread, id: `github-${id}`, by, text, project } });
+    const got = await send.run({
+      input: { thread, id: `github-${id}`, by, text, project, outside: true },
+    });
     if (got.kind === "no") return got.why;
 
     await keepIssue.run({ input: { thread, issue: { ...issue, read: id } } });

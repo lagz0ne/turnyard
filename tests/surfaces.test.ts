@@ -49,7 +49,7 @@ test("the agent of a thread can work in a certain way", async () => {
   const { line } = await house();
   await line(["send", "chat", "say Hello", "--way", "project-chat", "--wait"]);
   const { out } = await line(["read", "chat"]);
-  expect(out).toContain('(Read "project-chat" first, with the tool "way" of turnyard,');
+  expect(out).toContain('(Work in the way "project-chat" in this thread.');
   expect((await line(["list"])).out).toMatch(/chat +say Hello\n/);
 
   const wrong = await line(["send", "b", "say Hello", "--way", "sprint"]);

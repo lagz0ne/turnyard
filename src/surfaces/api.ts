@@ -28,6 +28,7 @@ type Sent = {
   project?: string | undefined;
   agent?: string | undefined;
   on?: string | undefined;
+  way?: string | undefined;
 };
 
 const key = tag<string>({ label: "api.key" });
@@ -138,7 +139,7 @@ const send = operation({
     const id = request.headers.get("idempotency-key") || random.uuid();
     const { way, ...task } = sent.data;
     const text = task.text && inWay.run({ input: { text: task.text, way } });
-    const got = await send.run({ input: { ...task, text, thread: at.thread ?? "", id } });
+    const got = await send.run({ input: { ...task, text, way, thread: at.thread ?? "", id } });
     return changed.run({ input: { got, task: id } });
   },
 });

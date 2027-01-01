@@ -3,9 +3,22 @@ import { createHash } from "node:crypto";
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { Line, Task } from "@/thread/shapes";
+import type { Line, Task, Thread } from "@/thread/shapes";
+import { wayShape } from "@/ways";
+import { texts } from "@/ways/texts";
 
 // Our words to an agent, the same for each one: where it works, and what it missed.
+
+/** The text of the way in which it works. In these words it stays, also when its session gets a summary. */
+const wayOf = operation({
+  label: "words.wayOf",
+  input: z.custom<Pick<Thread, "way">>(),
+  run: (_, { input: { way } }) => {
+    const known = wayShape.safeParse(way);
+    if (!known.success) return "";
+    return `\n\nIn this thread you work in the way "${known.data}". This is its text:\n\n${texts[known.data].text}`;
+  },
+});
 
 /** What it must know about this place. */
 export const about = operation({
@@ -17,10 +30,12 @@ export const about = operation({
     ask: z.string(),
     /** What happens to work that it starts and does not wait for. */
     beside: z.string(),
+    thread: z.custom<Pick<Thread, "outside" | "way">>(),
   }),
+  depends: { wayOf },
   run: (
-    _,
-    { input: { hosts, remote, ask, beside } },
+    { wayOf },
+    { input: { hosts, remote, ask, beside, thread } },
   ) => `You work on the tasks of a queue. The person is often away, and each question can wait for hours.
 Ask with ${ask}, and only when the answer changes your work.
 You work in a container. ${
@@ -29,8 +44,12 @@ You work in a container. ${
       : "Your folder has no remote repository, so you cannot push."
   }
 ${beside}
-With the tool "send" of "turnyard" you can give large parts of a task to new threads that work at the same time, or a task to a thread that is there already. "list" and "read" show you the threads of this project.
-The network reaches only these addresses: ${hosts.join(", ") || "none"}.`,
+With the tool "send" of "turnyard" you can give large parts of a task to new threads that work at the same time${
+    thread.outside
+      ? "."
+      : ', or a task to a thread that is there already. "list" and "read" show you the threads of this project.'
+  }
+The network reaches only these addresses: ${hosts.join(", ") || "none"}.${wayOf.run({ input: thread })}`,
 });
 
 /** A short name for these words: a run shows which ones it had. */

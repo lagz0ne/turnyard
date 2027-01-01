@@ -33,12 +33,13 @@ const give = operation({
       to: id,
       input: {
         kind: "send",
-        task: { id: task, by: thread.id, text, how: "next", at: now, other: old },
+        task: { id: task, by: thread.id, text, how: "next", at: now, other: true },
         had: false,
         project: thread.project,
         agent,
         // Another agent cannot use it.
         account: agent === thread.agent ? thread.account : undefined,
+        outside: thread.outside,
         order: { thread: thread.id, task, depth, save, old },
       },
     };

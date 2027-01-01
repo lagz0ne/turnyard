@@ -98,6 +98,9 @@ const tooMany = operation({
     }
 
     const old = share.tasks.flatMap((task) => task.thread ?? []);
+    if (old.length && thread.outside) {
+      return "Everybody can read this thread, so it gives work only to new ones.";
+    }
     if (old.includes(thread.id)) return "This is your own thread.";
     if (new Set(old).size < old.length) return "Give a thread one task at a time.";
     if (thread.unsaved) return "Your files could not be saved, and a new thread starts from them.";

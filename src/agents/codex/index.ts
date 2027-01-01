@@ -388,7 +388,13 @@ const play = operation({
     const box = await deps.box.run({ input: { thread, agent: "codex", until } });
     try {
       const words = deps.about.run({
-        input: { hosts: box.hosts, remote: box.remote, ask: "the tool `ask`", beside: BESIDE },
+        input: {
+          hosts: box.hosts,
+          remote: box.remote,
+          ask: "the tool `ask`",
+          beside: BESIDE,
+          thread,
+        },
       });
       const { wire, session } = await deps.launch.run({
         input: { box, file, thread, words, until },

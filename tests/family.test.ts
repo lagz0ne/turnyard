@@ -109,6 +109,37 @@ test("two threads work at the same time, and one task brings both results", asyn
   ]);
 });
 
+test("a thread hears that the agent of another one wrote its task", async () => {
+  const { send, rest, bodies } = await family();
+  await send("a", "a1", "give say two");
+  expect(await rest()).toBe(true);
+
+  const [first] = (await bodies("a.1")).filter((body) => body.kind === "task");
+  expect(first?.task).toMatchObject({ by: "a", other: true });
+});
+
+test("a thread that everybody can read stays away from the old ones", async () => {
+  const { world, send, rest, state, bodies } = await family();
+  const { scope, core } = world.at();
+  const input = { thread: "a", id: "a1", by: "ann", outside: true };
+  await send("b", "b1", "say one");
+  await scope.run(core.send, { input: { ...input, text: "give @b say two" } });
+  expect(await rest()).toBe(true);
+  expect(closes(await bodies("b"))).toEqual(["b1 done"]);
+  expect(JSON.stringify(await bodies("a"))).toContain("it gives work only to new ones");
+
+  // It stays so, and a thread that it starts is the same.
+  await send("a", "a2", "give say three");
+  expect(await rest()).toBe(true);
+  expect(await state("a")).toMatchObject({ outside: true });
+  expect(await state("a.1")).toMatchObject({ outside: true });
+
+  // And no other agent gives it work: everybody would read it.
+  await send("b", "b2", "give @a say four");
+  expect(await rest()).toBe(true);
+  expect(JSON.stringify(await bodies("b"))).toContain("so no agent gives it work");
+});
+
 test("you say yes once for all of them, or no", async () => {
   const { send, rest, state, answer, bodies, rows } = await family({ rule: "ask" });
   await send("a", "a1", "give say two | say three");

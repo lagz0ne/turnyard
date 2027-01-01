@@ -45,6 +45,8 @@ type Rules = {
   readonly letters: (thread: Thread) => Letter[];
   /** A store that knows which tasks a thread had. */
   readonly knows: boolean;
+  /** The world that needs this rule. None: two threads, with a cut and a stop. */
+  readonly in?: World;
 };
 
 const base: Rules = {
@@ -74,7 +76,11 @@ const note = (w: World, id: string, { body }: Line) => {
       w.heard.push(child);
     }
   }
-  if (body.kind === "back" && body.end.how === "failed") w.bad = "a thread that works has failed";
+  // A thread that strangers read refuses the work.
+  const wall = body.kind === "back" && w.threads[body.thread]?.outside && !w.threads[id]?.outside;
+  if (body.kind === "back" && body.end.how === "failed" && !wall) {
+    w.bad = "a thread that works has failed";
+  }
   if (body.kind === "shared") w.gave[id] = (w.gave[id] ?? 0) + 1;
   if (body.kind === "close") {
     const key = `${id} ${body.task}`;
@@ -98,6 +104,11 @@ const say = (w: World, r: Rules, id: string, input: Input): Decision => {
     now: 0,
   });
   if (said.kind !== "step") return said;
+  if (input.kind === "send" && input.order) {
+    const from = w.threads[input.order.thread]?.outside;
+    if (input.order.old && (from || thread?.outside)) w.bad = "work went in or out over the wall";
+    if (from && !said.thread.outside) w.bad = "a thread behind the wall made one before it";
+  }
   w.threads[id] = said.thread;
   if (said.tell && !w.news.includes(id)) w.news = [...w.news, id].toSorted();
   for (const line of said.lines) note(w, id, line);
@@ -340,6 +351,8 @@ const world = (
   stops: number,
   /** You sent a task to each of these. */
   yours: readonly string[] = ["p"],
+  /** Strangers write in these, and read their answers. */
+  outside: readonly string[] = [],
 ): World => {
   const w: World = {
     work,
@@ -358,7 +371,7 @@ const world = (
   };
   const task = { id: "t", by: "me", text: "go", how: "next", at: 0 } as const;
   for (const id of yours) {
-    say(w, base, id, { kind: "send", task, had: false, project: "p", agent: "a" });
+    say(w, base, id, { kind: "send", task, had: false, project: "p", agent: "a", outside: outside.includes(id) || undefined });
   }
   return small(w);
 };
@@ -369,6 +382,10 @@ const old = { p: [{ give: ["@o", "x"] }, "end"] } as const;
 const both = { p: [{ give: ["@o"] }, "end"], q: [{ give: ["@o"] }, "end"] } as const;
 const around = { p: [{ give: ["@o"] }, "end"], o: [{ give: ["@p"] }, "end"] } as const;
 
+const walled = world(old, "yes", 1, 1, ["p", "o"], ["p"]);
+const fenced = world(old, "yes", 1, 1, ["p", "o"], ["o"]);
+const nested = world(deep, "yes", 1, 0, ["p"], ["p"]);
+
 const parts: Record<string, World> = {
   "two threads, one cut and one stop": world(two, "yes", 1, 1),
   "two threads, two cuts": world(two, "yes", 2, 0),
@@ -377,8 +394,21 @@ const parts: Record<string, World> = {
   "a new thread and an old one, one cut and one stop": world(old, "yes", 1, 1, ["p", "o"]),
   "two threads give work to the same one": world(both, "yes", 1, 0, ["p", "q", "o"]),
   "the same, with a stop": world(both, "yes", 0, 1, ["p", "q", "o"]),
+  "strangers read a thread, and it gives work": walled,
+  "strangers read a thread, and another one gives it work": fenced,
+  "strangers read a thread, and the thread of its thread": nested,
   "two threads that give work to each other": world(around, "yes", 0, 0, ["p", "o"]),
 };
+
+/** The same rules, for a thread with no wall. */
+const blind =
+  (kind: Input["kind"]): Rules["decide"] =>
+  (ask) => {
+    const thread = ask.input.kind === kind && ask.thread ? { ...ask.thread, outside: undefined } : ask.thread;
+    const said = base.decide({ ...ask, thread });
+    if (said.kind !== "step") return said;
+    return { ...said, thread: { ...said.thread, outside: ask.thread?.outside ?? said.thread.outside } };
+  };
 
 /** The same rules with one of them taken away. */
 const without: Record<string, Rules> = {
@@ -394,6 +424,25 @@ const without: Record<string, Rules> = {
       }));
       return base.decide({ ...ask, thread: { ...thread, groups } });
     },
+  },
+  "a thread that strangers read gives no work to old ones": {
+    ...base,
+    in: walled,
+    decide: blind("write"),
+  },
+  "a thread that strangers read gets no work from others": {
+    ...base,
+    in: fenced,
+    decide: blind("send"),
+  },
+  "strangers read its new threads too": {
+    ...base,
+    in: nested,
+    letters: (thread) =>
+      base.letters(thread).map((letter) => ({
+        ...letter,
+        input: letter.input.kind === "send" ? { ...letter.input, outside: undefined } : letter.input,
+      })),
   },
   "the end of a thread is written in it": {
     ...base,
@@ -438,7 +487,7 @@ for (const [name, first] of Object.entries(parts)) {
 }
 for (const [name, r] of Object.entries(without)) {
   const start = performance.now();
-  const found = check(world(two, "yes", 1, 1), r);
+  const found = check(r.in ?? world(two, "yes", 1, 1), r);
   if (found.breaks) console.log(`needed: ${name} (or: ${found.breaks})`);
   else {
     show(`without "${name}"`, found, start);

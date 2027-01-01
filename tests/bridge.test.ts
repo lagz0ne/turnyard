@@ -76,6 +76,10 @@ test("a comment of yours is a task, and the question and the result are comments
   expect(hub.eyes).toEqual([first.id]);
   const before = (await line(["read", THREAD])).out;
   expect(before).toContain("The search is slow");
+  // Strangers write here, and read the answers.
+  expect(await (await all.ask("GET", `/threads/${THREAD}`)).json()).toMatchObject({
+    thread: { outside: true },
+  });
   expect(before).toContain("stranger wrote:\n> It takes 3 seconds.\n> Please help.");
   expect(before).toContain("> It started on Monday.");
 

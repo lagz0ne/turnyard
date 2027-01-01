@@ -14,7 +14,7 @@ export const taskShape = z.object({
   at: z.number(),
   /** It waits until this time. */
   notBefore: z.optional(z.number()),
-  /** An agent of another thread sent it to this one, which was there already. */
+  /** The agent of another thread wrote it, and not a person. */
   other: z.optional(z.boolean()),
   /** It has the results of these threads, and no words of a person. */
   results: z.optional(z.array(z.string())),
@@ -353,6 +353,11 @@ export const threadShape = z.object({
   origin: z.optional(originShape),
   /** The thread that started it. */
   parent: z.optional(parentShape),
+  /** Words of strangers come in, and everybody can read its answers, as with a GitHub issue. So its
+   * agent sees no other thread. */
+  outside: z.optional(z.boolean()),
+  /** The text of ours that says how its agent works. The queue only keeps the name. */
+  way: z.optional(z.string()),
   /** The work that other threads gave it: all that is open, and the last ones that ended. */
   orders: z.optional(z.array(orderShape)),
   /** The threads that it started, until the last one of a group is done. */
@@ -436,6 +441,10 @@ export type Input =
       readonly account?: string | undefined;
       /** The machine for a thread that is new. None: the first one that can. */
       readonly home?: string | undefined;
+      /** From now on, strangers can write in this thread, and read its answers. */
+      readonly outside?: boolean | undefined;
+      /** From now on, its agent works in this way. */
+      readonly way?: string | undefined;
     }
   | {
       readonly kind: "answer";

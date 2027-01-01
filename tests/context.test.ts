@@ -30,6 +30,26 @@ test("it has the skills of its project, and no others", slow, async () => {
   expect(model.heard()).toContain("Press the red button.");
 });
 
+test("the way of a thread is in the system prompt of each session", slow, async () => {
+  const { model, house, send } = await begin();
+  const way = ["--way", "project-chat", "--wait"];
+  const heard = () => allOf(model.asked.at(-1)?.system);
+
+  expect(await house.line(["send", "a", "script: say One", ...way])).toMatchObject({ code: 0 });
+  expect(heard()).toContain("You are the project chat.");
+  await rm(join(house.home, "agents/a/.claude/projects"), { recursive: true });
+  expect(await send("a", "say Two")).toMatchObject({ code: 0 });
+  expect(model.heard()).toContain("your session is lost");
+  expect(heard()).toContain("You are the project chat.");
+
+  // A branch goes on in the same way, and another thread knows nothing of it.
+  const made = await house.line(["branch", "a", "b", "script: say Three", "--wait"]);
+  expect(made.code).toBe(0);
+  expect(heard()).toContain("You are the project chat.");
+  await send("c", "say Four");
+  expect(heard()).not.toContain("You are the project chat.");
+});
+
 test("a run shows its tokens, with those of its helpers", slow, async () => {
   const { send } = await begin();
 

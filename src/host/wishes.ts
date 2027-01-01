@@ -7,7 +7,7 @@ import type { Call, Thread } from "@/thread/shapes";
 // in at the gate, and here it finds the run of its thread.
 
 /** Whose call it is. */
-export type Caller = Pick<Thread, "id" | "project">;
+export type Caller = Pick<Thread, "id" | "project" | "outside">;
 
 /** What a call gave. None: the run is over, and the agent stops now. */
 export type Told = { readonly end: string; readonly text: string } | undefined;

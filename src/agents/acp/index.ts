@@ -440,7 +440,7 @@ const play = operation({
     try {
       const ask = 'the tool "ask" of "turnyard"';
       const words = deps.about.run({
-        input: { hosts: box.hosts, remote: box.remote, ask, beside: BESIDE },
+        input: { hosts: box.hosts, remote: box.remote, ask, beside: BESIDE, thread },
       });
 
       // The program looks for our tools when its session opens, so we hear questions before that.
