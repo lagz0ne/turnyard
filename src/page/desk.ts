@@ -15,6 +15,7 @@ import type { Changed } from "@/thread/change";
 import { ALL, type Hint, hintShape } from "@/thread/hint";
 import type { Said as Told } from "@/thread/said";
 import type { Line, Thread } from "@/thread/shapes";
+import { childrenOf } from "@/thread/view";
 
 import {
   api,
@@ -158,16 +159,20 @@ const loadRows = operation({
 const loadThreads = operation({
   label: "desk.loadThreads",
   input: z.object({ id: z.string() }),
-  depends: { state: stateSlot.required, row: rowSlot.required },
-  run: async ({ state, row }, { input: { id }, clock }): Promise<ThreadView[]> => {
+  depends: { state: stateSlot.required, row: rowSlot.required, childrenOf },
+  run: async ({ state, row, childrenOf }, { input: { id }, clock }): Promise<ThreadView[]> => {
     const thread = await state.run({ input: { thread: id } });
     if (!thread) return [];
 
     const now = clock.currentTimeMillis();
     const { rev, title, project, agent, account, waiting, question, last, turn } = thread;
-    const { state: is } = row.run({ input: { thread, now } });
-    const task = turn?.task.id;
-    return [{ id, rev, title, project, agent, account, state: is, task, waiting, question, last }];
+    const more = {
+      state: row.run({ input: { thread, now } }).state,
+      task: turn?.task.id,
+      parent: thread.parent?.thread,
+      children: childrenOf.run({ input: { thread } }).length,
+    };
+    return [{ id, rev, title, project, agent, account, waiting, question, last, ...more }];
   },
 });
 

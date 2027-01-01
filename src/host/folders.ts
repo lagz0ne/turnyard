@@ -362,7 +362,7 @@ const open = operation({
     const work = await deps.workOf.run({ input: { plain, layer } });
     if (work !== undefined) return { ...place, work };
 
-    const save = thread.origin?.save;
+    const save = (thread.origin ?? thread.parent)?.save;
     const fill = async (half: Work, before: string) => {
       const script = before + (save ? FROM_SAVE : "");
       if (!script) return;

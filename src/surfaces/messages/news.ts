@@ -3,8 +3,10 @@ import { z } from "zod/mini";
 
 import type { Row } from "@/stores/slots";
 import type { Body, Line, Thread } from "@/thread/shapes";
+import { awaits, isForParent } from "@/thread/view";
 
-// What is worth a message: a thread asks you something, or all its work is done.
+// What is worth a message: a thread asks you something, or all its work is done. The work for
+// another thread is no news: that thread hears it, and tells you when all is done.
 
 type Op<T, I> = Operation.Handle<T, I>;
 
@@ -58,14 +60,24 @@ const wordsOf = operation({
   },
 });
 
+/** It works, or it waits for what other threads give back. */
+const isBusy = operation({
+  label: "messages.isBusy",
+  input: z.object({ thread: z.custom<Thread>() }),
+  depends: { awaits },
+  run: ({ awaits }, { input: { thread } }) =>
+    thread.turn !== undefined || thread.waiting.length > 0 || awaits.run({ input: { thread } }),
+});
+
 /** The question that waits, or the end of the last task. */
 const newsIn = operation({
   label: "messages.newsIn",
   input: z.object({ thread: z.custom<Thread>(), lines: z.custom<readonly Line[]>() }),
-  depends: { cut, wordsOf },
-  run: ({ cut, wordsOf }, { input: { thread, lines } }): News | undefined => {
-    const { id, title, question, turn, waiting } = thread;
-    if (!question && (turn || waiting.length)) return undefined;
+  depends: { cut, wordsOf, isBusy, isForParent },
+  run: (deps, { input: { thread, lines } }): News | undefined => {
+    const { cut, wordsOf, isBusy, isForParent } = deps;
+    const { id, title, question } = thread;
+    if (!question && isBusy.run({ input: { thread } })) return undefined;
 
     const [found] = lines.toReversed().flatMap((line) => {
       const text = wordsOf.run({ input: { body: line.body, question: question?.id } });
@@ -73,7 +85,11 @@ const newsIn = operation({
     });
     if (!found) return undefined;
 
-    const { n, at, text } = found;
+    const { n, at, text, body } = found;
+    if (body.kind === "close" && isForParent.run({ input: { thread, task: body.task } })) {
+      return undefined;
+    }
+
     const of = {
       thread: id,
       n,

@@ -564,30 +564,30 @@ acp({
 - **Subagent, background command:** the agent's program runs them. We show them. The turn is over when they are done too.
 - **Child thread:** its own folder, agent and place. You can talk to it directly.
 - An agent can start several children at once. You see the whole list and say yes once.
-- When the last child is done, the parent gets one task with all results, and can `take` their files.
+- When the last child is done, the parent gets one task with all results, and can bring in their files.
 
 <details><summary>Exact: children and limits</summary>
 
 ```ts
 send({
   tasks: [
-    { thread: "new",
-      agent: "codex",
+    { agent: "codex",
       text: "Fix the API" },
-    { thread: "new",
-      text: "Fix the page" },
+    { text: "Fix the page" },
   ],
   back: "all", // or "each", "no"
 })
 ```
 
-- `send` answers at once with the names. The parent does not wait in its run, so parents can never fill all places.
+- `send` is a tool of our server, over MCP. The agent calls it through the gate, and sees only the agents that its project can pay for.
+- It answers at once with the names. The parent does not wait in its run, so parents can never fill all places.
 - The parent writes the group in its own lines first. Then the outbox makes the threads.
 - A child starts from the save of the parent. Its question shows the parent's name.
-- A result, a fault and a stop all count as an end, once for each child.
+- A result, a fault and a stop all count as an end, once for each child. A child that gave work away itself has its end when its own results came in.
+- The files of a child stay in its save. The parent gets the Git command that brings them in, so it can solve what does not fit.
 - The results are information, never your yes.
-- A child gets no right that its parent does not have.
-- "Stop" asks: this thread, or its children too. A child that was not made yet is made as stopped.
+- A project says if children start with your yes, always, or never. A child gets no right that its parent does not have.
+- "Stop" has two buttons: this thread, or all. With "all", no result comes back. A child that was not made yet is made as stopped.
 - After the agent's last words, background work has 10 minutes. Then the host stops it.
 - When the agent asks you something, its background work stops, because its container ends. A subagent of Claude Code cannot ask; one of another agent asks in the parent thread. The tokens of subagents count for the turn.
 - If a host dies, subagents and commands are gone, and the next run tells the agent. If an agent does not report its subagents, we do not guess.
@@ -933,7 +933,7 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 
 **The tests**
 
-1. **The model** runs `decide` in each order of events. With each push: a cut and a stop at any point, or two cuts. Each night: one cut, with tla-ts, and groups of children. The proofs run when the rules of a turn change.
+1. **The model** runs `decide` in each order of events. With each push: a cut and a stop at any point, or two cuts, also for a thread and its children. Each night: one cut, with tla-ts. The proofs run when the rules of a turn change.
 2. **The slots:** one set of tests for each, the same for each backend.
 3. **The whole server in memory,** with our own clock and a seed. The same seed shows the same fault again.
 4. **Real stores,** with the same tests.

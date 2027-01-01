@@ -66,6 +66,11 @@ wire_api = "responses"
 request_max_retries = 2
 stream_max_retries = 2
 
+[mcp_servers.turnyard]
+url = ${JSON.stringify(`${url}/mcp`)}
+bearer_token_env_var = "TURNYARD_PASS"
+required = true
+
 [features]
 enable_request_compression = false
 goals = false

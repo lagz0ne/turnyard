@@ -355,3 +355,23 @@ test("a phone changes the account of a thread, and hears why not", async () => {
   await use("own");
   await expect.poll(() => state()?.account).toBe("own");
 });
+
+test("a thread shows who started it, and its stop can be for its threads too", async () => {
+  const { line, open } = await makeBoth({ children: "yes" });
+  const phone = await open();
+  const shop = openThread(phone, "shop");
+  const child = openThread(phone, "shop.1");
+
+  await line(["send", "shop", "give wait 600s | wait 600s; say Started"]);
+  await expect.poll(() => shop.state()).toMatchObject({ children: 2, state: "waits" });
+  expect(shop.lines()).toContain("shared");
+  // These words are for the agent.
+  expect(shop.lines()).not.toContain("outcome");
+  await expect.poll(() => child.state()).toMatchObject({ parent: "shop", children: 0 });
+  expect(shop.state()?.parent).toBeUndefined();
+
+  expect(await tap(phone, "shop", { kind: "stop", all: true })).toEqual({ kind: "done" });
+  await expect.poll(() => shop.state()).toMatchObject({ children: 0, state: "rests" });
+  expect(shop.lines().filter((kind) => kind === "back")).toHaveLength(2);
+  expect(child.ends()).toHaveLength(1);
+});

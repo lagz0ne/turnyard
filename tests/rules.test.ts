@@ -242,3 +242,60 @@ test("a backup is named once, when it starts to pay", async () => {
   expect(state()).toMatchObject({ account: "home", notBefore: undefined });
   expect(say({ kind: "use", account: "home" })).toEqual({ kind: "same" });
 });
+
+const give = (back: "all" | "each" | "no"): Word => {
+  const tasks = [{ text: "x" }, { text: "y" }];
+  return { kind: "want", call: { name: "send", input: "2 tasks", share: { tasks, back } } };
+};
+
+const ended = (child: string) =>
+  ({ kind: "back", child, end: { how: "done", text: `From ${child}.` } }) as const;
+
+test("a word between threads can come twice, and counts once", async () => {
+  const { say, send, take, write, state, waiting } = await makeThread();
+  send("t1");
+  take();
+  write(give("all"));
+  expect(say({ kind: "made", children: ["a.1"] }).kind).toBe("step");
+  expect(say({ kind: "made", children: ["a.1"] })).toEqual({ kind: "same" });
+  write({ kind: "end", text: "Started." });
+
+  expect(say(ended("a.2")).kind).toBe("step");
+  expect(say(ended("a.2"))).toEqual({ kind: "same" });
+  expect(waiting()).toEqual([]);
+  expect(state()?.groups).toHaveLength(1);
+  say(ended("a.1"));
+  expect(say(ended("a.1"))).toEqual({ kind: "same" });
+  expect(waiting()).toEqual([expect.stringMatching(/^t1 e/)]);
+  // Nobody started this thread.
+  expect(say({ kind: "recall" })).toEqual({ kind: "same" });
+});
+
+test("results come one by one, or not at all", async () => {
+  const each = await makeThread();
+  each.send("t1");
+  each.take();
+  each.write(give("each"));
+  each.say(ended("a.2"));
+  each.say(ended("a.1"));
+  expect(each.waiting()).toEqual(["t1 a.2", "t1 a.1"]);
+
+  const none = await makeThread();
+  none.send("t1");
+  none.take();
+  none.write(give("no"));
+  none.say(ended("a.2"));
+  none.say(ended("a.1"));
+  expect(none.waiting()).toEqual([]);
+  expect(none.state()?.groups).toBeUndefined();
+});
+
+test("with no save of its files, it starts no threads", async () => {
+  const { send, take, write } = await makeThread();
+  send("t1");
+  take();
+  write({ kind: "unsaved", why: "The disk is full." });
+  expect(write(give("all"))).toMatchObject({
+    lines: [{ body: { end: "refused", text: expect.stringContaining("could not be saved") } }],
+  });
+});

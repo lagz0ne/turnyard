@@ -5,7 +5,7 @@ import { ArrowLeft, ChevronRight, CircleQuestionMark, Square } from "lucide-reac
 import { api, board, type ThreadView } from "@/page/contract";
 import { groups, hand, pages } from "@/page/hand";
 
-import { Lines } from "./line";
+import { Lines, ToThread } from "./line";
 import { Go, Say, Why, Words, Write } from "./parts";
 
 // One thread: its lines, what it asks you, what waits, and where you write.
@@ -177,6 +177,27 @@ function Pays({ state: { id: thread, project, agent, account } }: { state: Threa
   );
 }
 
+/** Ends the turn. A thread that started others can stop them too. */
+function Stop({ state: { id: thread, children } }: { state: ThreadView }) {
+  if (!children) {
+    return (
+      <Say className="go stop" aria-label="Stop" thread={thread} tap={{ kind: "stop" }}>
+        <Square aria-hidden="true" />
+      </Say>
+    );
+  }
+  return (
+    <span className="stops">
+      <Say className="quiet" thread={thread} tap={{ kind: "stop" }}>
+        Stop this one
+      </Say>
+      <Say className="quiet" thread={thread} tap={{ kind: "stop", all: true }}>
+        Stop all {children + 1}
+      </Say>
+    </span>
+  );
+}
+
 function More({ state }: { state: ThreadView }) {
   const { id: thread } = state;
   const send = useRun(hand.send);
@@ -211,9 +232,7 @@ function More({ state }: { state: ThreadView }) {
             <Pays state={state} />
           )}
           {busy && !draft?.text ? (
-            <Say className="go stop" aria-label="Stop" thread={thread} tap={{ kind: "stop" }}>
-              <Square aria-hidden="true" />
-            </Say>
+            <Stop state={state} />
           ) : (
             <Go name="Send" disabled={send.isPending} />
           )}
@@ -283,10 +302,11 @@ function Back({ thread }: { thread: string }) {
 }
 
 /** What the thread does now. */
-function State({ state: { id, state } }: { state: ThreadView }) {
+function State({ state: { id, state, parent } }: { state: ThreadView }) {
   return (
     <p data-state={state}>
-      {state}
+      {parent === undefined ? null : <ToThread id={parent}>for {parent}</ToThread>}
+      <span>{state}</span>
       {state === "stopped" ? (
         <Say className="quiet" thread={id} tap={{ kind: "go" }}>
           Go on

@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useData } from "@tinkered/react";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
@@ -9,6 +10,15 @@ import type { Tokens } from "@/thread/shapes";
 import { Copy, Time, Words } from "./parts";
 
 // How each kind of line looks.
+
+/** The way to another thread. */
+export function ToThread({ id, children = id }: { id: string; children?: ReactNode }) {
+  return (
+    <Link to="/t/$thread" params={{ thread: id }}>
+      {children}
+    </Link>
+  );
+}
 
 /** A small remark that you can skip. */
 function Note({ children }: { children: ReactNode }) {
@@ -93,6 +103,7 @@ function End({ at, body: { end, text } }: { at: number; body: Ended }) {
 function Line({ line: { at, body } }: { line: LineView }) {
   switch (body.kind) {
     case "task":
+      if (body.task.results) return <Note>The results of {body.task.results.join(", ")}</Note>;
       return (
         <div className="task">
           <p>{body.task.text}</p>
@@ -135,6 +146,23 @@ function Line({ line: { at, body } }: { line: LineView }) {
           From {body.from}: {body.files.join(", ") || "nothing new"}
         </Note>
       );
+    case "shared":
+      return (
+        <ul className="shared">
+          {body.threads.map(({ id, agent, text }) => (
+            <li key={id}>
+              <ToThread id={id} /> <small>{agent}</small>
+              <p>{text}</p>
+            </li>
+          ))}
+        </ul>
+      );
+    case "back":
+      return (
+        <Note>
+          <ToThread id={body.thread} /> · {body.end.how}
+        </Note>
+      );
     case "wanted":
       return (
         <Note>
@@ -144,7 +172,11 @@ function Line({ line: { at, body } }: { line: LineView }) {
     case "outcome":
       return body.end === "done" ? <Note>{body.text}</Note> : <p className="bad">{body.text}</p>;
     case "question":
-      return <p className="asked">{body.question.ask}</p>;
+      return (
+        <div className="asked">
+          <Words text={body.question.ask} />
+        </div>
+      );
     case "answer":
       return (
         <div className="task">

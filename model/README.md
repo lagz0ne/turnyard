@@ -5,7 +5,8 @@
   `bun check.ts 1` tries 86,350 states in about 2 seconds.
 - `task.tla.ts`: the same function for [tla-ts](https://tla-ts.com) 0.0.30: `tla task.tla.ts -noTE -workers 2`.
   One cut and one stop take about 20 minutes.
-- `group.ts`: a thread that starts three child threads and can stop them. `bun group.ts`.
+- `rules.ts`: the real rules of a thread, with a cut or a stop at each step. `bun run model` runs it, and the next one.
+- `children.ts`: threads that start other threads. It runs the real rules, also with letters that come twice.
 - `proof/`: proofs with no limit on time or cuts, for three small models.
   - `owner.ts`: never two agents on one thread.
   - `push.ts`: never two pushes for one task.

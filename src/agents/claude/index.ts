@@ -210,6 +210,15 @@ const optionsOf = operation({
       // With no such function, the program takes its question tool away.
       canUseTool: async () => ({ behavior: "deny", message: "Nobody can allow this here." }),
       strictMcpConfig: true,
+      // Our own tools are at the gate too.
+      mcpServers: {
+        turnyard: {
+          type: "http",
+          url: `${box.url}/mcp`,
+          headers: { Authorization: `Bearer ${box.pass}` },
+          alwaysLoad: true,
+        },
+      },
       includePartialMessages: true,
       // It costs nothing more, and you see that it works.
       settings: { showThinkingSummaries: true },

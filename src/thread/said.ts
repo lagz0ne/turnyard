@@ -6,7 +6,8 @@ import { z } from "zod/mini";
 const given = { kind: z.literal("answer"), question: z.string(), value: z.string() };
 
 const orders = [
-  z.object({ kind: z.literal("stop") }),
+  /** `all`: the threads that it started stop too. */
+  z.object({ kind: z.literal("stop"), all: z.optional(z.boolean()) }),
   z.object({ kind: z.literal("go") }),
   z.object({
     kind: z.literal("edit"),

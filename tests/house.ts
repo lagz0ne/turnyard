@@ -27,6 +27,7 @@ import { probe } from "@/host/probe";
 import { type Project, projects, projectShape } from "@/host/projects";
 import { remote } from "@/host/remote";
 import { saves } from "@/host/saves";
+import { tools } from "@/host/tools";
 import { wishes } from "@/host/wishes";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
@@ -61,12 +62,13 @@ type What = {
   base?: Project["base"];
   more?: Record<string, string>;
   backup?: Project["backup"];
+  children?: Rule;
 };
 
 const projectOf = (what: What) => {
-  const { repo, hosts, image, base, backup, more = {}, rule: push = "yes" } = what;
+  const { repo, hosts, image, base, backup, children, more = {}, rule: push = "yes" } = what;
   const accounts = ["work", ...Object.keys(more)];
-  return projectShape.parse({ repo, hosts, image, base, push, accounts, backup });
+  return projectShape.parse({ repo, hosts, image, base, push, children, accounts, backup });
 };
 
 /** What the server talks to, outside of this machine. */
@@ -184,6 +186,8 @@ export const makeHouse = async (
     /** Its other accounts, each with its sign-in. */
     more?: Record<string, string>;
     backup?: Project["backup"];
+    /** May an agent start threads? */
+    children?: Rule;
     /** How long background work can go on after the last words. */
     linger?: number;
     /** Our words reach the real Claude Code this much later. */
@@ -227,6 +231,7 @@ export const makeHouse = async (
   const plans = codexPlan({ program: second.load, env: { ...machine, ...options.codex } });
   const signIns = accounts({ dir: join(home, "accounts"), enter: plans.enter, pass: plans.pass });
   const payer = payers({ project: work.find, signIn: signIns.read });
+  const own = tools({ agents: payer.agents, wish: wanted.tell });
   const way = join(home, "gate");
   const watched = gate({
     dir: way,
@@ -235,6 +240,7 @@ export const makeHouse = async (
     signIn: signIns.read,
     news: payer.heard,
     git: origin.serve,
+    tools: own.serve,
   });
   const ground = bases({
     home,
@@ -434,6 +440,7 @@ export const makeHouse = async (
     plans,
     signIns,
     payer,
+    own,
     watched,
     inside,
     parts,

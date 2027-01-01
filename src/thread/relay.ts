@@ -6,6 +6,7 @@ import { listSlot, liveSlot, queueSlot, threadsSlot, timersSlot } from "@/stores
 import { change } from "./change";
 import { ROWS, tellAll } from "./hint";
 import { REPAIR } from "./numbers";
+import { tellFamily } from "./tell-family";
 import { nextLook, rowOf, wantsHost } from "./view";
 
 // From the threads to the queue, the timers and the list. It reads the thread as it is now, so an
@@ -25,11 +26,13 @@ const tellOthers = operation({
     nextLook,
     rowOf,
     tellAll,
+    tellFamily,
   },
   run: async (deps, { input: { id }, clock }) => {
     const { threads, queue, timers, list, live, wantsHost, nextLook, rowOf, tellAll } = deps;
     const thread = await threads.load(id);
     if (!thread) return;
+    await deps.tellFamily.run({ input: { thread } });
 
     const input = { thread, now: clock.currentTimeMillis() };
     await list.put(rowOf.run({ input }));

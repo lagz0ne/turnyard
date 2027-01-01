@@ -77,6 +77,23 @@ test("a list that waits: edit, move, drop, stop, go", async () => {
   expect(words).toEqual(["three", "zwei"]);
 });
 
+test("a thread starts other ones: read, and stop all of them", async () => {
+  const { line } = await house({ children: "yes" });
+  // It waits for the results too.
+  const { code, out } = await line(["send", "a", "give say Uno; say Started", "--wait"]);
+  expect(code).toBe(0);
+  expect((await line(["list"])).out.match(/^rests/gm)).toHaveLength(2);
+  expect(out).toContain("+ a.1 (script) say Uno\n");
+  expect(out).toContain("  a.1: done\n> The results of a.1\n");
+
+  await line(["send", "b", "give wait 600s; say Started"]);
+  await expect.poll(async () => (await line(["read", "b"])).out).toContain("- done.");
+  expect((await line(["why", "b"])).out).toMatch(/^It waits for its threads: b.1\n/);
+  expect((await line(["stop", "b", "--all"])).code).toBe(0);
+  await expect.poll(async () => (await line(["read", "b.1"])).out).toContain("- stopped.");
+  await expect.poll(async () => (await line(["read", "b"])).out).toContain("  b.1: stopped\n");
+});
+
 test("you choose the account that pays for a thread", async () => {
   const { line } = await house({ more: { own: "sk-ant-api03-own" } });
   await line(["send", "a", "Look", "--agent", "claude", "--at", "2099-01-01T02:00:00"]);

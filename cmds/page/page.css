@@ -296,6 +296,18 @@ header > p .quiet {
 }
 .pane > header p {
   justify-content: flex-end;
+  gap: 8px;
+}
+/* The thread that this one works for. */
+.pane > header p a {
+  max-width: 24vw;
+  display: block;
+  line-height: 40px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--mute);
+  font-weight: 400;
+  text-decoration: underline;
 }
 p[data-state="needs you"] {
   color: var(--red-text);
@@ -431,7 +443,6 @@ main {
 }
 .asked {
   font-weight: 560;
-  white-space: pre-wrap;
 }
 /* It waits for you, so it is below, with its choices. */
 .story > div > .asked:last-child {
@@ -439,6 +450,24 @@ main {
 }
 .note {
   overflow-wrap: anywhere;
+}
+/* The threads that this one started. */
+.shared {
+  list-style: none;
+  padding: 0 0 0 14px;
+  border-left: 2px solid var(--line);
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.shared small {
+  color: var(--mute);
+}
+.shared p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 /* What it does now. The dot says that it works. */
 .now {
@@ -718,6 +747,10 @@ textarea::placeholder {
 }
 .row > span {
   color: var(--mute);
+}
+.stops {
+  display: flex;
+  margin-left: auto;
 }
 .row label {
   display: flex;

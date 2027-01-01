@@ -83,6 +83,13 @@ const begin = async (
           throw new Error("No repository here.");
         },
       }),
+      tools: operation({
+        label: "gate.brokenTools",
+        input: z.custom<{ ask: IncomingMessage; answer: ServerResponse; thread: Caller }>(),
+        run: (): Promise<void> => {
+          throw new Error("No tools here.");
+        },
+      }),
     },
   });
   const door = gate({
@@ -92,6 +99,7 @@ const begin = async (
     signIn: signIns.read,
     news: broken.news,
     git: broken.git,
+    tools: broken.tools,
   });
   const scope = await createScope({
     capsules: [exits({ file: process.env.TINKER_EXITS }), official, plans, signIns, broken, door],

@@ -177,8 +177,8 @@ export const makeWorld = async (
       depends: { work: player.work },
       run: ({ work }, { input }): Talk | undefined => {
         const talk = work.run({ input });
-        const { id, turn, origin } = input.thread;
-        const mine = disk.get(id) ?? origin?.save?.split("+") ?? [];
+        const { id, turn, origin, parent } = input.thread;
+        const mine = disk.get(id) ?? (origin ?? parent)?.save?.split("+") ?? [];
         if (turn) disk.set(id, [...new Set([...mine, turn.task.id])]);
         return (
           talk &&

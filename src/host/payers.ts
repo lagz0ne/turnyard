@@ -194,8 +194,23 @@ const choose = operation({
   },
 });
 
+/** The agents that the accounts of a project can pay. */
+const agents = operation({
+  label: "payers.agents",
+  input: z.object({ project: z.string() }),
+  depends: { project: projectSlot.required, look },
+  run: async (deps, { input: { project } }): Promise<string[]> => {
+    const { accounts } = deps.project.run({ input: { name: project } });
+    const known = await Promise.all(
+      accounts.map((account) => deps.look.settle({ input: { account } })),
+    );
+    const names = known.flatMap((got) => (got.status === "success" ? got.value.agent : []));
+    return [...new Set(names)].toSorted();
+  },
+});
+
 export const payers = capsule({
   label: "payers",
   config: { project: projectSlot.required, signIn: signInSlot.required },
-  exports: { pick, choose, heard },
+  exports: { pick, choose, agents, heard },
 });

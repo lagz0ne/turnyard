@@ -1,8 +1,9 @@
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { back, made } from "./family";
 import { beat, look, outcome, stopped, take, write } from "./host";
-import { answer, drop, edit, goOn, move, newThread, send, stop, use } from "./person";
+import { answer, drop, edit, goOn, move, newThread, recall, send, stop, use } from "./person";
 import type { Decision, Input, Thread } from "./shapes";
 
 /**
@@ -33,6 +34,9 @@ export const decide = operation({
     stopped,
     outcome,
     look,
+    made,
+    back,
+    recall,
   },
   run: (deps, { input: { id, thread: had, input, now } }): Decision => {
     if (input.kind === "send") {
@@ -70,6 +74,12 @@ export const decide = operation({
         return deps.outcome.run({ input: { thread, now, input } });
       case "look":
         return deps.look.run({ input: { thread, now, input } });
+      case "made":
+        return deps.made.run({ input: { thread, now, input } });
+      case "back":
+        return deps.back.run({ input: { thread, now, input } });
+      case "recall":
+        return deps.recall.run({ input: { thread, now, input } });
     }
   },
 });

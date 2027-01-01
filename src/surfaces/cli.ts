@@ -10,10 +10,12 @@ import {
   type Body,
   type Line,
   lineShape,
+  taskShape,
   type Thread,
   threadShape,
   type Tokens,
 } from "@/thread/shapes";
+import { awaits } from "@/thread/view";
 import type { Why } from "@/thread/why";
 
 // The command line. It only calls the API, so it can do what each other surface can do.
@@ -46,6 +48,7 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
   turnyard read <thread> [--after <n>] all lines after line n
       --follow     and then each new line
   turnyard stop <thread>               end the turn; the list waits
+      --all        also the threads that it started
   turnyard go <thread>                 go on with the list
   turnyard use <thread> <account>      this account pays, from the next run on
   turnyard edit <thread> <task> <words>
@@ -119,6 +122,16 @@ const status = operation({
   },
 });
 
+const threadIn = z.object({ thread: threadShape });
+
+const linesShape = z.object({ lines: z.array(lineShape) });
+
+const pathOf = operation({
+  label: "cli.pathOf",
+  input: z.object({ parts: z.array(z.string()) }),
+  run: (_, { input: { parts } }) => `/${parts.map((part) => encodeURIComponent(part)).join("/")}`,
+});
+
 /** What a run read and wrote. New text costs the most, and text from the cache very little. */
 const tokensOf = operation({
   label: "cli.tokensOf",
@@ -152,15 +165,23 @@ const runOf = operation({
   },
 });
 
+/** A task of a person, or one that brings results. */
+const taskOf = operation({
+  label: "cli.taskOf",
+  input: z.object({ task: taskShape }),
+  run: (_, { input: { task } }) =>
+    task.results ? `> The results of ${task.results.join(", ")}` : `> ${task.text}`,
+});
+
 /** One line of a thread, for a person. */
 const show = operation({
   label: "cli.show",
   input: z.object({ thread: z.string(), body: z.custom<Body>() }),
-  depends: { tokensOf, startOf, runOf },
-  run: ({ tokensOf, startOf, runOf }, { input: { thread, body } }): string => {
+  depends: { taskOf, tokensOf, startOf, runOf },
+  run: ({ taskOf, tokensOf, startOf, runOf }, { input: { thread, body } }): string => {
     switch (body.kind) {
       case "task":
-        return `> ${body.task.text}`;
+        return taskOf.run({ input: { task: body.task } });
       case "run":
         return runOf.run({ input: { body } });
       case "session":
@@ -183,6 +204,10 @@ const show = operation({
         return body.both.length
           ? `  Both threads changed: ${body.both.join(", ")}`
           : `  From ${body.from}: ${body.files.join(", ") || "nothing new"}`;
+      case "shared":
+        return body.threads.map(({ id, agent, text }) => `+ ${id} (${agent}) ${text}`).join("\n");
+      case "back":
+        return `  ${body.thread}: ${body.end.how}`;
       case "wanted":
         return `  ${body.name} ${body.input} ...`;
       case "outcome":
@@ -256,6 +281,13 @@ const watch = operation({
   },
 });
 
+/** It is the task, or one with results for it: that name starts with the name of the task. */
+const isPart = operation({
+  label: "cli.isPart",
+  input: z.object({ task: z.string(), one: z.string() }),
+  run: (_, { input: { task, one } }) => one === task || one.startsWith(`${task} `),
+});
+
 /** What a line means for someone who waits for one task. */
 const meaning = operation({
   label: "cli.meaning",
@@ -265,10 +297,12 @@ const meaning = operation({
     task: z.optional(z.string()),
     started: z.boolean(),
   }),
-  run: (_, { input: { body, task, started } }): number | undefined => {
+  depends: { isPart },
+  run: ({ isPart }, { input: { body, task, started } }): number | undefined => {
     if (task === undefined) return undefined;
     if (body.kind === "question") return NEEDS_YOU;
-    if (body.kind !== "close" || !(body.task === task || started)) return undefined;
+    if (body.kind !== "close") return undefined;
+    if (!started && !isPart.run({ input: { task, one: body.task } })) return undefined;
     return body.end === "done" ? 0 : 1;
   },
 });
@@ -294,13 +328,54 @@ const printer = operation({
   },
 });
 
+/** False: the task is done, but results of other threads are still to come, or came after `n`. */
+const isOver = operation({
+  label: "cli.isOver",
+  input: z.object({ thread: z.string(), task: z.string(), code: z.number(), n: z.number() }),
+  depends: { call, pathOf, awaits, isPart },
+  run: async (deps, { input: { thread, task, code, n } }) => {
+    const { call, pathOf, awaits, isPart } = deps;
+    if (code !== 0) return true;
+
+    const path = pathOf.run({ input: { parts: ["threads", thread] } });
+    const got = await call.run({ input: { path } });
+    const state = threadIn.parse(await got.json()).thread;
+    if (awaits.run({ input: { thread: state } })) return false;
+
+    const more = await call.run({ input: { path: `${path}/lines?after=${n}` } });
+    const { lines } = linesShape.parse(await more.json());
+    const began = lines.flatMap(({ body }) => (body.kind === "task" ? [body.task] : []));
+    return ![...state.waiting, ...began].some(({ id }) => isPart.run({ input: { task, one: id } }));
+  },
+});
+
+/** How the command ends after this line. None: it waits for the next one. */
+const endCode = operation({
+  label: "cli.endCode",
+  input: z.object({
+    thread: z.string(),
+    task: z.optional(z.string()),
+    line: lineShape,
+    started: z.boolean(),
+  }),
+  depends: { meaning, isOver },
+  run: async ({ meaning, isOver }, { input: { thread, task, line, started } }) => {
+    const code = meaning.run({ input: { body: line.body, task, started } });
+    if (code === undefined || task === undefined) return undefined;
+
+    const over = await isOver.run({ input: { thread, task, code, n: line.n } });
+    return over ? code : undefined;
+  },
+});
+
 /** Prints each line until the task is done, or until it needs a person. */
 const waitFor = operation({
   label: "cli.waitFor",
   input: z.object({ thread: z.string(), after: z.number(), task: z.optional(z.string()) }),
-  depends: { watch, printer, meaning, status },
+  depends: { watch, printer, endCode, status },
   run: async (deps, { input: { thread, after, task } }): Promise<number> => {
-    const { watch, printer, meaning, status } = deps;
+    const { watch, printer, endCode, status } = deps;
+
     const prints = printer.run({ input: { thread } });
     let started = false;
     status.run({ input: { state: "working", text: thread } });
@@ -311,7 +386,7 @@ const waitFor = operation({
 
       const { body } = seen.line;
       started ||= body.kind === "task" && body.task.id === task;
-      const code = meaning.run({ input: { body, task, started } });
+      const code = await endCode.run({ input: { thread, task, line: seen.line, started } });
       if (code === undefined) continue;
 
       const over = code === 0 ? "done" : "error";
@@ -349,14 +424,6 @@ type Words = {
 };
 
 const words = z.custom<Words>();
-
-const threadIn = z.object({ thread: threadShape });
-
-const pathOf = operation({
-  label: "cli.pathOf",
-  input: z.object({ parts: z.array(z.string()) }),
-  run: (_, { input: { parts } }) => `/${parts.map((part) => encodeURIComponent(part)).join("/")}`,
-});
 
 /** Changes a thread, and answers its new state. */
 const changes = operation({
@@ -448,8 +515,6 @@ const take = operation({
     return sendTask.run({ input: { thread, body, flags } });
   },
 });
-
-const linesShape = z.object({ lines: z.array(lineShape) });
 
 /** The id of a task that is done. A number counts them from the first one. */
 const doneTask = operation({
@@ -553,6 +618,8 @@ const explain = operation({
         return [`It waits for you: ${reason.ask}`, `  turnyard answer ${thread} <answer>`];
       case "runs":
         return [`It works now, on ${reason.host}.`];
+      case "children":
+        return [`It waits for its threads: ${reason.threads.join(", ")}`];
       case "stopped":
         return ["Someone stopped it.", `  turnyard go ${thread}`];
       case "call":
@@ -745,8 +812,10 @@ const stop = operation({
   depends: { simple },
   run: ({ simple }, { input: words }) => {
     const [thread = ""] = words.args;
+    const { all = false } = words.flags;
     const parts = ["threads", thread, "stop"];
-    return simple.run({ input: { words, method: "POST", parts, done: `Stopped ${thread}.` } });
+    const done = `Stopped ${thread}${all ? ", and the threads that it started" : ""}.`;
+    return simple.run({ input: { words, method: "POST", parts, body: { all }, done } });
   },
 });
 
@@ -827,7 +896,7 @@ const commands = {
   phone: { least: 1, options: { json } },
   phones: { least: 0, options: { forget: text, json } },
   read: { least: 1, options: { after: text, follow: yes, json } },
-  stop: { least: 1, options: { json } },
+  stop: { least: 1, options: { all: yes, json } },
   go: { least: 1, options: { json } },
   use: { least: 2, options: { json } },
   edit: { least: 3, options: { json } },

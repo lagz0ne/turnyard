@@ -1,4 +1,5 @@
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
+import { once as ended } from "node:events";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { userInfo } from "node:os";
@@ -97,13 +98,12 @@ const unpack = operation({
       });
       const flags = ["--extract", "--no-same-owner", "--exclude=dev/*", "--directory", root];
       const to = spawn("tar", flags, { ...options, stdio: ["pipe", "ignore", "ignore"] });
-      const code = new Promise<number | null>((resolve, reject) => {
-        from.once("error", reject);
-        to.once("error", reject);
-        to.once("exit", resolve);
-      });
-      const [end] = await Promise.all([code, pipeline(from.stdout, to.stdin)]);
-      if (end !== 0) throw new Error(`The files of the image "${image}" did not come out.`);
+      // `tar` can be done before the last end of the pipe is. So only the two programs say how it went.
+      const pipe = pipeline(from.stdout, to.stdin).catch(() => undefined);
+      const ends = await Promise.all([ended(from, "exit"), ended(to, "exit")]);
+      await pipe;
+      const well = ends.every(([code]) => code === 0);
+      if (!well) throw new Error(`The files of the image "${image}" did not come out.`);
 
       await writeFile(join(half, "env"), JSON.stringify(envShape.parse(JSON.parse(said))));
       await rename(half, dir).catch((error: unknown) => {

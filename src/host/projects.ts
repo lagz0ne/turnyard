@@ -20,6 +20,8 @@ const fields = z.strictObject({
   hosts: z._default(z.array(z.string()), ["registry.npmjs.org"]),
   /** What happens when an agent runs `git push`. */
   push: z._default(z.enum(["ask", "yes", "no"]), "ask"),
+  /** What happens when an agent wants to give work to new threads. */
+  children: z._default(z.enum(["ask", "yes", "no"]), "ask"),
   /** What each new thread starts with. The host runs it once, and all threads share the result. It
    * runs again when one of these files is another one in the newest commit. */
   base: z.optional(z.strictObject({ run: z.string(), files: z.array(z.string()) })),
@@ -63,7 +65,9 @@ const rule = operation({
   depends: { all: all.required },
   run: ({ all }, { input: { project, call } }): Rule => {
     const own = Object.hasOwn(all, project) ? all[project] : undefined;
-    return own && pushes.includes(call) ? own.push : "ask";
+    if (!own) return "ask";
+    if (call === "send") return own.children;
+    return pushes.includes(call) ? own.push : "ask";
   },
 });
 

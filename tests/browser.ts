@@ -84,6 +84,30 @@ const ownMaker = () => {
   });
 };
 
+/** A thread gives work to two others. You say yes once, and you can stop them all. */
+const family = async (page: Page, press: (name: string) => Promise<void>) => {
+  const shows = (text: string) => page.getByText(text).filter({ visible: true }).first().waitFor();
+  await call("send", "team", "give say The API works | ask Which page first?; say I wait for both");
+  await page.goto(`${url}/t/team`);
+  await shows("ask Which page first?");
+  await look(page, "give");
+  await press("yes");
+  await shows("I wait for both");
+  await shows("waits");
+  await look(page, "gave");
+
+  await page.goto(`${url}/t/team.2`);
+  await shows("Which page first?");
+  await look(page, "child");
+  await page.getByLabel("Your answer").fill("The shop");
+  await press("Answer");
+  await page.getByRole("link", { name: "for team", exact: true }).click();
+  await page.waitForURL(`${url}/t/team`);
+  await shows('Done, with "The shop".');
+  await shows("rests");
+  await look(page, "results");
+};
+
 /** You change who pays for a thread of a real agent. Its task is for a later year. */
 const payers = async (page: Page) => {
   const task = ["--project", "shop", "--agent", "claude", "--at", "2099-01-01T02:00:00"];
@@ -267,6 +291,7 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   await look(page, "wide");
   await page.setViewportSize({ width: 390, height: 780 });
   await payers(page);
+  await family(page, press);
 };
 
 if (pictures) await mkdir(pictures, { recursive: true });

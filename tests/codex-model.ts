@@ -1,7 +1,7 @@
 import { serve } from "bun";
 import { z } from "zod/mini";
 
-import { paceOf, piecesOf, sendParts } from "./model";
+import { paceOf, piecesOf, sendParts, shareOf } from "./model";
 
 // A model that costs nothing: it plays the script in the task, for the real Codex. The words are the
 // same as in `model.ts`:
@@ -78,6 +78,8 @@ const answerOf = (step: string) => {
       const [question, ...choices] = rest.split("|").map((part) => part.trim());
       return program(`text(await tools.ask(${JSON.stringify({ question, choices })}));`);
     }
+    case "give":
+      return program(`text(await tools.mcp__turnyard__send(${JSON.stringify(shareOf(rest))}));`);
     // Codex's own tool for questions.
     case "wonder": {
       const questions = rest.split("&").map((one) => {

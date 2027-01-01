@@ -14,6 +14,8 @@ export const taskShape = z.object({
   at: z.number(),
   /** It waits until this time. */
   notBefore: z.optional(z.number()),
+  /** It has the results of these threads, and no words of a person. */
+  results: z.optional(z.array(z.string())),
   /** Bring the work of this thread in first. The save is fixed when the task is sent. */
   from: z.optional(
     z.object({
@@ -27,6 +29,75 @@ export const taskShape = z.object({
 
 export type Task = z.infer<typeof taskShape>;
 
+/** Work that an agent gives to new threads. */
+export const shareShape = z.object({
+  tasks: z
+    .array(
+      z.object({
+        /** All that the new thread hears. */
+        text: z.string().check(z.minLength(1)),
+        /** None: the same agent. */
+        agent: z.optional(z.string()),
+      }),
+    )
+    .check(z.minLength(1)),
+  /** What comes back: one task with all results, one for each, or nothing. */
+  back: z.enum(["all", "each", "no"]),
+});
+
+export type Share = z.infer<typeof shareShape>;
+
+/** How the work of a thread ended that another one started. */
+const endShape = z.object({
+  how: z.enum(["done", "stopped", "skipped", "dropped", "failed"]),
+  text: z.string(),
+  /** Its files at that time. */
+  save: z.optional(z.string()),
+});
+
+export type End = z.infer<typeof endShape>;
+
+const childShape = z.object({
+  /** The name of its thread. */
+  id: z.string(),
+  agent: z.string(),
+  text: z.string(),
+  /** Its thread is there. */
+  made: z.boolean(),
+  /** You stopped it together with this thread. */
+  recalled: z.optional(z.boolean()),
+  end: z.optional(endShape),
+});
+
+export type Child = z.infer<typeof childShape>;
+
+/** Threads that were started together. */
+const groupShape = z.object({
+  id: z.string(),
+  /** The task in which they started. */
+  task: z.string(),
+  back: shareShape.shape.back,
+  /** They start from these files. */
+  save: z.optional(z.string()),
+  children: z.array(childShape),
+});
+
+export type Group = z.infer<typeof groupShape>;
+
+/** The thread that started this one. */
+const parentShape = z.object({
+  thread: z.string(),
+  /** The task that came from there. */
+  task: z.string(),
+  /** 1: a person wrote the task of its parent. */
+  depth: z.number(),
+  save: z.optional(z.string()),
+  /** Its result. The parent hears it, once. */
+  end: z.optional(endShape),
+});
+
+export type Parent = z.infer<typeof parentShape>;
+
 /** A call to the outside that happens at most once, such as a push. */
 const callShape = z.object({
   name: z.string(),
@@ -35,6 +106,8 @@ const callShape = z.object({
   note: z.optional(z.string()),
   /** What only the program that makes the call reads. */
   data: z.optional(z.string()),
+  /** It starts threads. Nobody makes this call: the thread writes it down, and that is enough. */
+  share: z.optional(shareShape),
 });
 
 export type Call = z.infer<typeof callShape>;
@@ -189,6 +262,13 @@ export const bodyShape = z.discriminatedUnion("kind", [
   /** The save failed. The files are only in their folder. */
   z.object({ kind: z.literal("unsaved"), why: z.string() }),
   z.object({ kind: z.literal("joined"), from: z.string(), ...joinedShape.shape }),
+  /** This thread started other ones. */
+  z.object({
+    kind: z.literal("shared"),
+    threads: z.array(z.object({ id: z.string(), agent: z.string(), text: z.string() })),
+  }),
+  /** The work of one of them ended. */
+  z.object({ kind: z.literal("back"), thread: z.string(), end: endShape }),
   /** A try that failed. The turn is still open. */
   z.object({ kind: z.literal("fault"), why: z.string(), tries: z.number() }),
   z.object({
@@ -235,6 +315,12 @@ export const threadShape = z.object({
   unsaved: z.optional(z.boolean()),
   /** The thread that it branched from. */
   origin: z.optional(originShape),
+  /** The thread that started it. */
+  parent: z.optional(parentShape),
+  /** The threads that it started, until the last one of a group is done. */
+  groups: z.optional(z.array(groupShape)),
+  /** How many threads it ever started: each one gets a number. */
+  born: z.optional(z.number()),
   waiting: z.array(taskShape),
   /** After "stop": the tasks wait for "go on", or for a new one. */
   paused: z.boolean(),
@@ -306,6 +392,9 @@ export type Input =
       readonly project: string;
       readonly agent: string;
       readonly origin?: Origin | undefined;
+      readonly parent?: Parent | undefined;
+      /** The account of its parent. */
+      readonly account?: string | undefined;
     }
   | {
       readonly kind: "answer";
@@ -313,7 +402,8 @@ export type Input =
       readonly value: string;
       readonly by: string;
     }
-  | { readonly kind: "stop" }
+  /** `all`: the threads that it started stop too. */
+  | { readonly kind: "stop"; readonly all?: boolean | undefined }
   | { readonly kind: "go" }
   | { readonly kind: "edit"; readonly task: string; readonly text: string }
   /** Before that task. None: at the end. */
@@ -342,7 +432,12 @@ export type Input =
       readonly text: string;
     }
   /** Is a time over? */
-  | { readonly kind: "look" };
+  | { readonly kind: "look" }
+  // The server, between a thread and the ones that it started.
+  | { readonly kind: "made"; readonly children: readonly string[] }
+  | { readonly kind: "back"; readonly child: string; readonly end: End }
+  /** Its parent stopped it. */
+  | { readonly kind: "recall" };
 
 export type InputOf<K extends Input["kind"]> = Extract<Input, { kind: K }>;
 

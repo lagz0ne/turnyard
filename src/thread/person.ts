@@ -1,9 +1,10 @@
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { startShare } from "./family";
 import { EFFECT, WAITING } from "./numbers";
 import type { Body, Decision, InputOf, Question, Task, Thread, No, Same, Step } from "./shapes";
-import { step } from "./view";
+import { awaits, isForParent, step } from "./view";
 
 // What a person, or a surface for that person, can say to a thread.
 
@@ -20,9 +21,11 @@ export const newThread = operation({
     project: input.project,
     agent: input.agent,
     lease: { n: 0, until: 0, wrote: 0 },
+    account: input.account,
     // Its first save goes on from there.
-    saved: input.origin?.save,
+    saved: (input.origin ?? input.parent)?.save,
     origin: input.origin,
+    parent: input.parent,
     waiting: [],
     paused: false,
     last: 0,
@@ -36,8 +39,8 @@ export const send = operation({
   depends: { step },
   run: ({ step }, { input: { thread, now, input } }): Decision => {
     if (input.had) return { kind: "same" };
-    if (input.origin && thread.rev > 0) {
-      return { kind: "no", why: `"${thread.id}" is there already. A branch is a new thread.` };
+    if ((input.origin ?? input.parent) && thread.rev > 0) {
+      return { kind: "no", why: `"${thread.id}" is there already, and this needs a new thread.` };
     }
     if (thread.waiting.length >= WAITING) {
       return { kind: "no", why: `This thread has ${WAITING} waiting tasks. That is the limit.` };
@@ -66,10 +69,13 @@ type AboutCall = Extract<Question, { call: unknown }>;
 const callNow = operation({
   label: "thread.callNow",
   input: z.object({ ...open, question: z.custom<AboutCall>() }),
-  depends: { step },
-  run: ({ step }, { input: { thread, now, question, line } }): Step => {
+  depends: { step, startShare },
+  run: ({ step, startShare }, { input: { thread, now, question, line } }): Step => {
     const { turn } = thread;
     const { call } = question;
+    const { share } = call;
+    if (share) return startShare.run({ input: { thread, now, share, before: line } });
+
     const effect = { ...call, id: `e${thread.last + 2}`, until: now + EFFECT };
     return step.run({
       input: {
@@ -195,17 +201,71 @@ export const answer = operation({
   },
 });
 
-/** Ends the turn. The tasks behind it wait for "go on", or for a new task. */
+/** The threads that it started stop too, and nothing comes back from them. */
+const recallAll = operation({
+  label: "thread.recallAll",
+  input: z.object({
+    thread: z.custom<Thread>(),
+    /** Only those that work for its parent. */
+    own: z.boolean(),
+  }),
+  depends: { isForParent },
+  run: ({ isForParent }, { input: { thread, own } }): Thread => ({
+    ...thread,
+    groups: thread.groups?.map((group) => {
+      if (own && !isForParent.run({ input: { thread, task: group.task } })) return group;
+      const children = group.children.map((child) =>
+        child.end ? child : { ...child, recalled: true },
+      );
+      return { ...group, back: "no", children };
+    }),
+  }),
+});
+
+/** A stop with no turn for its parent. All work for the parent is over, and the parent hears it. */
+const stopEarly = operation({
+  label: "thread.stopEarly",
+  input: z.object(given),
+  depends: { step, isForParent },
+  run: ({ step, isForParent }, { input: { thread, now } }): Step => {
+    const { parent, saved } = thread;
+    if (!parent || parent.end) return step.run({ input: { thread, now } });
+
+    const mine = thread.waiting.filter(({ id }) =>
+      isForParent.run({ input: { thread, task: id } }),
+    );
+    const waiting = thread.waiting.filter((task) => !mine.includes(task));
+    const end = { how: "stopped", text: "", save: saved } as const;
+    return step.run({
+      input: {
+        thread: {
+          ...thread,
+          waiting,
+          paused: thread.paused && waiting.length > 0,
+          parent: { ...parent, end },
+        },
+        now,
+        bodies: mine.map(({ id }) => ({ kind: "close", task: id, end: "stopped", text: "" })),
+      },
+    });
+  },
+});
+
+/** Ends the turn. The tasks behind it wait for "go on", or for a new task. So do the results of
+ * the threads that it started. */
 export const stop = operation({
   label: "thread.stop",
   input: z.object({ ...given, input: z.custom<InputOf<"stop">>() }),
-  depends: { step },
-  run: ({ step }, { input: { thread, now } }): Step | Same => {
+  depends: { step, awaits, recallAll, stopEarly },
+  run: (deps, { input: { thread: had, now, input } }): Step | Same => {
+    const { step, awaits, recallAll, stopEarly } = deps;
+    const all = input.all === true && had.groups !== undefined;
+    const thread = all ? recallAll.run({ input: { thread: had, own: false } }) : had;
     const { turn, waiting } = thread;
-    const paused = waiting.length > 0;
+    const paused = waiting.length > 0 || awaits.run({ input: { thread } });
     if (!turn) {
-      if (thread.paused === paused) return { kind: "same" };
-      return step.run({ input: { thread: { ...thread, paused }, now } });
+      if (had.paused === paused && !all) return { kind: "same" };
+      return stopEarly.run({ input: { thread: { ...thread, paused }, now } });
     }
 
     const text = turn.effect
@@ -217,6 +277,28 @@ export const stop = operation({
         now,
         bodies: [{ kind: "close", task: turn.task.id, end: "stopped", text }],
       },
+    });
+  },
+});
+
+/** Its parent stopped it. What you told it yourself stays. */
+export const recall = operation({
+  label: "thread.recall",
+  input: z.object({ ...given, input: z.custom<InputOf<"recall">>() }),
+  depends: { stop, stopEarly, recallAll, isForParent },
+  run: (deps, { input: { thread: had, now } }): Step | Same => {
+    const { stop, stopEarly, recallAll, isForParent } = deps;
+    if (!had.parent || had.parent.end) return { kind: "same" };
+
+    const thread = recallAll.run({ input: { thread: had, own: true } });
+    const { turn } = thread;
+    const isMine = (task: string) => isForParent.run({ input: { thread, task } });
+    if (!turn || !isMine(turn.task.id)) return stopEarly.run({ input: { thread, now } });
+
+    // Results that wait for this turn are for nobody now.
+    const waiting = thread.waiting.filter(({ id }) => !isMine(id));
+    return stop.run({
+      input: { thread: { ...thread, waiting }, now, input: { kind: "stop" } },
     });
   },
 });

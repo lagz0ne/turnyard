@@ -51,6 +51,11 @@ const bash = (command: string, run_in_background?: boolean): Use => ({
   input: { command, description: "Runs", run_in_background },
 });
 
+/** give run ls, say Found & say Two: work for two new threads. */
+export const shareOf = (rest: string) => ({
+  tasks: rest.split("&").map((one) => ({ text: START + one.trim().replaceAll(", ", "; ") })),
+});
+
 /** What the model answers at this step. */
 const answerOf = (step: string): { thought?: string; text: string; uses: readonly Use[] } => {
   const [verb = "", ...words] = step.split(" ");
@@ -73,6 +78,8 @@ const answerOf = (step: string): { thought?: string; text: string; uses: readonl
       });
       return { text: "I get help.", uses };
     }
+    case "give":
+      return { text: "", uses: [{ name: "mcp__turnyard__send", input: shareOf(rest) }] };
     case "skill":
       return { text: "", uses: [{ name: "Skill", input: { skill: rest } }] };
     case "write": {

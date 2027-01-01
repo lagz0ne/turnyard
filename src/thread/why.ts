@@ -5,7 +5,7 @@ import { limitsSlot, listSlot, threadsSlot } from "@/stores/slots";
 
 import { hosts } from "./change";
 import type { Line, Thread } from "./shapes";
-import { wantsHost } from "./view";
+import { awaits, childrenOf, wantsHost } from "./view";
 
 // The first question when something is slow: why does it wait?
 
@@ -17,6 +17,8 @@ export type Why = {
     | { readonly kind: "you"; readonly question: string; readonly ask: string }
     | { readonly kind: "runs"; readonly host: string }
     | { readonly kind: "stopped" }
+    /** These threads give something back. */
+    | { readonly kind: "children"; readonly threads: readonly string[] }
     | { readonly kind: "call"; readonly call: string; readonly until: number }
     | { readonly kind: "until"; readonly until: number; readonly tries: number }
     /** It could start now. `hosts` shows who has the places. */
@@ -34,13 +36,28 @@ export type Why = {
 
 type Reason<K extends Why["reason"]["kind"]> = Extract<Why["reason"], { kind: K }>;
 
+/** It has no task now. */
+const noWork = operation({
+  label: "why.noWork",
+  input: z.object({ thread: z.custom<Thread>() }),
+  depends: { awaits, childrenOf },
+  run: ({ awaits, childrenOf }, { input }): Reason<"nothing" | "children"> => {
+    if (!awaits.run({ input })) return { kind: "nothing" };
+    return { kind: "children", threads: childrenOf.run({ input }).map(({ id }) => id) };
+  },
+});
+
 /** The turn cannot go on yet, or there is none to start. */
 const notYet = operation({
   label: "why.notYet",
   input: z.object({ thread: z.custom<Thread>(), now: z.number() }),
-  run: (_, { input: { thread, now } }): Reason<"nothing" | "call" | "until"> => {
+  depends: { noWork },
+  run: (
+    { noWork },
+    { input: { thread, now } },
+  ): Reason<"nothing" | "children" | "call" | "until"> => {
     const { turn, waiting, notBefore } = thread;
-    if (!turn && !waiting.length) return { kind: "nothing" };
+    if (!turn && !waiting.length) return noWork.run({ input: { thread } });
 
     const { effect, tries = 0 } = turn ?? {};
     if (effect) {
@@ -60,7 +77,7 @@ const ownReason = operation({
   run: (
     { wantsHost, notYet },
     { input },
-  ): Reason<"you" | "runs" | "stopped" | "nothing" | "call" | "until"> | undefined => {
+  ): Exclude<Why["reason"], { kind: "place" }> | undefined => {
     const { question, lease, paused } = input.thread;
     if (question) return { kind: "you", question: question.id, ask: question.ask };
     if (lease.host !== undefined) return { kind: "runs", host: lease.host };

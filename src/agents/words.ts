@@ -29,6 +29,7 @@ You work in a container. ${
       : "Your folder has no remote repository, so you cannot push."
   }
 ${beside}
+With the tool "send" of "turnyard" you can give large parts of a task to new threads that work at the same time.
 The network reaches only these addresses: ${hosts.join(", ") || "none"}.`,
 });
 
@@ -89,9 +90,14 @@ export const newsOf = operation({
   run: (_, { input: { lines } }) => {
     const bodies = lines.map((line) => line.body);
     const since = bodies.slice(bodies.findLastIndex((body) => body.kind === "run") + 1);
-    const outcome = since.findLast((body) => body.kind === "outcome");
+    const at = since.findLastIndex((body) => body.kind === "outcome");
+    const outcome = since[at];
+    if (outcome?.kind !== "outcome") return undefined;
+    // It must hear this also when nobody had to say yes: else it could start them twice.
+    if (since[at - 1]?.kind === "shared") return `About your threads: ${outcome.text}`;
+
     const asked = bodies.findLast((body) => body.kind === "question")?.question;
-    if (!outcome || !asked || !("call" in asked)) return undefined;
+    if (!asked || !("call" in asked)) return undefined;
 
     const { name, input } = asked.call;
     return `About your "${name} ${input}": ${ends[outcome.end]} ${outcome.text}`.trim();

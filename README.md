@@ -8,6 +8,7 @@ You write tasks. Coding agents do them, one at a time in each thread. What needs
 - The real Claude Code, in a container for each thread. A gate keeps your sign-in outside it, and a Git push waits for your yes.
 - The page for your phone.
 - Tasks from the issues of your GitHub repositories.
+- Child threads: an agent gives parts of its work to other agents, and gets their results.
 
 See [SPEC.md](SPEC.md) for all steps.
 
@@ -42,7 +43,7 @@ turnyard help
 
 - The page is at `http://127.0.0.1:4717`. `turnyard phone laptop` gives you the link to sign in.
 
-- The words of a task are the script: `say`, `ask`, `push`, `wait 3s`, `fail`. Other words get one plain answer.
+- The words of a task are the script: `say`, `ask`, `push`, `give`, `wait 3s`, `fail`. `give say One | say Two` starts two threads. Other words get one plain answer.
 - This `push` is no Git push. It writes one line in `pushes.jsonl`.
 - Stop the server when you like, also with `kill -9`. Start it again, and it goes on.
 
@@ -163,6 +164,21 @@ turnyard use shop work-key
 - On the page, you change the account under the box where you write. You see this only with two or more accounts.
 - After a change, the next call reads all again, with no cache. Claude Code goes on with its session. Codex starts a new one, with the words of the thread.
 
+**More than one agent.** An agent can give parts of its work to new threads, when you ask for it or when it thinks that it helps:
+
+```sh
+turnyard send shop --wait \
+  "Let Codex fix the API and
+  Claude Code fix the page,
+  each in its own thread"
+```
+
+- **You see the list and say yes once.** Then they work at the same time, as `shop.1` and `shop.2`.
+- Each one has its own copy of the files, as they are at that moment. You can open it, talk to it and answer its questions.
+- **When all are done, `shop` gets one task with all results,** and a Git command for the files of each one. Until then it says "waits", and `--wait` waits too.
+- "Stop all" on the page, or `turnyard stop shop --all`, stops them too. Then no result comes back.
+- A thread has at most 8 open ones, and they go at most 3 deep.
+
 Does something not work? This looks at the machine, and says what to do. It makes no model call:
 
 ```sh
@@ -177,6 +193,7 @@ turnyard hosts --look
 | `hosts`      | What a container can reach over HTTPS. For another port: `"localhost:5432"`.       | `registry.npmjs.org` |
 | `base`       | What each new thread starts with: a command, and the files that name the packages. | only the code        |
 | `push`       | `git push` of an agent: `ask` you, `yes` or `no`.                                  | `ask`                |
+| `children`   | New threads that an agent starts: `ask` you, `yes` or `no`.                        | `ask`                |
 | `image`      | Its container. Start your own `FROM turnyard`, so that it has what an agent needs. | `turnyard`           |
 
 - **Commands run without a question.** They run in the container of the thread, and the container ends with each run. The agent asks you only when it needs a decision.
@@ -189,7 +206,7 @@ turnyard hosts --look
 - **A thread that gets long:** the agent makes a summary by itself, and the thread says so. With Claude Code, send `/compact` as a task to do it now.
 - **Subagents and background commands belong to the task.** You see each one start and end, and the steps of a subagent have its name in front. The task is done when they are done. What still runs ten minutes after the last words of the agent is stopped, and so is everything when the agent asks you something.
 - **Codex works alone:** it has no subagents here yet, and what still runs at its last words is stopped.
-- There are no MCP servers yet.
+- You cannot add your own MCP servers yet.
 
 ## Use it from your phone
 

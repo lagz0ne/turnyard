@@ -27,6 +27,7 @@ import { probe } from "@/host/probe";
 import { projects, settingsShape } from "@/host/projects";
 import { remote } from "@/host/remote";
 import { saves } from "@/host/saves";
+import { tools } from "@/host/tools";
 import { warm } from "@/host/warm";
 import { wishes } from "@/host/wishes";
 import { page } from "@/page";
@@ -115,6 +116,7 @@ await run(async ({ env, stdout, signal }) => {
     pass: plans.pass,
   });
   const payer = payers({ project: work.find, signIn: signIns.read });
+  const own = tools({ agents: payer.agents, wish: wanted.tell });
   const way = join(home, "gate");
   const watched = gate({
     dir: way,
@@ -123,6 +125,7 @@ await run(async ({ env, stdout, signal }) => {
     signIn: signIns.read,
     news: payer.heard,
     git: origin.serve,
+    tools: own.serve,
   });
   const ground = bases({
     home,
@@ -363,6 +366,7 @@ await run(async ({ env, stdout, signal }) => {
       plans,
       signIns,
       payer,
+      own,
       watched,
       inside,
       program,

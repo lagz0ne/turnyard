@@ -8,12 +8,13 @@ import type { Line } from "@/thread/shapes";
 // app with it.
 //
 //   say Hello; ask Which one? | red | blue; push main; wait 3s; fail; say Bye
+//   give say One | wait 3s
 
 const pace = tag<number>({ label: "script.pace", default: 0 });
 
 type Act = { readonly verb: string; readonly rest: string };
 
-const verbs = ["say", "ask", "push", "wait", "fail"];
+const verbs = ["say", "ask", "push", "give", "wait", "fail"];
 
 /** The steps of a script. Words that are no script get one plain answer. */
 const steps = operation({
@@ -79,6 +80,12 @@ const act = operation({
       case "push":
         yield { kind: "want", call: { name: "push", input: rest } };
         break;
+      case "give": {
+        const tasks = rest.split("|").map((part) => ({ text: part.trim() }));
+        const share = { tasks, back: "all" } as const;
+        yield { kind: "want", call: { name: "send", input: `${tasks.length} tasks`, share } };
+        break;
+      }
       case "wait":
         yield { kind: "now", text: `wait ${rest}` };
         await clock.sleep(Number.parseFloat(rest) * 1000, input.until);

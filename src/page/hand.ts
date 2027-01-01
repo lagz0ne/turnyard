@@ -211,13 +211,23 @@ const isSaid = operation({
   },
 });
 
+/** The agent hears what happens with the threads that it started. You see these threads. */
+const isForAgent = operation({
+  label: "hand.isForAgent",
+  input: z.object({ before: z.optional(z.custom<Block>()), line: z.custom<LineView>() }),
+  run: (_, { input: { before, line } }) =>
+    line.body.kind === "outcome" && before?.kind === "line" && before.line.body.kind === "shared",
+});
+
 /** Puts the next line behind the blocks. Steps in a row are one block, and a result shows once. */
 const join = operation({
   label: "hand.join",
   input: z.object({ all: z.custom<readonly Block[]>(), line: z.custom<LineView>() }),
-  depends: { isSaid },
-  run: ({ isSaid }, { input: { all, line } }): Block[] => {
+  depends: { isSaid, isForAgent },
+  run: ({ isSaid, isForAgent }, { input: { all, line } }): readonly Block[] => {
     const before = all.at(-1);
+    if (isForAgent.run({ input: { before, line } })) return all;
+
     const { n, body } = line;
     if (body.kind !== "did") {
       const rest = isSaid.run({ input: { before, line } }) ? all.slice(0, -1) : all;

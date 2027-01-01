@@ -12,6 +12,12 @@ export const EARLY = 10 * SECOND;
 export const EFFECT = 60 * SECOND;
 /** Waiting tasks in one thread. */
 export const WAITING = 50;
+/** Threads that a thread started, and that are not done. */
+export const CHILDREN = 8;
+/** A thread of a thread of a thread starts no more. */
+export const DEPTH = 3;
+/** A result has room for this many letters in the thread that waits for it. */
+export const RESULT = 8000;
 /** After this many failed tries, the thread asks. */
 export const TRIES = 5;
 /** The wait after the first failed try. It doubles each time. */

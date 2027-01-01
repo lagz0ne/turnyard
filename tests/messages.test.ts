@@ -84,9 +84,27 @@ test("you turn messages on, go away, and hear about a question and the end, each
   expect(notes(maker)).toHaveLength(2);
 });
 
+test("the work of a child is no news, and its question is", async () => {
+  const { line, maker, signIn } = await makeAll({ children: "yes" });
+  const { scope } = await signIn();
+  await scope.run(told.turnOn);
+
+  await line(["send", "shop", "give say Uno; say Started"]);
+  const over = { thread: "shop", title: expect.stringMatching(/^Done: give/) };
+  await expect.poll(() => notes(maker)).toMatchObject([over]);
+
+  await line(["send", "yard", "give ask Which? | red; say Started"]);
+  const asks = { thread: "yard.1", text: "Which?" };
+  await expect.poll(() => notes(maker)).toMatchObject([over, asks]);
+
+  // What you say to a child yourself is news again.
+  await line(["send", "shop.1", "say Due"]);
+  await expect.poll(() => notes(maker)).toMatchObject([over, asks, { thread: "shop.1" }]);
+});
+
 test("what you see on a page does not ring, and what you do not see rings when you leave", async () => {
   const clock = makeTestClock({ now: 1_000_000 });
-  const { line, maker, signIn } = await makeAll({ clock });
+  const { line, maker, home, signIn } = await makeAll({ clock });
   const { scope } = await signIn();
   await scope.run(told.turnOn);
   clock.setTime(clock.currentTimeMillis() + 1);
@@ -110,7 +128,8 @@ test("what you see on a page does not ring, and what you do not see rings when y
   clearInterval(timer);
   await scope.run(told.arrive, { input: {} });
   await line(["send", "third", "ask Who?"]);
-  await expect.poll(async () => (await line(["list"])).out).toContain("third");
+  // It knows that you saw this one. Without that, it rings when you leave.
+  await expect.poll(async () => JSON.parse(await keptIn(home)).told).toHaveProperty("third");
   await scope.run(told.away);
   await line(["send", "fourth", "ask Why?"]);
   await expect.poll(() => notes(maker)).toHaveLength(2);

@@ -75,12 +75,76 @@ const hear = operation({
 
 type Last = Extract<Said, { kind: "ask" | "fault" | "end" }>;
 
+type Broken = { readonly status: string; readonly error?: unknown; readonly reason?: unknown };
+
+type Passed = Exclude<Said, Last | { kind: "grow" | "now" | "used" }>;
+
+/** What a person reads when something broke. */
+const whyOf = operation({
+  label: "run.whyOf",
+  input: z.object({ got: z.custom<Broken>() }),
+  run: (_, { input: { got } }) => {
+    const error = got.error ?? got.reason;
+    return error instanceof Error ? error.message : "It failed.";
+  },
+});
+
+/** A save, with three tries. */
+const trySave = operation({
+  label: "run.trySave",
+  input: z.object({ thread: z.custom<Thread>(), done: z.boolean() }),
+  depends: { save: saveSlot.required },
+  run: async ({ save }, { input: { thread, done }, clock }) => {
+    // A task that brought work in is done: from now on both threads have it.
+    const also = done ? thread.turn?.task.from?.save : undefined;
+    for (let left = 2; ; left -= 1) {
+      const got = await save.settle({ input: { thread, also } });
+      if (got.status === "success") return got.value;
+      if (left === 0) throw got.status === "failed" ? got.error : got.reason;
+
+      await clock.sleep(1000);
+    }
+  },
+});
+
+/** The threads that it starts get its files as they are now. None: they are not saved. */
+const saveNow = operation({
+  label: "run.saveNow",
+  input: z.object({ lease: z.custom<Lease>() }),
+  depends: { trySave, whyOf },
+  run: async ({ trySave, whyOf }, { input: { lease } }): Promise<Told> => {
+    const got = await trySave.settle({ input: { thread: lease.thread(), done: false } });
+    if (got.status !== "success") {
+      return { end: "failed", text: `Nothing started. ${whyOf.run({ input: { got } })}` };
+    }
+    if (got.value) await lease.say({ kind: "saved", ...got.value });
+    return undefined;
+  },
+});
+
+/** What the agent did goes into its thread. */
+const passOn = operation({
+  label: "run.passOn",
+  input: z.object({ lease: z.custom<Lease>(), said: z.custom<Passed>(), trace: z.string() }),
+  depends: { saveNow },
+  run: async ({ saveNow }, { input: { lease, said, trace } }) => {
+    if (said.kind === "run") return lease.say({ ...said, trace });
+    if (said.kind === "want" && said.call.share) {
+      const fault = await saveNow.run({ input: { lease } });
+      if (fault) throw new Error(fault.text);
+    }
+    return lease.say(said);
+  },
+});
+
 /** Talks with the agent until it has said its last word. None: the lease is over. */
 const talkWith = operation({
   label: "run.talkWith",
   input: z.object({ lease: z.custom<Lease>(), talk: z.custom<Talk>(), trace: z.string() }),
-  depends: { hear, grow: growSlot.required, now: nowSlot.required },
-  run: async ({ hear, ...live }, { input: { lease, talk, trace } }): Promise<Last | undefined> => {
+  depends: { hear, passOn, grow: growSlot.required, now: nowSlot.required },
+  run: async (deps, { input: { lease, talk, trace } }): Promise<Last | undefined> => {
+    const { hear, passOn, ...live } = deps;
+
     let { last: after } = lease.thread();
     let heard: Heard = { words: [] };
     let hears = false;
@@ -106,8 +170,8 @@ const talkWith = operation({
           heard = { words: [] };
           continue;
         case "run":
-          await lease.say({ ...said, trace });
           hears = true;
+          await passOn.run({ input: { lease, said, trace } });
           break;
         case "session":
         case "text":
@@ -115,7 +179,7 @@ const talkWith = operation({
         case "work":
         case "summary":
         case "want":
-          await lease.say(said);
+          await passOn.run({ input: { lease, said, trace } });
           break;
       }
       // A word that is taken and not heard is lost. So they wait until the program is there.
@@ -153,8 +217,11 @@ const bringIn = operation({
 const wishFor = operation({
   label: "run.wishFor",
   input: z.object({ lease: z.custom<Lease>(), call: z.custom<Call>() }),
-  depends: { linesAfter },
-  run: async ({ linesAfter }, { input: { lease, call } }): Promise<Told> => {
+  depends: { linesAfter, saveNow },
+  run: async ({ linesAfter, saveNow }, { input: { lease, call } }): Promise<Told> => {
+    const fault = call.share && (await saveNow.run({ input: { lease } }));
+    if (fault) return fault;
+
     const { id, last: after } = lease.thread();
     if (!(await lease.say({ kind: "want", call }))) return undefined;
     await lease.when((thread) => !thread.turn?.effect);
@@ -195,36 +262,6 @@ const workWith = operation({
     } finally {
       await talk.return().catch(() => undefined);
       deaf();
-    }
-  },
-});
-
-type Broken = { readonly status: string; readonly error?: unknown; readonly reason?: unknown };
-
-/** What a person reads when something broke. */
-const whyOf = operation({
-  label: "run.whyOf",
-  input: z.object({ got: z.custom<Broken>() }),
-  run: (_, { input: { got } }) => {
-    const error = got.error ?? got.reason;
-    return error instanceof Error ? error.message : "It failed.";
-  },
-});
-
-/** A save, with three tries. */
-const trySave = operation({
-  label: "run.trySave",
-  input: z.object({ thread: z.custom<Thread>(), done: z.boolean() }),
-  depends: { save: saveSlot.required },
-  run: async ({ save }, { input: { thread, done }, clock }) => {
-    // A task that brought work in is done: from now on both threads have it.
-    const also = done ? thread.turn?.task.from?.save : undefined;
-    for (let left = 2; ; left -= 1) {
-      const got = await save.settle({ input: { thread, also } });
-      if (got.status === "success") return got.value;
-      if (left === 0) throw got.status === "failed" ? got.error : got.reason;
-
-      await clock.sleep(1000);
     }
   },
 });

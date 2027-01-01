@@ -37,6 +37,10 @@ export const threadView = z.object({
   task: z.optional(z.string()),
   waiting: z.array(taskShape),
   question: z.optional(questionShape),
+  /** The thread that started it. */
+  parent: z.optional(z.string()),
+  /** How many of the threads that it started still work. */
+  children: z.number(),
   /** The number of the last line. */
   last: z.number(),
 });

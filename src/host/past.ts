@@ -38,7 +38,7 @@ const wordsOf = operation({
   run: (_, { input: { body } }) => {
     switch (body.kind) {
       case "task":
-        return `Person: ${body.task.text}`;
+        return `${body.task.results ? "Results" : "Person"}: ${body.task.text}`;
       case "text":
         return `You: ${body.text}`;
       case "did":
@@ -57,6 +57,8 @@ const wordsOf = operation({
       case "saved":
       case "unsaved":
       case "joined":
+      case "shared":
+      case "back":
       case "used":
       case "summary":
       case "fault":

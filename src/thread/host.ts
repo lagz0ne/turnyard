@@ -1,6 +1,7 @@
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { wantShare } from "./family";
 import { EFFECT, LEASE, RETRY, TRIES } from "./numbers";
 import type {
   Body,
@@ -176,10 +177,12 @@ const want = operation({
     call: z.custom<Extract<Word, { kind: "want" }>["call"]>(),
     rule: z.custom<Rule>(),
   }),
-  depends: { step, ask },
-  run: ({ step, ask }, { input: { thread, now, call, rule } }): Step | No => {
+  depends: { step, ask, wantShare },
+  run: ({ step, ask, wantShare }, { input: { thread, now, call, rule } }): Step | No => {
     const { turn } = thread;
     if (!turn || turn.effect) return { kind: "no", why: "One call at a time." };
+    const { share } = call;
+    if (share) return wantShare.run({ input: { thread, now, call, share, rule } });
 
     const id = `e${thread.last + 1}`;
     switch (rule) {

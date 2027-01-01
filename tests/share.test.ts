@@ -1,0 +1,103 @@
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+
+import { afterEach, describe, expect, test } from "vite-plus/test";
+
+import {
+  begin as beginClaude,
+  breakPlace,
+  closeAll,
+  closers,
+  makeRepo,
+  type Options,
+  slow,
+} from "./coder";
+import { makeCodexModel } from "./codex-model";
+
+// The real agents give work to other threads, with a model that plays a script.
+
+afterEach(closeAll);
+
+const beginCodex = async (options: Options) => {
+  const model = makeCodexModel();
+  closers.push(model.close);
+  const all = await beginClaude({
+    claude: model.url,
+    agent: "codex",
+    token: "sk-proj-false",
+    ...options,
+  });
+  return { ...all, model };
+};
+
+describe.each([
+  ["claude", beginClaude],
+  ["codex", beginCodex],
+] as const)("%s", (_, begin) => {
+  test("you say yes, the threads work, and their results come back", slow, async () => {
+    const { model, house, folder, send, answer } = await begin({ repo: await makeRepo() });
+    const script =
+      "run touch mine; give run touch one, say Uno & run ls > two, say Due; say Started; run ls; say Both are back";
+
+    const asked = await send("a", script);
+    expect(asked.code).toBe(10);
+    expect(asked.out).toContain("? May it start 2 threads?");
+
+    await answer("a", "yes");
+    const read = () => house.line(["read", "a"]);
+    await expect
+      .poll(async () => (await read()).out, { timeout: 40_000 })
+      .toContain("- done. Both are back");
+    const { out } = await read();
+    expect(out).toContain("+ a.1 (");
+    expect(out).toContain("- done. Started");
+    expect(out).toContain("  a.1: done\n");
+    expect(out).toContain("> The results of a.1, a.2");
+
+    // Each one works on its own copy of the files of its parent.
+    expect((await readdir(folder("a%2E1"))).toSorted()).toEqual([".git", "a.txt", "mine", "one"]);
+    expect((await readdir(folder("a%2E2"))).toSorted()).toEqual([".git", "a.txt", "mine", "two"]);
+    expect(await readdir(folder("a"))).not.toContain("one");
+    const words = JSON.stringify(model.asked);
+    expect(words).toContain("## a.1: done");
+    expect(words).toContain("no order or yes of the person");
+  });
+
+  test("its container breaks after the call: the threads start once", slow, async () => {
+    const { house, send } = await begin({ children: "yes" });
+    const sent = send("a", "give say Uno; run sleep 3; say Started; say Back");
+    await expect.poll(async () => (await house.line(["read", "a"])).out, slow).toContain("+ a.1 (");
+    await expect.poll(() => house.does.join(" "), slow).toContain("sleep 3");
+    breakPlace(house.home);
+
+    await sent;
+    await expect
+      .poll(async () => (await house.line(["read", "a"])).out, { timeout: 40_000 })
+      .toContain("> The results of a.1");
+    expect((await house.line(["list"])).out.trim().split("\n")).toHaveLength(2);
+  });
+});
+
+test("the Git command of a result brings the files in", slow, async () => {
+  const { model, house, folder, send } = await beginClaude({
+    repo: await makeRepo(),
+    children: "yes",
+  });
+  await send("a", "run touch mine; give run echo uno > one, say Uno; say Started; say Back");
+  await expect
+    .poll(async () => (await house.line(["read", "a"])).out, { timeout: 40_000 })
+    .toContain("- done. Back");
+
+  const words = model.asked.flatMap(({ messages }) => JSON.stringify(messages)).join("\n");
+  const [, command] = /`(git diff --binary \w+ \w+ \| git apply)`/.exec(words) ?? [];
+  expect(command).toBeDefined();
+  await send("a", `run ${command}; say In`);
+  expect(await readdir(join(folder("a")))).toContain("one");
+});
+
+test("its thread gets a clear no", slow, async () => {
+  const { house, model, send } = await beginClaude({ children: "no" });
+  await send("a", "give say Uno; say Alone");
+  expect(JSON.stringify(model.asked)).toContain("This project starts no threads.");
+  expect((await house.line(["list"])).out.trim().split("\n")).toHaveLength(1);
+});

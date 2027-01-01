@@ -39,10 +39,16 @@ const newsSlot = tag<
   Operation.Handle<Promise<void>, { account: string; signIn: SignIn; word: Word }>
 >({ label: "gate.news" });
 
+type Serve = Operation.Handle<
+  Promise<void>,
+  { ask: IncomingMessage; answer: ServerResponse; thread: Caller }
+>;
+
 /** Answers a call of the Git in a container. */
-const gitSlot = tag<
-  Operation.Handle<Promise<void>, { ask: IncomingMessage; answer: ServerResponse; thread: Caller }>
->({ label: "gate.git" });
+const gitSlot = tag<Serve>({ label: "gate.git" });
+
+/** Answers a call of our own tools. */
+const toolsSlot = tag<Serve>({ label: "gate.tools" });
 
 type Run = {
   readonly account: string;
@@ -412,27 +418,19 @@ const callIn = {
   run: z.custom<Counted>(),
 };
 
-const callGit = operation({
-  label: "gate.callGit",
-  input: z.object(callIn),
-  depends: { git: gitSlot.required },
-  run: async (
-    { git },
-    {
-      input: {
-        ask,
-        answer,
-        run: { thread },
-      },
-      log,
-    },
-  ) => {
-    const got = await git.settle({ input: { ask, answer, thread } });
+/** A call that someone else answers: the Git of the folder, or our own tools. */
+const callOther = operation({
+  label: "gate.callOther",
+  input: z.object({ ...callIn, who: z.enum(["git", "tools"]) }),
+  depends: { git: gitSlot.required, tools: toolsSlot.required },
+  run: async (others, { input: { ask, answer, run, who }, log }) => {
+    const { thread } = run;
+    const got = await others[who].settle({ input: { ask, answer, thread } });
     if (got.status !== "failed") return;
     if (answer.headersSent) return void answer.destroy();
 
-    log.warn("gate: Git failed", { thread: thread.id });
-    const why = got.error instanceof Error ? got.error.message : "Git failed.";
+    log.warn("gate: a call failed", { thread: thread.id });
+    const why = got.error instanceof Error ? got.error.message : "It failed.";
     answer.writeHead(502, { "content-type": "text/plain" }).end(why);
   },
 });
@@ -444,7 +442,7 @@ const callModel = operation({
   run: async ({ placeOf, sendOn, refuse }, { input: { ask, answer, run } }) => {
     const path = placeOf.run({ input: { method: ask.method, path: ask.url, agent: run.agent } });
     if (!path) {
-      const why = "The gate has only model calls and Git.";
+      const why = "The gate has only model calls, Git and our tools.";
       return refuse.run({ input: { answer, status: 403, why } });
     }
 
@@ -463,9 +461,14 @@ const hear = operation({
     answer: z.custom<ServerResponse>(),
     passes: z.custom<Passes>(),
   }),
-  depends: { grantOf, callGit, callModel, refuse },
+  depends: {
+    grantOf,
+    callOther,
+    callModel,
+    refuse,
+  },
   run: async (deps, { input: { ask, answer, passes } }) => {
-    const { grantOf, callGit, callModel, refuse } = deps;
+    const { grantOf, callOther, callModel, refuse } = deps;
     const { authorization, "x-api-key": key } = ask.headers;
     const grant =
       grantOf.run({ input: { words: authorization, passes } }) ??
@@ -474,8 +477,10 @@ const hear = operation({
       return refuse.run({ input: { answer, status: 401, why: "This pass is over." } });
     }
 
-    const call = ask.url?.startsWith("/git/") ? callGit : callModel;
-    await call.run({ input: { ask, answer, run: grant.run } });
+    const input = { ask, answer, run: grant.run };
+    if (ask.url?.startsWith("/git/")) return callOther.run({ input: { ...input, who: "git" } });
+    if (ask.url === "/mcp") return callOther.run({ input: { ...input, who: "tools" } });
+    return callModel.run({ input });
   },
 });
 
@@ -602,6 +607,8 @@ export const gate = capsule({
     news: newsSlot.required,
     /** The Git remote of each folder. */
     git: gitSlot.required,
+    /** Our own tools for an agent. */
+    tools: toolsSlot.required,
   },
   exports: { open, openWay },
 });
