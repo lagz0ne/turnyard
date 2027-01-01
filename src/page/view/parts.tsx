@@ -1,4 +1,5 @@
 import { useData, useRun } from "@tinkered/react";
+import { ArrowUp, Check, Copy as Two } from "lucide-react";
 import { Markdown } from "markdown-to-jsx/react";
 import type { ComponentProps, ReactNode } from "react";
 
@@ -7,6 +8,28 @@ import { hand } from "@/page/hand";
 import type { Tap } from "@/thread/said";
 
 // The small parts that more than one screen uses.
+
+/** Its red point is the one thing in red that does not wait for you. */
+export function Logo() {
+  return (
+    <h1 className="logo">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M4 7.5h24M16 7.5v18" />
+        <circle cx="25" cy="24" r="3.3" />
+      </svg>
+      Turnyard
+    </h1>
+  );
+}
+
+/** Sends what you wrote. */
+export function Go({ name, disabled }: { name: string; disabled: boolean }) {
+  return (
+    <button className="go" aria-label={name} disabled={disabled}>
+      <ArrowUp aria-hidden="true" />
+    </button>
+  );
+}
 
 export function Time({ at }: { at: number }) {
   const when = new Date(at);
@@ -27,11 +50,20 @@ export function Why({ said, error }: { said?: { kind: string; why?: string }; er
   return null;
 }
 
+function Mark({ copied }: { copied: boolean }) {
+  return (
+    <>
+      {copied ? <Check aria-hidden="true" /> : <Two aria-hidden="true" />}
+      {copied ? "Copied" : "Copy"}
+    </>
+  );
+}
+
 export function Copy({ text }: { text: string }) {
   const copy = useRun(hand.copy);
   return (
     <button className="quiet" type="button" onClick={() => copy.run({ input: { text } })}>
-      {copy.status === "success" ? "Copied" : "Copy"}
+      <Mark copied={copy.status === "success"} />
     </button>
   );
 }
@@ -71,7 +103,7 @@ function Code({ children }: { children?: ReactNode }) {
           })
         }
       >
-        {copy.status === "success" ? "Copied" : "Copy"}
+        <Mark copied={copy.status === "success"} />
       </button>
     </div>
   );
@@ -128,7 +160,7 @@ export function Write({
   const draft = useData(hand.drafts.of({ for: to }));
   const change = useRun(hand.change);
   return (
-    <>
+    <div className="box">
       <textarea
         aria-label={label}
         placeholder={label}
@@ -142,6 +174,6 @@ export function Write({
         }}
       />
       {children}
-    </>
+    </div>
   );
 }

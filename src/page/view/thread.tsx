@@ -1,11 +1,12 @@
 import { Link } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
+import { ArrowLeft, ChevronRight, CircleQuestionMark, Square } from "lucide-react";
 
 import { api, board, type ThreadView } from "@/page/contract";
 import { groups, hand, pages } from "@/page/hand";
 
 import { Lines } from "./line";
-import { Say, Why, Words, Write } from "./parts";
+import { Go, Say, Why, Words, Write } from "./parts";
 
 // One thread: its lines, what it asks you, what waits, and where you write.
 
@@ -31,17 +32,13 @@ function Own({ thread, question: { id, choices } }: { thread: string; question: 
         if (got?.kind === "done") clear.run({ input: { for: to } });
       }}
     >
-      <div className="own">
-        <Write
-          to={to}
-          label={choices.length ? "Or your own words" : "Your answer"}
-          busy={tell.isPending}
-        >
-          <button className="main" disabled={tell.isPending || !value}>
-            Answer
-          </button>
-        </Write>
-      </div>
+      <Write
+        to={to}
+        label={choices.length ? "Or your own words" : "Your answer"}
+        busy={tell.isPending}
+      >
+        <Go name="Answer" disabled={tell.isPending || !value} />
+      </Write>
       <Why said={tell.data} error={tell.error} />
     </form>
   );
@@ -53,7 +50,10 @@ function Ask({ thread, question }: { thread: string; question: Asked }) {
   const note = about === "may" || about === "happened" ? question.call.note : undefined;
   return (
     <section className="ask" aria-label="Question">
-      <Words text={ask} />
+      <div className="asks">
+        <CircleQuestionMark aria-hidden="true" />
+        <Words text={ask} />
+      </div>
       {note ? <pre tabIndex={0}>{note}</pre> : null}
       {choices.length ? (
         <div className="choices">
@@ -104,6 +104,7 @@ function Waiting({ thread, tasks }: { thread: string; tasks: readonly Task[] }) 
   return (
     <details className="waiting">
       <summary>
+        <ChevronRight aria-hidden="true" />
         {tasks.length === 1 ? "1 task waits" : `${tasks.length} tasks wait`}
         <span>{tasks[0]?.text}</span>
       </summary>
@@ -149,8 +150,9 @@ function More({ state }: { state: ThreadView }) {
   const { id: thread } = state;
   const send = useRun(hand.send);
   const change = useRun(hand.change);
-  const how = useData(hand.drafts.of({ for: thread }))?.how ?? "next";
+  const draft = useData(hand.drafts.of({ for: thread }));
   const runs = state.state === "runs";
+  const busy = runs || state.state === "waits";
 
   return (
     <form
@@ -167,7 +169,7 @@ function More({ state }: { state: ThreadView }) {
             <label>
               <input
                 type="checkbox"
-                checked={how === "now"}
+                checked={draft?.how === "now"}
                 onChange={(event) =>
                   change.run({ input: { for: thread, how: event.target.checked ? "now" : "next" } })
                 }
@@ -177,9 +179,13 @@ function More({ state }: { state: ThreadView }) {
           ) : (
             <span>{state.agent}</span>
           )}
-          <button className="main" disabled={send.isPending}>
-            Send
-          </button>
+          {busy && !draft?.text ? (
+            <Say className="go stop" aria-label="Stop" thread={thread} tap={{ kind: "stop" }}>
+              <Square aria-hidden="true" />
+            </Say>
+          ) : (
+            <Go name="Send" disabled={send.isPending} />
+          )}
         </div>
       </Write>
     </form>
@@ -228,21 +234,17 @@ function Back({ thread }: { thread: string }) {
   const others = need?.rows.filter(({ id }) => id !== thread).length;
   return (
     <Link to="/" aria-label="All threads">
-      ‹ {others ? <b>{others}</b> : null}
+      <ArrowLeft aria-hidden="true" />
+      {others ? <b>{others}</b> : null}
     </Link>
   );
 }
 
-/** What the thread does now, and the one thing that changes it. */
+/** What the thread does now. */
 function State({ state: { id, state } }: { state: ThreadView }) {
   return (
     <p data-state={state}>
       {state}
-      {state === "runs" || state === "waits" ? (
-        <Say className="quiet" thread={id} tap={{ kind: "stop" }}>
-          Stop
-        </Say>
-      ) : null}
       {state === "stopped" ? (
         <Say className="quiet" thread={id} tap={{ kind: "go" }}>
           Go on

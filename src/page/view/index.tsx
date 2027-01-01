@@ -1,23 +1,30 @@
-import { createRootRouteWithContext, createRoute, Outlet } from "@tanstack/react-router";
+import {
+  createRootRouteWithContext,
+  createRoute,
+  Outlet,
+  useLocation,
+} from "@tanstack/react-router";
 import type { Scope } from "@tinkered/core";
 import { useData } from "@tinkered/react";
 
 import { groups, hand, link } from "@/page/hand";
 
-import { List } from "./list";
+import { List, Start } from "./list";
+import { Logo } from "./parts";
 import { Thread } from "./thread";
 
 // The screens, and what each address shows.
 
-/** Every screen, with what you must know about the way to the server. */
+/** A phone shows the list or one thread. A wide screen shows both, side by side. */
 function Frame() {
   const [state, all] = useData([link({}), groups({})]);
+  const home = useLocation({ select: ({ pathname }) => pathname === "/" });
   const need = all?.find(({ name }) => name === "needs you")?.rows.length;
   if (state === "signed out") {
     return (
       <main className="out">
         <title>Turnyard</title>
-        <h1>Turnyard</h1>
+        <Logo />
         <form action="/in">
           <button className="main">Sign in</button>
         </form>
@@ -33,7 +40,14 @@ function Frame() {
           No connection. What you see can be old.
         </p>
       ) : null}
-      <Outlet />
+      <div className="frame" data-at={home ? "list" : "thread"}>
+        <aside aria-label="Threads">
+          <List />
+        </aside>
+        <div className="pane">
+          <Outlet />
+        </div>
+      </div>
     </>
   );
 }
@@ -42,7 +56,7 @@ const root = createRootRouteWithContext<{ scope: Scope.Handle }>()({
   component: Frame,
 });
 
-const list = createRoute({ getParentRoute: () => root, path: "/", component: List });
+const list = createRoute({ getParentRoute: () => root, path: "/", component: Start });
 
 const thread = createRoute({
   getParentRoute: () => root,

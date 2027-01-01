@@ -1,19 +1,70 @@
+/* Only English and Vietnamese: a phone gets each of these with the page. */
+@font-face {
+  font-family: "Geist Variable";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/geist/files/geist-vietnamese-wght-normal.woff2") format("woff2");
+  unicode-range:
+    U+20, U+A0, U+102-103, U+110-111, U+128-129, U+168-169, U+1A0-1A1, U+1AF-1B0, U+300-301,
+    U+303-304, U+306, U+308-309, U+31B, U+323, U+1EA0-1EF9;
+}
+@font-face {
+  font-family: "Geist Variable";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/geist/files/geist-latin-wght-normal.woff2") format("woff2");
+  unicode-range:
+    U+20-7E, U+A0-AC, U+AE-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+300-304, U+308-309,
+    U+323, U+1EA0-1EA1, U+1EA4-1EAD, U+1EB8-1EB9, U+1EBE-1EC7, U+1ECC-1ECD, U+1ED0-1ED9,
+    U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC,
+    U+2122, U+2191, U+2193, U+2212;
+}
+@font-face {
+  font-family: "Geist Mono Variable";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/geist-mono/files/geist-mono-vietnamese-wght-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+20, U+A0, U+102-103, U+110-111, U+128-129, U+168-169, U+1A0-1A1, U+1AF-1B0, U+300-301,
+    U+303-304, U+306, U+308-309, U+31B, U+323, U+1EA0-1EF9;
+}
+@font-face {
+  font-family: "Geist Mono Variable";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+20-7E, U+A0-AC, U+AE-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+300-304, U+308-309,
+    U+323, U+1EA0-1EA1, U+1EA4-1EAD, U+1EB8-1EB9, U+1EBE-1EC7, U+1ECC-1ECD, U+1ED0-1ED9,
+    U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC,
+    U+2122, U+2191, U+2193, U+2212;
+}
+
+/* The look of Mission (MIT, lagz0ne/mission): greys, one red for what waits on you, Geist. */
 :root {
   color-scheme: light;
-  --ink: #111;
-  --mute: #5c5c5c;
-  --line: #d4d4d4;
-  --pale: #f4f4f3;
-  --red: #d8180c;
-  --pad: 14px;
+  --ground: #f2f2f2;
+  --card: #fff;
+  --ink: #1c1c1c;
+  --fill: #0a0a0a;
+  --pale: #e8e8e8;
+  --mute: #646464;
+  --line: #dedede;
+  --red: #e4261c;
+  --red-text: #c81e15;
+  --pad: 16px;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font:
-    15px/1.4 "Helvetica Neue",
-    Helvetica,
-    Arial,
+    450 14px/20px "Geist Variable",
+    system-ui,
     sans-serif;
   color: var(--ink);
-  background: #fff;
+  background: var(--ground);
   -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
 }
 * {
   box-sizing: border-box;
@@ -27,116 +78,236 @@ body,
 #app {
   display: flex;
   flex-direction: column;
-  max-width: 760px;
-  margin-inline: auto;
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+h1,
+h2,
+h3,
+h4,
+b,
+th {
+  font-weight: 560;
+}
+svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
 }
 button,
 textarea,
 select {
   font: inherit;
   color: inherit;
-  border-radius: 0;
 }
 button {
-  border: 1px solid var(--ink);
-  background: #fff;
-  padding: 8px 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--card);
+  padding: 4px 12px;
   min-height: 40px;
+  font-weight: 560;
   cursor: pointer;
   touch-action: manipulation;
+  transition:
+    background-color 150ms var(--ease),
+    scale 150ms var(--ease);
+}
+button:active {
+  scale: 0.97;
 }
 button:disabled {
-  opacity: 0.4;
+  opacity: 0.5;
   cursor: default;
 }
 button.main {
-  background: var(--ink);
+  border-color: var(--fill);
+  background: var(--fill);
   color: #fff;
 }
 button.quiet {
   border: 0;
   background: none;
   color: var(--mute);
-  padding: 6px 0;
+  padding: 4px 8px;
   min-height: 32px;
-  font-size: 13px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  font-size: 12px;
+  line-height: 16px;
+}
+button.quiet svg {
+  width: 14px;
+  height: 14px;
+}
+button.go {
+  flex: none;
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fill);
+  color: #fff;
+  position: relative;
+}
+/* The round button is small, the place to tap is not. */
+button.go::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+button.stop {
+  background: #a1221a;
+}
+button.stop svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
 }
 :focus-visible {
-  outline: 2px solid var(--red);
-  outline-offset: 1px;
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 a {
   color: inherit;
+  text-underline-offset: 2px;
 }
 small,
+time,
 .note {
-  font-size: 12.5px;
+  font-size: 12px;
+  line-height: 16px;
   color: var(--mute);
 }
 [role="alert"],
 .bad {
-  color: var(--red);
+  font-size: 12px;
+  line-height: 16px;
+  color: #a1221a;
 }
 pre,
 code {
-  font:
-    13px/1.45 ui-monospace,
-    "SF Mono",
-    Menlo,
-    Consolas,
-    monospace;
+  font: 450 12.5px/18px var(--mono);
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-transform: lowercase;
+}
+.logo svg {
+  width: 22px;
+  height: 22px;
+}
+.logo path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4.4;
+  stroke-linecap: round;
+}
+.logo circle {
+  fill: var(--red);
+}
+
+/* A phone shows one of the two: the list with the box for a new thread, or a thread. */
+.frame {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+aside,
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+aside {
+  flex: 1;
+  min-height: 0;
+  background: var(--card);
+}
+[data-at="thread"] > aside {
+  display: none;
+}
+[data-at="thread"] > .pane {
+  flex: 1;
+  min-height: 0;
+}
+[data-at="list"] > .pane {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
 }
 
 header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: calc(8px + env(safe-area-inset-top)) var(--pad) 8px;
-  min-height: 48px;
-  border-bottom: 2px solid var(--ink);
+  justify-content: space-between;
+  gap: 8px;
+  padding: env(safe-area-inset-top) var(--pad) 0;
+  min-height: calc(44px + env(safe-area-inset-top));
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
 }
-header h1 {
-  flex: 1;
-  font-size: 15px;
-  line-height: 1.25;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-header a {
-  font-size: 24px;
-  line-height: 32px;
-  min-width: 32px;
-  text-decoration: none;
-  white-space: nowrap;
-}
-header a b {
-  font-size: 13px;
-  color: var(--red);
-  vertical-align: 3px;
-}
-header p {
+header > p {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
   align-items: center;
-  gap: 0 10px;
-  font-size: 13px;
+  font-size: 12px;
+  color: var(--mute);
   white-space: nowrap;
 }
-header p[data-state="needs you"] {
-  color: var(--red);
-  font-weight: 700;
+header > p .quiet {
+  margin-right: -8px;
+}
+/* The name is in the middle, also when one side is wider. */
+.pane > header {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, auto) 1fr;
+}
+.pane > header h1 {
+  text-align: center;
+  font-size: 13px;
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pane > header a {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  text-decoration: none;
+}
+.pane > header a svg {
+  width: 20px;
+  height: 20px;
+}
+.pane > header a b {
+  color: var(--red-text);
+  font-size: 12px;
+}
+.pane > header p {
+  justify-content: flex-end;
+}
+p[data-state="needs you"] {
+  color: var(--red-text);
+  font-weight: 560;
+}
+p[data-state="runs"] {
+  color: #9a6700;
 }
 .down {
-  background: var(--ink);
+  background: var(--fill);
   color: #fff;
-  font-size: 13px;
+  font-size: 12px;
   padding: 6px var(--pad);
 }
 
@@ -146,18 +317,16 @@ main {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.empty,
-.out {
+.empty {
   padding: 24px var(--pad);
+  color: var(--mute);
 }
 .out {
   display: grid;
-  align-content: start;
-  gap: 12px;
-}
-.out pre {
-  background: var(--pale);
-  padding: 10px 12px;
+  place-content: center;
+  justify-items: center;
+  gap: 24px;
+  background: var(--card);
 }
 
 .list ul {
@@ -165,47 +334,64 @@ main {
   padding: 0;
 }
 .list h2 {
-  font-size: 13px;
-  padding: 16px var(--pad) 5px;
-  border-bottom: 1px solid var(--ink);
+  position: sticky;
+  top: 0;
+  padding: 10px var(--pad) 6px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 16px;
 }
 .list h2::first-letter {
   text-transform: uppercase;
 }
 .list h2 span {
-  font-weight: 400;
+  margin-left: 4px;
+  font: 450 11px/16px var(--mono);
   color: var(--mute);
 }
 .list form {
-  padding: 16px var(--pad);
+  padding: 8px;
 }
 .list li a {
   display: grid;
-  gap: 2px;
-  padding: 9px var(--pad);
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  min-height: 64px;
+  padding: 10px var(--pad);
   border-bottom: 1px solid var(--line);
   text-decoration: none;
+  transition: background-color 150ms var(--ease);
+}
+.list li a:active,
+.list li a[aria-current="page"] {
+  background: var(--pale);
+}
+.list li :is(b, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list li small {
+  grid-column: 1 / -1;
+  line-height: 20px;
 }
 .list li b {
-  font-weight: 400;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
+  font-weight: 450;
 }
-.list li em {
-  font-style: normal;
-  color: var(--red);
-  overflow-wrap: anywhere;
+.list li time {
+  font: 450 11px/20px var(--mono);
 }
-.list [data-state="needs you"] b,
-.list [data-state="new"] b {
-  font-weight: 700;
+/* Weight and colour say the state. Nothing else does. */
+.list :is([data-state="new"], [data-state="runs"]) b {
+  font-weight: 600;
 }
-.list [data-state="needs you"] h2 {
-  color: var(--red);
-  border-color: var(--red);
+.list [data-state="rests"] b {
+  color: var(--mute);
+}
+.list [data-state="needs you"] :is(h2, b) {
+  color: var(--red-text);
+  font-weight: 560;
 }
 
 .story {
@@ -216,27 +402,35 @@ main {
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px var(--pad) 18px;
+  gap: 12px;
+  width: 100%;
+  max-width: 48rem;
+  margin-inline: auto;
+  padding: 16px var(--pad) 20px;
 }
 .story > div > * {
   min-width: 0;
 }
-.story button {
-  align-self: start;
+.story > div > button {
+  align-self: center;
 }
 .task {
-  border-left: 3px solid var(--ink);
-  background: var(--pale);
-  padding: 8px 10px;
+  align-self: flex-end;
+  max-width: 94%;
+  display: grid;
+  justify-items: end;
+  gap: 4px;
   margin-top: 8px;
 }
 .task p {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--card);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .asked {
-  font-weight: 700;
+  font-weight: 560;
   white-space: pre-wrap;
 }
 /* It waits for you, so it is below, with its choices. */
@@ -247,19 +441,16 @@ main {
   overflow-wrap: anywhere;
 }
 .close {
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 10px;
   display: grid;
-  gap: 6px;
+  gap: 4px;
 }
 .close footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
-.grows {
-  border-left: 2px solid var(--red);
-  padding-left: 10px;
+.close footer .quiet {
+  margin-right: -8px;
 }
 .words,
 .words > div {
@@ -271,22 +462,26 @@ main {
 }
 .words blockquote {
   border-left: 2px solid var(--line);
-  padding-left: 10px;
+  padding-left: 12px;
   color: var(--mute);
 }
 .words :is(h1, h2, h3, h4) {
-  font-size: 15px;
+  font-size: inherit;
+  line-height: inherit;
 }
 .words :is(ul, ol) {
   padding-left: 20px;
 }
 .words :not(pre) > code {
   background: var(--pale);
-  padding: 1px 3px;
+  border-radius: 2px;
+  padding: 1px 4px;
 }
 .code {
   position: relative;
-  background: var(--pale);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--card);
 }
 .code pre,
 .ask pre {
@@ -297,40 +492,44 @@ main {
   position: absolute;
   right: 0;
   top: 0;
-  padding: 4px 10px;
-  background: var(--pale);
+  background: var(--card);
 }
 .wide {
   overflow-x: auto;
 }
 table {
   border-collapse: collapse;
-  font-size: 13.5px;
+  font-size: 13px;
 }
 th,
 td {
   text-align: left;
   vertical-align: top;
-  padding: 5px 14px 5px 0;
+  padding: 6px 16px 6px 0;
   border-bottom: 1px solid var(--line);
 }
 
 summary {
   display: flex;
-  gap: 10px;
-  align-items: baseline;
+  gap: 8px;
+  align-items: center;
   cursor: pointer;
-  font-size: 13px;
+  list-style: none;
   min-height: 32px;
-  line-height: 32px;
+  font-size: 12px;
   white-space: nowrap;
 }
-summary::before {
-  content: "+";
-  width: 8px;
+summary::-webkit-details-marker {
+  display: none;
 }
-[open] > summary::before {
-  content: "−";
+summary svg {
+  width: 14px;
+  height: 14px;
+  color: var(--mute);
+  transition: rotate 150ms var(--ease);
+}
+[open] > summary svg {
+  rotate: 90deg;
 }
 summary span {
   flex: 1;
@@ -338,36 +537,66 @@ summary span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.steps summary {
+  min-height: 24px;
+}
+.steps :is(summary span, ol) {
+  font: 450 12px/18px var(--mono);
+}
 .steps ol {
   list-style: none;
-  padding: 2px 0 4px 18px;
+  padding: 6px 0 4px 22px;
   display: grid;
-  gap: 5px;
-  font-size: 13px;
+  gap: 6px;
+  color: var(--mute);
   overflow-wrap: anywhere;
+}
+.steps b {
+  color: var(--ink);
 }
 .steps small {
   white-space: pre-wrap;
 }
 
+/* What you can do sits in cards at the bottom, as wide as the words above. */
 .ask,
 .waiting,
 .write {
-  border-top: 1px solid var(--line);
-  padding: 10px var(--pad);
+  flex: none;
+  width: calc(100% - 16px);
+  max-width: 48rem;
+  margin: 0 auto 8px;
+}
+.ask,
+.waiting,
+.box {
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--card);
+}
+.ask,
+.write {
+  margin-bottom: calc(8px + env(safe-area-inset-bottom));
 }
 .ask {
-  border-top: 2px solid var(--red);
   display: grid;
-  gap: 10px;
+  gap: 12px;
   max-height: 60%;
   overflow-y: auto;
+  padding: 14px;
 }
-.ask > .words {
-  font-weight: 700;
+.asks {
+  display: flex;
+  gap: 8px;
+  font-weight: 560;
+}
+.asks svg {
+  margin-top: 2px;
+  color: var(--red-text);
 }
 .ask pre {
-  background: var(--pale);
+  border-radius: 4px;
+  background: var(--ground);
   max-height: 180px;
 }
 .choices {
@@ -378,54 +607,85 @@ summary span {
 .choices button {
   text-align: left;
 }
-.own {
-  display: flex;
-  gap: 8px;
-  align-items: end;
-}
 .waiting {
-  padding-block: 4px;
+  border-radius: 12px;
+  padding: 0 14px;
   max-height: 45%;
   overflow-y: auto;
-  flex: none;
+}
+.waiting summary {
+  min-height: 40px;
 }
 .waiting ol {
-  padding-left: 20px;
+  list-style: none;
+  padding: 0;
 }
 .waiting li {
-  padding: 6px 0;
+  padding: 8px 0;
   border-top: 1px solid var(--line);
+}
+.waiting textarea {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
 }
 .waiting li p {
   overflow-wrap: anywhere;
 }
 .waiting .row {
   justify-content: flex-start;
-  gap: 18px;
+}
+.waiting .row .quiet:first-child {
+  margin-left: -8px;
+}
+.box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 4px 8px;
+  padding: 10px 8px 8px 14px;
+  transition: border-color 150ms var(--ease);
+}
+.box:focus-within {
+  border-color: #a0a0a0;
+}
+.box textarea {
+  flex: 1 1 60%;
+  margin-block: 4px;
+}
+.box .row {
+  flex: 1 0 100%;
 }
 textarea {
   display: block;
   width: 100%;
   field-sizing: content;
-  min-height: 42px;
+  min-height: 24px;
   max-height: 30vh;
   resize: none;
-  border: 1px solid var(--ink);
-  padding: 9px 10px;
+  border: 0;
+  padding: 0;
+  background: none;
   /* Under 16 px, a phone zooms in when you tap it. */
   font-size: 16px;
-  background: #fff;
+  line-height: 24px;
+}
+/* The box around it shows the focus. */
+.box textarea:focus-visible {
+  outline: none;
+}
+textarea::placeholder {
+  color: var(--mute);
 }
 .write {
   display: grid;
-  gap: 8px;
-  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  gap: 6px;
 }
 .row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   font-size: 13px;
 }
 .row > span {
@@ -435,17 +695,77 @@ textarea {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: 32px;
 }
 .row input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--red);
+  width: 16px;
+  height: 16px;
+  accent-color: var(--fill);
 }
 select {
-  border: 1px solid var(--line);
-  background: #fff;
-  padding: 8px;
-  min-height: 40px;
+  min-width: 0;
+  min-height: 32px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  color: var(--mute);
+  padding: 4px 6px;
   font-size: 16px;
+  field-sizing: content;
+  text-overflow: ellipsis;
+}
+
+@media (hover: hover) {
+  button:not(.main, .go):hover,
+  .list li a:hover,
+  select:hover {
+    background: var(--pale);
+  }
+  button.quiet:hover {
+    color: var(--ink);
+  }
+}
+
+@media (min-width: 900px) {
+  .frame {
+    flex-direction: row;
+  }
+  [data-at] > aside {
+    display: flex;
+    flex: none;
+    width: 340px;
+    border-right: 1px solid var(--line);
+  }
+  [data-at] > .pane {
+    flex: 1;
+    border-top: 0;
+    padding-top: 0;
+  }
+  /* A new thread starts in the middle. */
+  [data-at="list"] > .pane {
+    justify-content: center;
+  }
+  .pane > header a {
+    visibility: hidden;
+  }
+  button {
+    min-height: 32px;
+  }
+  .story {
+    font-size: 15px;
+    line-height: 24px;
+  }
+  .box textarea {
+    min-height: 48px;
+  }
+  .ask textarea {
+    min-height: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
 }

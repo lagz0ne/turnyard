@@ -159,7 +159,8 @@ const look = async (page: Page, name: string) => {
 
 const story = async (page: Page, kill: () => Promise<void>, again: () => Promise<void>) => {
   const press = (name: string) => page.getByRole("button", { name, exact: true }).click();
-  const shows = (text: string) => page.getByText(text, { exact: true }).first().waitFor();
+  const shows = (text: string) =>
+    page.getByText(text, { exact: true }).filter({ visible: true }).first().waitFor();
 
   await page.goto(url);
   await shows("Sign in");
@@ -174,6 +175,9 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
 
   // A new thread, from the first screen.
   await shows("Nothing here. Write the first task.");
+  const own = () =>
+    document.fonts.load("14px Geist Variable", "aả").then((fonts) => fonts.length === 2);
+  must(await page.evaluate(own), "the page has its own letters");
   await page
     .getByLabel("What do you want done?")
     .fill("ask Which color? | red | blue; say Painted");
@@ -184,7 +188,7 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   await press("blue");
   await shows("Painted");
   await shows("blue");
-  await page.getByText("rests", { exact: true }).waitFor();
+  await shows("rests");
   await look(page, "done");
   must((await call("list", "--json")).includes('"project":"shop"'), "the project of the thread");
   await page.getByRole("button", { name: "Copy" }).first().click();
@@ -233,12 +237,18 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   must(texts.join() === "Painted,Named,three,zwei", `the thread says ${texts.join()}`);
 
   // An end that comes after you left is new. So look at it first.
-  await page.getByText("rests", { exact: true }).waitFor();
+  await shows("rests");
   await page.getByLabel("All threads").click();
   await shows("Turnyard");
   await page.getByRole("region", { name: "rests" }).waitFor();
   await look(page, "list");
   await messages(page, press);
+
+  // A wide screen shows the list beside the thread.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole("region", { name: "rests" }).waitFor();
+  await shows("zwei");
+  await look(page, "wide");
 };
 
 if (pictures) await mkdir(pictures, { recursive: true });

@@ -1,4 +1,5 @@
 import { useData } from "@tinkered/react";
+import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { LineView } from "@/page/contract";
@@ -31,6 +32,7 @@ function Steps({ steps }: { steps: Extract<Block, { kind: "steps" }>["steps"] })
   return (
     <details className="steps">
       <summary>
+        <ChevronRight aria-hidden="true" />
         {steps.length === 1 ? "1 step" : `${steps.length} steps`}
         <span>
           {last?.name} {last?.input}

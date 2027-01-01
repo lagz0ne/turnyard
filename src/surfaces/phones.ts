@@ -150,9 +150,10 @@ const paper = operation({
     new Response(
       `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Turnyard</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;margin:0;padding:48px 20px;color:#111;background:#fff}
-h1{font-size:24px;margin:0 0 8px}button{font:inherit;font-weight:600;margin-top:16px;padding:12px 20px;
-border:0;border-radius:0;background:#111;color:#fff}code{background:#f2f2f2;padding:2px 6px}</style>
+<style>body{font:14px/20px system-ui,sans-serif;margin:0 auto;max-width:400px;padding:64px 24px;
+color:#1c1c1c}h1{font-size:18px;letter-spacing:-.02em;text-transform:lowercase;margin:0 0 12px}
+button{font:inherit;font-weight:600;margin-top:16px;padding:10px 16px;border:0;border-radius:4px;
+background:#0a0a0a;color:#fff}code{background:#f2f2f2;border-radius:2px;padding:2px 6px}</style>
 <h1>Turnyard</h1>${body}</html>`,
       {
         status,

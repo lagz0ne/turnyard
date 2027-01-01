@@ -5,28 +5,26 @@ import { board, type RowView } from "@/page/contract";
 import { groups, hand } from "@/page/hand";
 import { told } from "@/page/told";
 
-import { Time, Why, Write } from "./parts";
+import { Go, Logo, Time, Why, Write } from "./parts";
 
 // The first screen: what needs you comes first.
+
+const names: Readonly<Record<string, string>> = { claude: "Claude Code", codex: "Codex" };
 
 function Row({ row }: { row: RowView }) {
   return (
     <li>
       <Link to="/t/$thread" params={{ thread: row.id }}>
         <b>{row.title}</b>
-        {row.ask ? <em>{row.ask}</em> : null}
-        <small>
-          {row.id} · {row.agent} · <Time at={row.at} />
-        </small>
+        <Time at={row.at} />
+        <small>{row.ask ?? `${row.id} · ${names[row.agent] ?? row.agent}`}</small>
       </Link>
     </li>
   );
 }
 
-const names: Readonly<Record<string, string>> = { claude: "Claude Code", codex: "Codex" };
-
 /** A new thread. */
-function Start() {
+export function Start() {
   const ways = (useData(board.starts) ?? []).map((start) => ({
     start,
     name: `${start.project} · ${names[start.agent] ?? start.agent}`,
@@ -60,9 +58,7 @@ function Start() {
           ) : (
             <span>{ways[0]?.name}</span>
           )}
-          <button className="main" disabled={send.isPending}>
-            Start
-          </button>
+          <Go name="Start" disabled={send.isPending} />
         </div>
       </Write>
     </form>
@@ -109,7 +105,7 @@ export function List() {
   return (
     <>
       <header>
-        <h1>Turnyard</h1>
+        <Logo />
         <Tell />
       </header>
       <main className="list">
@@ -128,7 +124,6 @@ export function List() {
         ))}
         <Issues />
       </main>
-      <Start />
     </>
   );
 }

@@ -177,6 +177,7 @@ Scan the picture with the camera. The link works once, in the next 10 minutes. T
 - **In a thread** you answer, send the next task, or tell the agent something now. You can change, move or drop a task that waits.
 - **No connection?** The page says so. What you wrote stays, and it counts once, also when you send it two times.
 - **Lost the phone?** `turnyard phones` shows who is signed in, and `turnyard phones --forget <id>` signs it out.
+- On a wide screen, the list stays beside the thread.
 - Words from an agent never run as code in the page, and it loads no picture from outside.
 - **It reaches you.** Tap "Tell me on this phone" in the list. Then your phone gets a message when a thread needs you, or when all its work is done. A tap opens the thread. What you see on an open page sends no message.
 - **On an iPhone,** first add the page to your home screen, and open it from there. Safari gives messages only to such pages.
