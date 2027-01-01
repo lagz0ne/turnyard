@@ -18,6 +18,7 @@ import { host } from "@/host";
 import { accounts } from "@/host/accounts";
 import { bases } from "@/host/bases";
 import { boxes } from "@/host/boxes";
+import { bwrap } from "@/host/bwrap";
 import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
@@ -61,6 +62,7 @@ await run(async ({ env, stdout, signal }) => {
     ANTHROPIC_BASE_URL: anthropic,
     OPENAI_BASE_URL: openai,
     CHATGPT_BASE_URL: chatgpt,
+    TURNYARD_RUNNER: runs,
     PATH,
     HOME,
     DOCKER_HOST,
@@ -82,7 +84,17 @@ await run(async ({ env, stdout, signal }) => {
   const work = projects({ all: settings.data.projects });
   const machine = { PATH, HOME, DOCKER_HOST };
   const tool = docker({ home, env: machine });
-  const place = folders({ home, once: tool.once });
+  const fast = bwrap({
+    program: Bun.which("bwrap", { PATH }),
+    images: join(home, "images"),
+    temp: join(home, "temp"),
+    env: machine,
+    docker: tool.command,
+    id: tool.image,
+    sweep: tool.sweep,
+  });
+  const runner = { docker: tool, bwrap: fast }[runs];
+  const place = folders({ home, runner: runs, once: runner.once });
   const wanted = wishes();
   const origin = remote({
     home,
@@ -113,7 +125,7 @@ await run(async ({ env, stdout, signal }) => {
     door: way,
     project: work.find,
     way: watched.openWay,
-    once: tool.once,
+    once: runner.once,
     git: place.git,
     newest: place.newest,
     has: place.has,
@@ -123,14 +135,13 @@ await run(async ({ env, stdout, signal }) => {
     project: work.find,
     open: ground.open,
     has: place.has,
-    once: tool.once,
+    once: runner.once,
   });
   const inside = boxes({
-    command: tool.command,
-    ready: tool.ready,
-    flags: tool.flags,
+    ready: runner.ready,
+    start: runner.start,
+    end: runner.end,
     door: way,
-    env: machine,
     project: work.find,
     place: ground.open,
     gate: watched.open,
@@ -176,6 +187,8 @@ await run(async ({ env, stdout, signal }) => {
   const looker = probe({
     name: "here",
     docker: tool.version,
+    bwrap: fast.version,
+    runner: runs,
     image: tool.image,
     claude: program.look,
     codex: second.look,
@@ -327,6 +340,7 @@ await run(async ({ env, stdout, signal }) => {
       player,
       work,
       tool,
+      fast,
       place,
       safe,
       ground,

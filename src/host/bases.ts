@@ -8,9 +8,10 @@ import { z } from "zod/mini";
 import type { Thread } from "@/thread/shapes";
 
 import { ENTRY, proxyEnv } from "./boxes";
-import type { Base, Once, Place } from "./folders";
+import type { Base, Place } from "./folders";
 import type { Pass } from "./gate";
 import type { Project } from "./projects";
+import type { Once } from "./runner";
 
 // A base is the code of a repository with its packages, ready to work with. All threads on this
 // machine read the same one, and each thread writes in its own layer. So a new thread starts at

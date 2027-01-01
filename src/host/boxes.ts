@@ -1,4 +1,4 @@
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { basename, dirname } from "node:path";
 
 import { capsule, operation, tag, type Operation } from "@tinkered/core";
@@ -7,29 +7,20 @@ import { z } from "zod/mini";
 import type { Thread, Tokens } from "@/thread/shapes";
 
 import { type Coder, coders } from "./accounts";
-import type { Work } from "./docker";
 import type { Place } from "./folders";
 import type { Grant, Pass } from "./gate";
 import type { Project } from "./projects";
+import type { End, Ready, Start } from "./runner";
 
 // The container of a run. It sees the folder of its thread and the door of the gate, and nothing
 // else of this machine: no network, no key, no other thread. "Ended" means that it is gone, with
 // all that ran in it.
 
-/** What the command `docker` gets of the environment. */
-const env = tag<Readonly<Record<string, string | undefined>>>({ label: "boxes.env" });
+const readySlot = tag<Ready>({ label: "boxes.ready" });
 
-const commandSlot = tag<Operation.Handle<Promise<string>, { args: string[] }>>({
-  label: "boxes.command",
-});
+const startSlot = tag<Start>({ label: "boxes.launch" });
 
-const readySlot = tag<Operation.Handle<Promise<void>, { image: string }>>({ label: "boxes.ready" });
-
-const flagsSlot = tag<
-  Operation.Handle<string[], { name: string; mounts: string[]; work?: Work | undefined }>
->({
-  label: "boxes.flags",
-});
+const endSlot = tag<End>({ label: "boxes.end" });
 
 /** The folder with the door of the gate. */
 const door = tag<string>({ label: "boxes.door" });
@@ -52,9 +43,6 @@ const gateSlot = tag<Operation.Handle<Promise<Pass>, { grant: Required<Grant> }>
   label: "boxes.gate",
 });
 
-/** An agent gets this time to end by itself. Less than the time that the lease leaves. */
-const GRACE = 5000;
-
 const PORT = 4000;
 
 /** In the container, this port is the door. Tools know addresses, not files. */
@@ -76,7 +64,7 @@ const start = operation({
     place: z.custom<Place>(),
     program: z.custom<Program>(),
   }),
-  depends: { env: env.required, door: door.required, flags: flagsSlot.required },
+  depends: { door: door.required, launch: startSlot.required },
   run: (deps, { input: { name, image, place, program } }): ChildProcessWithoutNullStreams => {
     const { command, args } = program;
     const mounts = [
@@ -86,49 +74,15 @@ const start = operation({
       // Its Git reads the old objects from here, by the same path.
       ...place.reads.map((path) => `${path}:${path}:ro`),
     ];
-
-    const inside = Object.entries(program.env).filter(
-      ([key, value]) => value !== undefined && !["HOME", "PATH"].includes(key),
-    );
-    const flags = [
-      ...deps.flags.run({ input: { name, mounts, work: place.work } }),
-      "--interactive",
-      "--env=HOME=/home/agent",
-      // Only the names: each user of this machine can read the words of a command.
-      ...inside.flatMap(([key]) => ["--env", key]),
-    ];
-
-    return spawn(
-      "docker",
-      ["run", ...flags, image, "sh", "-c", ENTRY, `/opt/agent/${basename(command)}`, ...args],
-      {
-        env: { ...Object.fromEntries(inside), ...deps.env },
-        stdio: ["pipe", "pipe", "pipe"],
-        // Ctrl+C is for the server. It ends its containers itself.
-        detached: true,
-      },
-    );
-  },
-});
-
-const end = operation({
-  label: "boxes.end",
-  input: z.object({ name: z.string(), child: z.custom<ChildProcessWithoutNullStreams>() }),
-  depends: { command: commandSlot.required },
-  run: async ({ command }, { input: { name, child } }) => {
-    const remove = () => command.run({ input: { args: ["rm", "--force", name] } });
-    if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
-      const gone = new Promise<void>((resolve) => child.once("exit", () => resolve()));
-      // Docker gives the signal to the program in the container.
-      child.kill("SIGTERM");
-      const late = setTimeout(() => {
-        void remove().catch(() => undefined);
-        child.kill("SIGKILL");
-      }, GRACE);
-      await gone;
-      clearTimeout(late);
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(program.env)) {
+      if (value !== undefined && key !== "PATH") env[key] = value;
     }
-    await remove();
+    env.HOME = "/home/agent";
+
+    const all = ["sh", "-c", ENTRY, `/opt/agent/${basename(command)}`, ...args];
+    const launch = { name, image, mounts, work: place.work, env, command: all };
+    return deps.launch.run({ input: { launch } });
   },
 });
 
@@ -212,7 +166,7 @@ const open = operation({
     proxyEnv,
     gitEnv,
     start,
-    end,
+    end: endSlot.required,
   },
   run: async (deps, { input: { thread, agent, until }, random }): Promise<Box> => {
     const project = deps.project.run({ input: { name: thread.project } });
@@ -262,11 +216,10 @@ const open = operation({
 export const boxes = capsule({
   label: "boxes",
   config: {
-    env: env.required,
-    /** The command `docker`, and what each container gets. */
-    command: commandSlot.required,
+    /** The runner: it makes the closed place of a run. */
     ready: readySlot.required,
-    flags: flagsSlot.required,
+    start: startSlot.required,
+    end: endSlot.required,
     door: door.required,
     project: projectSlot.required,
     /** The folder of a thread. */

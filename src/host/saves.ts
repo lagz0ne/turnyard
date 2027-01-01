@@ -9,8 +9,9 @@ import { z } from "zod/mini";
 
 import type { Joined, Saved, Thread } from "@/thread/shapes";
 
-import type { Once, Place } from "./folders";
+import type { Place } from "./folders";
 import type { Project } from "./projects";
+import type { Once } from "./runner";
 
 // A save is a Git commit of ours with all files of a thread. The folder belongs to the agent, and
 // its Git settings can hold commands. So a container reads it, with an index and settings of ours,

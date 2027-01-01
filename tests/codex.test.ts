@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -9,6 +8,7 @@ import {
   begin as beginWith,
   closeAll,
   closers,
+  breakPlace,
   containers,
   makeRepo,
   type Options,
@@ -139,7 +139,7 @@ test("when its container breaks, it goes on with the task", slow, async () => {
   const works = send("a", "run touch begins && sleep 3; say Bye");
   await expect.poll(() => readdir(folder("a")).catch(() => []), slow).toContain("begins");
 
-  execFileSync("docker", ["kill", containers(house.home)]);
+  breakPlace(house.home);
 
   const { code, out } = await works;
   expect(code).toBe(0);

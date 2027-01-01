@@ -15,6 +15,11 @@ const name = tag<string>({ label: "probe.name" });
 
 /** Each answers what is there, or it fails and says what to do. */
 const dockerSlot = tag<Ask<void>>({ label: "probe.docker" });
+
+const bwrapSlot = tag<Ask<void>>({ label: "probe.bwrap" });
+
+/** The one that runs the agents. Docker also makes the image, so it is always in the look. */
+const runner = tag<"docker" | "bwrap">({ label: "probe.runner" });
 const imageSlot = tag<Ask<{ image: string }>>({ label: "probe.image" });
 const claudeSlot = tag<Ask<void>>({ label: "probe.claude" });
 const codexSlot = tag<Ask<void>>({ label: "probe.codex" });
@@ -68,7 +73,7 @@ const lookAccount = operation({
 });
 
 type Part =
-  | { readonly kind: "docker" | Coder }
+  | { readonly kind: "docker" | "bwrap" | Coder }
   | { readonly kind: "image" | "account"; readonly name: string };
 
 const askPart = operation({
@@ -76,15 +81,18 @@ const askPart = operation({
   input: z.object({ part: z.custom<Part>() }),
   depends: {
     docker: dockerSlot.required,
+    bwrap: bwrapSlot.required,
     image: imageSlot.required,
     claude: claudeSlot.required,
     codex: codexSlot.required,
     lookAccount,
   },
-  run: ({ docker, image, claude, codex, lookAccount }, { input: { part }, signal }) => {
+  run: ({ docker, bwrap, image, claude, codex, lookAccount }, { input: { part }, signal }) => {
     switch (part.kind) {
       case "docker":
         return docker.run({ signal });
+      case "bwrap":
+        return bwrap.run({ signal });
       case "claude":
         return claude.run({ signal });
       case "codex":
@@ -97,7 +105,7 @@ const askPart = operation({
   },
 });
 
-const titles = { docker: "Docker", claude: "Claude Code", codex: "Codex" };
+const titles = { docker: "Docker", bwrap: "bubblewrap", claude: "Claude Code", codex: "Codex" };
 
 /** One line of the look. */
 const factOf = operation({
@@ -127,14 +135,20 @@ const factOf = operation({
 
 const look = operation({
   label: "probe.look",
-  depends: { needs: needsSlot.required, works: worksSlot.required, factOf },
-  run: async ({ needs, works, factOf }): Promise<Fact[]> => {
+  depends: {
+    runner: runner.required,
+    needs: needsSlot.required,
+    works: worksSlot.required,
+    factOf,
+  },
+  run: async ({ runner, needs, works, factOf }): Promise<Fact[]> => {
     const { images, accounts } = needs.run();
     const fit = await works.run({ input: { names: accounts } });
     // With no sign-in at all, you still see what is here for the usual agent.
     const agents: readonly Coder[] = fit.length ? fit : ["claude"];
     const parts: Part[] = [
       { kind: "docker" },
+      ...(runner === "bwrap" ? [{ kind: runner }] : []),
       ...agents.map((kind) => ({ kind })),
       ...images.map((name) => ({ kind: "image", name }) as const),
       ...accounts.map((name) => ({ kind: "account", name }) as const),
@@ -148,6 +162,8 @@ export const probe = capsule({
   config: {
     name: name.required,
     docker: dockerSlot.required,
+    bwrap: bwrapSlot.required,
+    runner: runner.required,
     image: imageSlot.required,
     claude: claudeSlot.required,
     codex: codexSlot.required,

@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { userInfo } from "node:os";
 import { promisify } from "node:util";
@@ -6,27 +6,15 @@ import { promisify } from "node:util";
 import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { GRACE, type Launch, MOST, SHORT, type Work } from "./runner";
+
 // The command `docker`. Each container of this server has its label, so none stays behind.
 
 /** The folder of this server. Its containers have it as their label. */
 const home = tag<string>({ label: "docker.home" });
 
-/** Two folders that a container sees as one. It reads `base`, and what it writes goes into `files`. */
-export type Layers = {
-  readonly base: string;
-  readonly files: string;
-  /** Linux needs it for its own work. It is on the same disk. */
-  readonly work: string;
-};
-
-/** What a container sees as /work. */
-export type Work = string | Layers;
-
 /** What the command gets of the environment. */
 const env = tag<Readonly<Record<string, string | undefined>>>({ label: "docker.env" });
-
-/** A short program ends in this time, or it fails. */
-const SHORT = 120_000;
 
 const command = operation({
   label: "docker.command",
@@ -153,12 +141,55 @@ const flags = operation({
     const { uid, gid } = userInfo();
     return [
       ["--rm", "--init", "--pull=never", "--network=none"],
-      ["--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=4096"],
+      ["--cap-drop=ALL", "--security-opt=no-new-privileges", `--pids-limit=${MOST}`],
       ["--name", name, "--label", `turnyard=${home}`, "--user", `${uid}:${gid}`],
       ["--workdir=/work"],
       work === undefined ? [] : workFlag.run({ input: { work, looks } }),
       mounts.flatMap((mount) => ["--volume", mount]),
     ].flat();
+  },
+});
+
+/** Starts a program in a container of its own. */
+const start = operation({
+  label: "docker.start",
+  input: z.object({ launch: z.custom<Launch>() }),
+  depends: { env: env.required, flags },
+  run: (deps, { input: { launch } }): ChildProcessWithoutNullStreams => {
+    const { name, image, mounts, work, command } = launch;
+    const box = deps.flags.run({ input: { name, mounts: [...mounts], work } });
+    // Only the names: each user of this machine can read the words of a command. What the command
+    // `docker` has too, such as HOME, has another value for it.
+    const names = Object.entries(launch.env).flatMap(([key, value]) =>
+      key in deps.env ? [`--env=${key}=${value}`] : ["--env", key],
+    );
+    return spawn("docker", ["run", ...box, "--interactive", ...names, image, ...command], {
+      env: { ...launch.env, ...deps.env },
+      stdio: ["pipe", "pipe", "pipe"],
+      // Ctrl+C is for the server. It ends its containers itself.
+      detached: true,
+    });
+  },
+});
+
+const end = operation({
+  label: "docker.end",
+  input: z.object({ name: z.string(), child: z.custom<ChildProcessWithoutNullStreams>() }),
+  depends: { command },
+  run: async ({ command }, { input: { name, child } }) => {
+    const remove = () => command.run({ input: { args: ["rm", "--force", name] } });
+    if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
+      const gone = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+      // Docker gives the signal to the program in the container.
+      child.kill("SIGTERM");
+      const late = setTimeout(() => {
+        void remove().catch(() => undefined);
+        child.kill("SIGKILL");
+      }, GRACE);
+      await gone;
+      clearTimeout(late);
+    }
+    await remove();
   },
 });
 
@@ -208,5 +239,5 @@ const once = operation({
 export const docker = capsule({
   label: "docker",
   config: { home: home.required, env: env.required },
-  exports: { command, version, image, ready, flags, once },
+  exports: { command, version, image, sweep, ready, start, end, once },
 });

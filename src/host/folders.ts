@@ -4,37 +4,22 @@ import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
-import { capsule, operation, tag, type Operation } from "@tinkered/core";
+import { capsule, operation, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { Thread } from "@/thread/shapes";
 
-import type { Work } from "./docker";
+import type { Once, Work } from "./runner";
 
 // Each thread has its own folder, so two agents never write in one place. A folder is a small Git
 // clone: it reads the old objects from the store of its repository, and writes only its own.
 
 const home = tag<string>({ label: "folders.home" });
 
-/** A short script in a container of its own. */
-export type Once = Operation.Handle<
-  Promise<string>,
-  {
-    image: string;
-    /** What it sees as /work. With `looks`, it cannot write there. */
-    work?: Work | undefined;
-    looks?: boolean | undefined;
-    mounts: string[];
-    script: string;
-    args: string[];
-    env?: Record<string, string> | undefined;
-    limit?: number | undefined;
-    fault?: string | undefined;
-    until?: AbortSignal | undefined;
-  }
->;
-
 const onceSlot = tag<Once>({ label: "folders.once" });
+
+/** What makes the closed places of this server. */
+const runner = tag<"docker" | "bwrap">({ label: "folders.runner" });
 
 /** Git on this machine, with your settings and sign-in. */
 const git = operation({
@@ -278,16 +263,27 @@ git reset --quiet --hard "$1"
 shift
 `;
 
-const markShape = z.object({ files: z.string(), layer: z.string() });
+const markShape = z.object({
+  files: z.string(),
+  layer: z.string(),
+  runner: z._default(z.enum(["docker", "bwrap"]), "docker"),
+});
 
 /** The layers of a thread. None: it has a plain folder, or none yet. */
 const layersOf = operation({
   label: "folders.layersOf",
   input: z.object({ layer: z.string() }),
-  run: async (_, { input: { layer } }): Promise<Work | undefined> => {
+  depends: { runner: runner.required },
+  run: async (deps, { input: { layer } }): Promise<Work | undefined> => {
     const mark = await readFile(join(layer, "mark"), "utf8").catch(() => undefined);
     if (mark === undefined) return undefined;
-    const { files, layer: own } = markShape.parse(JSON.parse(mark));
+    const { files, layer: own, runner } = markShape.parse(JSON.parse(mark));
+    if (runner !== deps.runner) {
+      // Each of them writes down in its own way what a thread deleted. The other cannot read it.
+      throw new Error(
+        `The files of this thread need TURNYARD_RUNNER=${runner}. Or branch it: a branch starts from its save.`,
+      );
+    }
     return { base: files, files: join(layer, own, "files"), work: join(layer, own, "work") };
   },
 });
@@ -300,7 +296,8 @@ const layOver = operation({
     base: z.custom<Base>(),
     fill: z.custom<(work: Work, before: string) => Promise<void>>(),
   }),
-  run: async (_, { input: { layer, base, fill }, random }): Promise<Work> => {
+  depends: { runner: runner.required },
+  run: async ({ runner }, { input: { layer, base, fill }, random }): Promise<Work> => {
     const own = random.uuid();
     const work = {
       base: base.files,
@@ -311,7 +308,7 @@ const layOver = operation({
     await fill(work, base.made === base.commit ? "" : TO_NEWEST);
 
     const mark = join(layer, own, "mark");
-    await writeFile(mark, JSON.stringify({ files: base.files, layer: own }));
+    await writeFile(mark, JSON.stringify({ files: base.files, layer: own, runner }));
     await rename(mark, join(layer, "mark"));
     return work;
   },
@@ -396,6 +393,7 @@ export const folders = capsule({
   config: {
     home: home.required,
     /** Runs a script in a container: files of an agent never meet the Git of this machine. */
+    runner: runner.required,
     once: onceSlot.required,
   },
   exports: { open, has, newest, store, git },

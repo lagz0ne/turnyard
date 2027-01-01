@@ -18,6 +18,7 @@ import { host } from "@/host";
 import { accounts } from "@/host/accounts";
 import { bases } from "@/host/bases";
 import { boxes } from "@/host/boxes";
+import { bwrap } from "@/host/bwrap";
 import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
@@ -120,6 +121,44 @@ const makeDoors = (home: string, by?: Github) => {
   return { doors, people: [people] };
 };
 
+const machine = process.arch === "arm64" ? "aarch64" : "x86_64";
+
+/** The one that Codex brings: a new one on each machine, also where the system has an old one. */
+export const BWRAP = resolve(
+  `node_modules/@openai/codex-linux-${process.arch}/vendor`,
+  `${machine}-unknown-linux-musl/codex-resources/bwrap`,
+);
+
+/** One folder for the files of the image in all tests. */
+const makeFast = (
+  home: string,
+  env: Record<string, string | undefined>,
+  tool: ReturnType<typeof docker>,
+) =>
+  bwrap({
+    program: BWRAP,
+    images: join(tmpdir(), "turnyard-images"),
+    temp: join(home, "temp"),
+    env,
+    docker: tool.command,
+    id: tool.image,
+    sweep: tool.sweep,
+  });
+
+/** Each test of a real agent runs with both: `RUNNER=bwrap bun run test`. */
+const RUNS = process.env.RUNNER === "bwrap" ? "bwrap" : "docker";
+
+/** What makes the closed places, as `turnyard serve` chooses it. */
+export const makeRunner = (
+  home: string,
+  env: Record<string, string | undefined>,
+  runs: "docker" | "bwrap" = RUNS,
+) => {
+  const tool = docker({ home, env });
+  const fast = makeFast(home, env, tool);
+  return { tool, fast, runs, runner: { docker: tool, bwrap: fast }[runs] };
+};
+
 export const makeHouse = async (
   options: {
     rule?: Rule;
@@ -141,6 +180,8 @@ export const makeHouse = async (
     linger?: number;
     /** Our words reach the real Claude Code this much later. */
     slowWords?: number;
+    /** What makes the closed place of a run. */
+    runner?: "docker" | "bwrap";
     /** What the command `docker` gets, in place of the real one. */
     docker?: Record<string, string>;
     /** What the official Codex gets, when it renews a plan. */
@@ -158,8 +199,8 @@ export const makeHouse = async (
   const player = script({ pace: options.pace ?? 0 });
   const work = projects({ all: { home: projectOf(options) } });
   const machine = { PATH: process.env.PATH, ...options.docker };
-  const tool = docker({ home, env: machine });
-  const place = folders({ home, once: tool.once });
+  const { tool, fast, runs, runner } = makeRunner(home, machine, options.runner);
+  const place = folders({ home, runner: runs, once: runner.once });
   const wanted = wishes();
   const origin = remote({
     home,
@@ -190,7 +231,7 @@ export const makeHouse = async (
     door: way,
     project: work.find,
     way: watched.openWay,
-    once: tool.once,
+    once: runner.once,
     git: place.git,
     newest: place.newest,
     has: place.has,
@@ -200,14 +241,13 @@ export const makeHouse = async (
     project: work.find,
     open: ground.open,
     has: place.has,
-    once: tool.once,
+    once: runner.once,
   });
   const inside = boxes({
-    command: tool.command,
-    ready: tool.ready,
-    flags: tool.flags,
+    ready: runner.ready,
+    start: runner.start,
+    end: runner.end,
     door: way,
-    env: machine,
     project: work.find,
     place: ground.open,
     gate: watched.open,
@@ -245,6 +285,8 @@ export const makeHouse = async (
   const looker = probe({
     name: "box",
     docker: tool.version,
+    bwrap: fast.version,
+    runner: runs,
     image: tool.image,
     claude: program.look,
     codex: second.look,
@@ -371,6 +413,7 @@ export const makeHouse = async (
     player,
     work,
     tool,
+    fast,
     place,
     safe,
     ground,

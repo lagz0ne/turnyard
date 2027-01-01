@@ -678,6 +678,7 @@ model
 
 - `turnyard login` keeps an API key, the token of `claude setup-token`, or the address and key of a proxy with the name of the account there. The files stay on this machine, readable only for the host program.
 - The container has no network at all. The gate is a socket file in it, and a small forwarder makes it an address.
+- A runner makes the container: `docker`, or `bwrap`, which starts one in milliseconds. Both use the image that Docker made, and both have the walls of section 13.
 
 ```sh
 # the host does this, not you
@@ -819,6 +820,8 @@ With many servers, a collector keeps all faults, all slow runs, and one of ten o
 - Sign-in of one person: a link from the machine, or GitHub for the one account in the settings, by its number. The app at GitHub belongs to that person. For a team, sign-in is OpenID Connect.
 - A pass is for one thread and one lease.
 - Keys are sealed on disk. Only the gate on the server and the mediator open them, in memory.
+- Each runner gives the same walls: no network, no rights, no new rights, a filter for system calls, a limit on programs, and only its own folders. With `bwrap`, the files of the image are read-only.
+- With `bwrap`, an agent ends with the host program, because Linux kills it then.
 - The container reaches our server, the package servers that you list, and, with a plan, the gate on its host.
 - The mediator calls only listed servers, no private addresses, and follows no redirect to another host.
 - No text of a task goes into the program's log.

@@ -1,9 +1,8 @@
-import { execFileSync } from "node:child_process";
 import { readdir } from "node:fs/promises";
 
 import { afterEach, expect, test } from "vite-plus/test";
 
-import { begin, closeAll, containers, slow } from "./coder";
+import { begin, breakPlace, closeAll, containers, slow } from "./coder";
 
 // Subagents and background commands of the real Claude Code.
 
@@ -83,7 +82,7 @@ test("when its container breaks, the next run says what is lost, and goes on", s
   const once = "test -e begins || (touch begins && sleep 50)";
   const works = send("a", `back sleep 50; run ${once}; say Bye`);
   await expect.poll(() => readdir(folder("a")).catch(() => []), slow).toContain("begins");
-  execFileSync("docker", ["kill", containers(house.home)]);
+  breakPlace(house.home);
 
   const { code, out } = await works;
 

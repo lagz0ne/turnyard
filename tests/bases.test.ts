@@ -7,11 +7,11 @@ import { afterEach, expect, test } from "vite-plus/test";
 import { z } from "zod/mini";
 
 import { bases } from "@/host/bases";
-import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { type Project, projects, projectShape } from "@/host/projects";
 
 import { begin, closeAll, closers, containers, git, makeRepo, slow } from "./coder";
+import { makeRunner } from "./house";
 
 // A base: the code with its packages, that all threads of a machine share.
 
@@ -89,8 +89,8 @@ test("save, take and branch work the same over a base", slow, async () => {
 const beginAlone = async (repo: string, home: string, more: Partial<Project> = {}) => {
   const all = { home: projectShape.parse({ repo, accounts: ["work"], base, ...more }) };
   const work = projects({ all });
-  const tool = docker({ home, env: { PATH: process.env.PATH } });
-  const place = folders({ home, once: tool.once });
+  const { tool, fast, runs, runner } = makeRunner(home, { PATH: process.env.PATH });
+  const place = folders({ home, runner: runs, once: runner.once });
   const pass = operation({
     label: "bases.test.pass",
     input: z.object({ hosts: z.array(z.string()) }),
@@ -101,14 +101,14 @@ const beginAlone = async (repo: string, home: string, more: Partial<Project> = {
     door: home,
     project: work.find,
     way: pass,
-    once: tool.once,
+    once: runner.once,
     git: place.git,
     newest: place.newest,
     has: place.has,
     place: place.open,
   });
   const scope = await createScope({
-    capsules: [exits({ file: process.env.TINKER_EXITS }), work, tool, place, ground],
+    capsules: [exits({ file: process.env.TINKER_EXITS }), work, tool, fast, place, ground],
   }).ready;
   closers.push(() => scope.close());
 

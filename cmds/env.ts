@@ -30,6 +30,8 @@ export const envShape = z.object({
   /** The server that the commands call, when it is not on this machine, and its key. */
   TURNYARD_URL: z.optional(z.string()),
   TURNYARD_KEY: z.optional(z.string()),
+  /** What makes the closed place of a run: `docker`, or `bwrap`, which starts much faster. */
+  TURNYARD_RUNNER: z._default(z.enum(["docker", "bwrap"]), "docker"),
   /** For the command `docker`. */
   PATH: z.optional(z.string()),
   HOME: z.optional(z.string()),

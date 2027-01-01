@@ -125,6 +125,20 @@ turnyard send shop-2 --agent codex \
   "Find the slow query"
 ```
 
+**A faster start.** Docker writes many small files for each start. On a slow disk, this takes seconds. With [bubblewrap](https://github.com/containers/bubblewrap), a start takes some milliseconds. It uses the same image, and the same walls:
+
+```sh
+TURNYARD_RUNNER=bwrap turnyard setup
+
+TURNYARD_RUNNER=bwrap \
+TURNYARD_AGENT=claude turnyard serve
+```
+
+- You need bubblewrap 0.11 or newer: `apt install bubblewrap` on Debian 13. `turnyard hosts --look` says if it works.
+- Docker still makes the image. Its files are then in `~/.turnyard/images` once, about 1.5 GB.
+- On Ubuntu, a normal user may not make such places. An administrator must allow it, with the setting `kernel.apparmor_restrict_unprivileged_userns`.
+- In a project with a `base`, a thread stays with the runner that it started with. To change, branch the thread.
+
 A thread keeps its agent. On the page, you pick the agent when you start a thread. You see only the agents that the project has an account for.
 
 Does something not work? This looks at the machine, and says what to do. It makes no model call:
@@ -285,7 +299,7 @@ bun run test    # only the tests
 bun run build && bun run browser
 ```
 
-The tests stop the whole server at each call that it makes, in three ways. They also kill the real program in the middle of its work. The real Claude Code and the real Codex run in them too, with a model that plays a script, so they cost nothing and need no account. They need Docker and the image.
+The tests stop the whole server at each call that it makes, in three ways. They also kill the real program in the middle of its work. The real Claude Code and the real Codex run in them too, with a model that plays a script, so they cost nothing and need no account. They need Docker and the image. `RUNNER=bwrap bun run test` runs the agents with bubblewrap.
 
 ## Licence
 

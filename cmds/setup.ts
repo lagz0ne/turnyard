@@ -9,6 +9,8 @@ import image from "root/image/Dockerfile" with { type: "text" };
 import { kit } from "@/agents/claude/kit";
 import { codexProgram } from "@/agents/codex/program";
 import { npm } from "@/agents/npm";
+import { bwrap } from "@/host/bwrap";
+import { docker } from "@/host/docker";
 
 import { envShape, SOURCE } from "./env";
 
@@ -16,7 +18,7 @@ import { envShape, SOURCE } from "./env";
 // gets Codex. You can run both again.
 
 await run(async ({ env, args, stdout, stderr, exit, signal }) => {
-  const { TURNYARD_HOME: home } = envShape.parse(env);
+  const { TURNYARD_HOME: home, TURNYARD_RUNNER: runs, ...rest } = envShape.parse(env);
   if (process.platform !== "linux") {
     stderr.write("An agent needs a server on Linux. The other commands work here too.\n");
     exit(1);
@@ -28,7 +30,18 @@ await run(async ({ env, args, stdout, stderr, exit, signal }) => {
   const from = { parts: parts.find, get: parts.get, there: parts.isThere };
   const program = kit({ dir: SOURCE ? undefined : join(home, "claude-code"), ...from });
   const other = codexProgram({ dir: join(home, "codex"), source: SOURCE, ...from });
-  const scope = createScope({ signal, capsules: [parts, program, other] });
+  const machine = { PATH: rest.PATH, HOME: rest.HOME, DOCKER_HOST: rest.DOCKER_HOST };
+  const tool = docker({ home, env: machine });
+  const fast = bwrap({
+    program: Bun.which("bwrap", { PATH: rest.PATH }),
+    images: join(home, "images"),
+    temp: join(home, "temp"),
+    env: machine,
+    docker: tool.command,
+    id: tool.image,
+    sweep: tool.sweep,
+  });
+  const scope = createScope({ signal, capsules: [parts, program, other, tool, fast] });
 
   if (args[1] === "codex") {
     stdout.write("Gets Codex from npm. It is about 120 MB.\n");
@@ -43,12 +56,18 @@ await run(async ({ env, args, stdout, stderr, exit, signal }) => {
   if (got.kind !== "source") stdout.write(`Claude Code is here: ${got.version}.\n`);
 
   stdout.write("Makes the image of the containers.\n");
-  const docker = Bun.spawn(["docker", "build", "--tag", "turnyard", "-"], {
+  const build = Bun.spawn(["docker", "build", "--tag", "turnyard", "-"], {
     stdin: new Blob([image]),
     stdout: "inherit",
     stderr: "inherit",
     signal,
   });
-  exit(await docker.exited);
+  const code = await build.exited;
+  if (code === 0 && runs === "bwrap") {
+    await scope.run(fast.version, { signal });
+    stdout.write("Takes the files out of the image, for bubblewrap.\n");
+    await scope.run(fast.files, { input: { image: "turnyard" }, signal });
+  }
+  exit(code);
   return scope;
 });

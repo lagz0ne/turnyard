@@ -50,4 +50,11 @@ export const containers = (home: string) =>
     .toString()
     .trim();
 
+/** Breaks the place where the agent of this house works, as a full memory does. */
+export const breakPlace = (home: string) => {
+  const box = containers(home);
+  if (box) return execFileSync("docker", ["kill", box]);
+  return execFileSync("pkill", ["-KILL", "-P", String(process.pid), "bwrap"]);
+};
+
 export const slow = { timeout: 60_000 };
