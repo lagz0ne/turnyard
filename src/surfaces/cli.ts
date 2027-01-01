@@ -30,7 +30,7 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
       --now        for the agent that works now, not for the end of the list
       --at <time>  start it at this time, such as 02:00
       --id <id>    the same id twice is one task
-      --project <name>  --agent <claude|codex>  --on <machine>  for a new thread
+      --project <name>  --agent <name>  --on <machine>  for a new thread
   turnyard take <from> <to> [<words>]  bring the work of one thread into another
       --wait
   turnyard branch <thread> <new> <words>

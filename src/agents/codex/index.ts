@@ -1,15 +1,15 @@
-import { createHash } from "node:crypto";
 import { copyFile, mkdir, readdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { about, memoryOf, nameOfWords, newsOf, noteOf } from "@/agents/words";
+import { missed, wordId, type Words } from "@/agents/missed";
+import { about, nameOfWords } from "@/agents/words";
 import type { Coder } from "@/host/accounts";
 import type { Heard, Job, Said, Talk } from "@/host/agent";
 import type { Box } from "@/host/boxes";
-import type { Line, Task, Thread } from "@/thread/shapes";
+import type { Task, Thread } from "@/thread/shapes";
 
 import { hear, type Hearing } from "./hear";
 import { type Answer, connect, type Wire } from "./wire";
@@ -228,84 +228,6 @@ const openSession = operation({
   },
 });
 
-/** The same id for the same words, so that they go to the session once. */
-const wordId = operation({
-  label: "codex.wordId",
-  input: z.object({ thread: z.string(), what: z.string() }),
-  run: (_, { input: { thread, what } }) =>
-    createHash("sha256")
-      .update(JSON.stringify([thread, what]))
-      .digest("hex")
-      .slice(0, 32),
-});
-
-/** What the person said to the last question of the agent. */
-const answerOf = operation({
-  label: "codex.answerOf",
-  input: z.object({ lines: z.custom<readonly Line[]>() }),
-  run: (_, { input: { lines } }) => {
-    const bodies = lines.map((line) => line.body);
-    const asked = bodies.findLast(
-      (body) => body.kind === "question" && body.question.about === "agent",
-    );
-    if (asked?.kind !== "question") return undefined;
-
-    const { id, ask } = asked.question;
-    const answer = bodies.findLast((body) => body.kind === "answer" && body.question === id);
-    if (answer?.kind !== "answer") return undefined;
-    return { id, text: `The answer to your question "${ask}": ${answer.value}` };
-  },
-});
-
-type Words = ReadonlyMap<string, string>;
-
-/** All words of the person in these lines, each with its id. */
-const wordsIn = operation({
-  label: "codex.wordsIn",
-  input: z.object({ thread: z.string(), lines: z.custom<readonly Line[]>() }),
-  depends: { wordId, answerOf, noteOf },
-  run: ({ wordId, answerOf, noteOf }, { input: { thread, lines } }): [string, string][] => {
-    const tasks = lines.flatMap(({ body }) => (body.kind === "task" ? [body.task] : []));
-    const all = tasks.map((task): [string, string] => {
-      const note = noteOf.run({ input: { task, lines } }) ?? "";
-      return [`task ${task.id}`, `${task.text}${note}`];
-    });
-
-    const answer = answerOf.run({ input: { lines } });
-    if (answer) all.push([`answer ${answer.id}`, answer.text]);
-    return all.map(([what, text]) => [wordId.run({ input: { thread, what } }), text]);
-  },
-});
-
-/** All that it did not hear yet: new tasks, an answer, and news. */
-const missed = operation({
-  label: "codex.missed",
-  input: z.object({
-    thread: z.string(),
-    lines: z.custom<readonly Line[]>(),
-    session: z.custom<Session>(),
-    /** What the thread had before, for a session that knows nothing of it. */
-    past: z.string(),
-  }),
-  depends: { wordsIn, memoryOf, newsOf },
-  run: (deps, { input: { thread, lines, session, past }, random }): Words => {
-    const all = deps.wordsIn.run({ input: { thread, lines } });
-    const words = new Map(all.filter(([id]) => !session.known.has(id)));
-
-    const news = deps.newsOf.run({ input: { lines } });
-    if (news) words.set(random.uuid(), news);
-
-    const [first] = words;
-    if (!first) {
-      const stopped = "You were stopped in the middle of this task.";
-      return new Map([[random.uuid(), `${stopped} Look at what is done, and go on.`]]);
-    }
-
-    if (past) words.set(first[0], `${deps.memoryOf.run({ input: { past } })}${first[1]}`);
-    return words;
-  },
-});
-
 type Program = { readonly wire: Wire; readonly session: string; turn: string };
 
 const inputOf = operation({
@@ -479,7 +401,9 @@ const play = operation({
 
       const past = fresh ? await input.past() : "";
       const program: Program = { wire, session: id, turn: "" };
-      const first = deps.missed.run({ input: { thread: thread.id, lines, session, past } });
+      const first = deps.missed.run({
+        input: { thread: thread.id, lines, known: session.known, past },
+      });
       await deps.startTurn.run({ input: { program, words: first } });
       const hearing: Hearing = {
         work: box.work,

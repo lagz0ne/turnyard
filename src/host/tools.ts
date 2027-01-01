@@ -9,7 +9,7 @@ import { CHILDREN } from "@/thread/numbers";
 import { type Call, type Line, type Share, shareShape, type Thread } from "@/thread/shapes";
 
 import { wordsOf } from "./past";
-import type { Caller, Told } from "./wishes";
+import type { AsksPerson, Caller, Told } from "./wishes";
 
 // Our own tools for an agent, over MCP: each agent can call them in the same way. They show the other
 // threads of its project, and give work to them or to new ones. The gate knows by the pass whose call it is.
@@ -36,6 +36,11 @@ const readSlot = tag<
     { thread: string; after: number; most?: number | undefined }
   >
 >({ label: "tools.read" });
+
+/** Who hears the questions of a thread. None: its agent has a question tool of its own. */
+const asksSlot = tag<Operation.Handle<AsksPerson | undefined, { thread: string }>>({
+  label: "tools.asks",
+});
 
 /** So many threads in the list, and lines and characters of one thread. */
 const ROWS = 50;
@@ -104,12 +109,35 @@ const read = {
   },
 };
 
+const ask = {
+  name: "ask",
+  description:
+    "Asks the person a question. The person may answer hours later, and the answer comes to you as a new message. So ask only when the answer changes your work.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      question: { type: "string", description: "The whole question, in plain words." },
+      choices: {
+        type: "array",
+        items: { type: "string" },
+        description: "Short answers to choose from. The person can also write another one.",
+      },
+    },
+    required: ["question"],
+    additionalProperties: false,
+  },
+};
+
 const callShape = z.discriminatedUnion("name", [
   z.object({
     name: z.literal("send"),
     arguments: z.extend(shareShape, { back: z._default(shareShape.shape.back, "all") }),
   }),
   z.object({ name: z.literal("list") }),
+  z.object({
+    name: z.literal("ask"),
+    arguments: z.object({ question: z.string(), choices: z._default(z.array(z.string()), []) }),
+  }),
   z.object({ name: z.literal("read"), arguments: z.object({ thread: z.string() }) }),
 ]);
 
@@ -215,11 +243,31 @@ const callRead = operation({
   },
 });
 
+/** It asks the person. Its run ends with that, so no answer goes back here. */
+const callAsk = operation({
+  label: "tools.callAsk",
+  input: z.object({
+    question: z.string(),
+    choices: z.array(z.string()),
+    thread: z.custom<Caller>(),
+  }),
+  depends: { asks: asksSlot.required, resultOf },
+  run: ({ asks, resultOf }, { input: { question, choices, thread } }) => {
+    const hears = asks.run({ input: { thread: thread.id } });
+    if (!hears) {
+      return resultOf.run({ input: { text: "Use your own tool for a question.", good: false } });
+    }
+
+    hears({ ask: question, choices });
+    return undefined;
+  },
+});
+
 /** The agent calls a tool. None: its run is over. */
 const callTool = operation({
   label: "tools.callTool",
   input: z.object({ params: z.unknown(), thread: z.custom<Caller>() }),
-  depends: { callSend, callList, callRead, resultOf },
+  depends: { callSend, callList, callRead, callAsk, resultOf },
   run: async (deps, { input: { params, thread } }) => {
     const call = z.safeParse(callShape, params);
     if (!call.success) {
@@ -233,6 +281,8 @@ const callTool = operation({
         return deps.callList.run({ input: { thread } });
       case "read":
         return deps.callRead.run({ input: { id: call.data.arguments.thread, thread } });
+      case "ask":
+        return deps.callAsk.run({ input: { ...call.data.arguments, thread } });
     }
   },
 });
@@ -249,8 +299,8 @@ const helloShape = z.object({ protocolVersion: z.string() });
 const reply = operation({
   label: "tools.reply",
   input: z.object({ said: askShape, thread: z.custom<Caller>() }),
-  depends: { agents: agentsSlot.required, describeSend, callTool },
-  run: async ({ agents, describeSend, callTool }, { input: { said, thread } }) => {
+  depends: { agents: agentsSlot.required, asks: asksSlot.required, describeSend, callTool },
+  run: async ({ agents, asks, describeSend, callTool }, { input: { said, thread } }) => {
     const { method, params } = said;
     switch (method) {
       case "initialize":
@@ -267,7 +317,8 @@ const reply = operation({
       case "tools/list": {
         const known = await agents.run({ input: { project: thread.project } });
         const send = describeSend.run({ input: { agents: known } });
-        return { result: { tools: [send, list, read] } };
+        const more = asks.run({ input: { thread: thread.id } }) ? [ask] : [];
+        return { result: { tools: [send, list, read, ...more] } };
       }
       case "tools/call": {
         const result = await callTool.run({ input: { params, thread } });
@@ -309,6 +360,8 @@ export const tools = capsule({
     agents: agentsSlot.required,
     /** Asks the run of a thread, and waits for what comes of it. */
     wish: wishSlot.required,
+    /** Hears a question for the person. */
+    asks: asksSlot.required,
     /** The threads of a project, one of them, and its lines. */
     find: findSlot.required,
     state: stateSlot.required,

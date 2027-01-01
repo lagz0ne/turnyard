@@ -6,7 +6,7 @@ import { afterEach, expect, test } from "vite-plus/test";
 import { z } from "zod/mini";
 
 import { tools } from "@/host/tools";
-import type { Told } from "@/host/wishes";
+import { type Told, wishes } from "@/host/wishes";
 import { memory } from "@/stores/memory";
 import { harness } from "@/thread/harness";
 import type { Call, Rule } from "@/thread/shapes";
@@ -70,15 +70,17 @@ const begin = async ({ asks = false } = {}) => {
     rule: around.rule,
     choose: around.choose,
   });
+  const wanted = wishes();
   const own = tools({
     agents: around.agents,
     wish: around.wish,
+    asks: wanted.asksOf,
     find: core.find,
     state: core.state,
     read: core.read,
   });
   const scope = await createScope({
-    capsules: [exits({ file: process.env.TINKER_EXITS }), around, store, core, own],
+    capsules: [exits({ file: process.env.TINKER_EXITS }), around, store, core, wanted, own],
   }).ready;
   closers.push(() => scope.close());
 
@@ -103,7 +105,14 @@ const begin = async ({ asks = false } = {}) => {
   const send = (args: unknown) => ask("tools/call", { name: "send", arguments: args });
   const put = (thread: string, text: string, project?: string) =>
     scope.run(core.send, { input: { thread, id: `${thread} 1`, by: "you", text, project } });
-  return { put, use, calls, url, say, ask, send };
+  const hears = (thread: string) => {
+    const asked: unknown[] = [];
+    const deaf = scope.run(wanted.listenAsk, {
+      input: { thread, hears: (one) => void asked.push(one) },
+    });
+    return { asked, deaf };
+  };
+  return { put, use, calls, url, say, ask, send, hears };
 };
 
 test("an agent finds the tool, with the agents that it can name", async () => {
@@ -177,4 +186,35 @@ test("when you must answer first, the call stays open until its container ends",
   const call = say({ id: 1, method: "tools/call", params }, AbortSignal.timeout(300));
   await expect(call).rejects.toThrow();
   expect(calls).toMatchObject([{ input: "2 tasks" }]);
+});
+
+test("only an agent with no question of its own gets a tool for it", async () => {
+  const { ask, say, use, hears } = await begin();
+  const names = async () =>
+    (await ask("tools/list")).result.tools.map(({ name }: { name: string }) => name);
+  expect(await names()).toEqual(["send", "list", "read"]);
+  const none = await use("ask", { question: "Which?" });
+  expect(none).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/own/) }] });
+
+  const first = hears("a");
+  const { asked, deaf } = hears("a");
+  // The run before this one ends late.
+  first.deaf();
+  expect(await names()).toEqual(["send", "list", "read", "ask"]);
+  const gone = new AbortController();
+  const waits = say(
+    {
+      id: 1,
+      method: "tools/call",
+      params: { name: "ask", arguments: { question: "Which?", choices: ["red"] } },
+    },
+    gone.signal,
+  );
+  await expect.poll(() => asked).toEqual([{ ask: "Which?", choices: ["red"] }]);
+  // The run ends now, and the call with it.
+  gone.abort();
+  await expect(waits).rejects.toThrow();
+
+  deaf();
+  expect(await names()).toEqual(["send", "list", "read"]);
 });

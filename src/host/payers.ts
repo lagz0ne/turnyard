@@ -5,6 +5,7 @@ import type { Offer } from "@/thread/hosts";
 import type { Payer } from "@/thread/shapes";
 
 import { type Coder, coders, Ended, type SignIn } from "./accounts";
+import type { Guest } from "./guests";
 import type { Project, Projects } from "./projects";
 
 // Who pays for a run. The project names its accounts, and you can pick one of them for a thread.
@@ -19,6 +20,16 @@ const listSlot = tag<Operation.Handle<Projects, { machine?: string | undefined }
 
 /** The agents that need no account. */
 const free = tag<readonly string[]>({ label: "payers.free" });
+
+/** An agent of yours. None: it is one of ours. */
+const guestSlot = tag<Operation.Handle<Guest | undefined, { name: string }>>({
+  label: "payers.guest",
+});
+
+/** All agents of yours. One with no file is not on this machine. */
+const guestsSlot = tag<
+  Operation.Handle<Promise<readonly { name: string; file: string | undefined }[]>, void>
+>({ label: "payers.guests" });
 
 /** The sign-in of an account. A pass that the provider refused is renewed first, if it can be. */
 const signInSlot = tag<Operation.Handle<Promise<SignIn>, { name: string; refused?: string }>>({
@@ -111,17 +122,32 @@ const look = operation({
   },
 });
 
+/** An account pays in its own agent. An agent of yours cannot have a plan: that needs a key. */
+const fits = operation({
+  label: "payers.fits",
+  input: z.object({ known: z.custom<Look>(), agent: z.string() }),
+  depends: { guest: guestSlot.required },
+  run: ({ guest }, { input: { known, agent } }) => {
+    const mine = guest.run({ input: { name: agent } });
+    return mine ? known.key && known.agent === mine.calls : known.agent === agent;
+  },
+});
+
 /** The first of these accounts that works in this agent. */
 const fit = operation({
   label: "payers.fit",
-  input: z.object({ names: z.array(z.string()), agent: z.enum(coders) }),
-  depends: { look },
-  run: async ({ look }, { input: { names, agent } }) => {
+  input: z.object({ names: z.array(z.string()), agent: z.string() }),
+  depends: { look, fits, guest: guestSlot.required },
+  run: async ({ look, fits, guest }, { input: { names, agent } }) => {
     for (const account of names) {
       const known = await look.run({ input: { account } });
-      if (known.agent === agent) return { account, state: known.state };
+      if (fits.run({ input: { known, agent } })) return { account, state: known.state };
     }
-    throw new Error(`No account of this project works in ${agent}: ${names.join(", ")}.`);
+
+    const why = `No account of this project works in ${agent}: ${names.join(", ")}.`;
+    const mine = guest.run({ input: { name: agent } });
+    if (!mine) throw new Error(why);
+    throw new Error(`${why} It needs an API key or a proxy for the calls of ${mine.calls}.`);
   },
 });
 
@@ -130,14 +156,14 @@ const spareFor = operation({
   label: "payers.spareFor",
   input: z.object({
     account: z.optional(z.string()),
-    agent: z.enum(coders),
+    agent: z.string(),
     why: z.enum(["ended", "full"]),
   }),
-  depends: { look },
-  run: async ({ look }, { input: { account, agent, why } }) => {
+  depends: { look, fits },
+  run: async ({ look, fits }, { input: { account, agent, why } }) => {
     if (account === undefined) return undefined;
     const known = await look.run({ input: { account } });
-    if (known.agent !== agent) return undefined;
+    if (!fits.run({ input: { known, agent } })) return undefined;
     if (why === "full" && !known.key) {
       throw new Error(`The backup for a full plan must be an API key, and "${account}" is a plan.`);
     }
@@ -156,7 +182,7 @@ const pick = operation({
   label: "payers.pick",
   input: z.object({
     project: z.string(),
-    agent: z.enum(coders),
+    agent: z.string(),
     /** Your choice. One that the project does not name any more does not count. */
     choice: z.optional(z.string()),
   }),
@@ -178,14 +204,35 @@ const pick = operation({
   },
 });
 
+/** Why this account cannot pay for this agent. Nothing: it can. */
+const whyNot = operation({
+  label: "payers.whyNot",
+  input: z.object({ account: z.string(), agent: z.string() }),
+  depends: { look, fits, guest: guestSlot.required },
+  run: async ({ look, fits, guest }, { input: { account, agent } }) => {
+    const got = await look.settle({ input: { account } });
+    if (got.status !== "success") {
+      return got.status === "failed" && got.error instanceof Error ? got.error.message : "No.";
+    }
+
+    const known = got.value;
+    if (fits.run({ input: { known, agent } })) return undefined;
+    if (known.key && guest.run({ input: { name: agent } })) {
+      return `"${account}" pays only for the calls of ${known.agent}.`;
+    }
+    return `"${account}" works only in ${known.agent}.`;
+  },
+});
+
 /** You choose an account for a thread. It answers why not, or nothing. An account that had trouble
  * gets a new chance. */
 const choose = operation({
   label: "payers.choose",
   input: z.object({ project: z.string(), agent: z.string(), account: z.string() }),
-  depends: { project: projectSlot.required, look, troubles },
+  depends: { project: projectSlot.required, guest: guestSlot.required, whyNot, troubles },
   run: async (deps, { input: { project, agent, account } }): Promise<string | undefined> => {
-    if (!z.safeParse(z.enum(coders), agent).success) return `The agent "${agent}" has no account.`;
+    const pays = coders.some((one) => one === agent) || deps.guest.run({ input: { name: agent } });
+    if (!pays) return `The agent "${agent}" has no account.`;
 
     const known = deps.project.settle({ input: { name: project } });
     const accounts = known.status === "success" ? known.value.accounts : [];
@@ -194,34 +241,37 @@ const choose = operation({
     }
 
     deps.troubles.delete(account);
-    const got = await deps.look.settle({ input: { account } });
-    if (got.status !== "success") {
-      return got.status === "failed" && got.error instanceof Error ? got.error.message : "No.";
-    }
-    return got.value.agent === agent ? undefined : `"${account}" works only in ${got.value.agent}.`;
+    return deps.whyNot.run({ input: { account, agent } });
   },
 });
 
 /** What the accounts on this machine can pay for, in each project. */
 const offers = operation({
   label: "payers.offers",
-  depends: { list: listSlot.required, free: free.required, look },
-  run: async ({ list, free, look }): Promise<Offer[]> => {
+  depends: {
+    list: listSlot.required,
+    free: free.required,
+    guests: guestsSlot.required,
+    look,
+    fits,
+  },
+  run: async ({ list, free, guests, look, fits }): Promise<Offer[]> => {
+    const here = (await guests.run()).filter(({ file }) => file !== undefined);
+    const paid = [...coders, ...here.map(({ name }) => name)];
     const each = Object.entries(list.run({ input: {} })).map(async ([project, { accounts }]) => {
       const known = await Promise.all(
         accounts.map(async (account) => {
           const got = await look.settle({ input: { account } });
-          return got.status === "success" ? [{ account, agent: got.value.agent }] : [];
+          return got.status === "success" ? [{ account, known: got.value }] : [];
         }),
       );
-      const paid = Object.groupBy(known.flat(), ({ agent }) => agent);
+      const all = paid.map((agent) => {
+        const mine = known.flat().filter(({ known }) => fits.run({ input: { known, agent } }));
+        return { project, agent, accounts: mine.map(({ account }) => account) };
+      });
       return [
         ...free.map((agent) => ({ project, agent, accounts: [] })),
-        ...Object.entries(paid).map(([agent, all]) => ({
-          project,
-          agent,
-          accounts: all.map(({ account }) => account),
-        })),
+        ...all.filter(({ accounts }) => accounts.length),
       ];
     });
     return (await Promise.all(each)).flat();
@@ -234,6 +284,9 @@ export const payers = capsule({
     project: projectSlot.required,
     list: listSlot.required,
     free: free.required,
+    /** The agents that you bring. */
+    guest: guestSlot.required,
+    guests: guestsSlot.required,
     signIn: signInSlot.required,
   },
   exports: { pick, choose, offers, heard },

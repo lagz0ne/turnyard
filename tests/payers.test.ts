@@ -7,11 +7,12 @@ import { capsule, createScope, operation } from "@tinkered/core";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { codexPlan } from "@/agents/codex/plan";
-import { accounts, type Coder } from "@/host/accounts";
+import { accounts } from "@/host/accounts";
 import { payers, type Word } from "@/host/payers";
 import { projects, settingsShape } from "@/host/projects";
 
 import { makeRenewer, signIn } from "./chatgpt";
+import { makeGuests } from "./house";
 
 // Who pays for the next run, after all that a provider can say about an account.
 
@@ -43,14 +44,29 @@ const begin = async (
   const work = projects({ all: settingsShape.parse({ projects: { shop } }).projects });
   const plans = codexPlan({ program: official.load, env });
   const signIns = accounts({ dir: join(home, "accounts"), enter: plans.enter, pass: plans.pass });
+  const mine = makeGuests({
+    other: { command: ["sh"] },
+    second: { command: ["sh"], calls: "codex" },
+    missing: { command: ["no-such-agent"] },
+  });
   const payer = payers({
     project: work.find,
     list: work.list,
     free: ["script"],
+    guest: mine.find,
+    guests: mine.list,
     signIn: signIns.read,
   });
   const scope = await createScope({
-    capsules: [exits({ file: process.env.TINKER_EXITS }), official, work, plans, signIns, payer],
+    capsules: [
+      exits({ file: process.env.TINKER_EXITS }),
+      official,
+      work,
+      mine,
+      plans,
+      signIns,
+      payer,
+    ],
   }).ready;
   closers.push(() => scope.close());
 
@@ -61,7 +77,7 @@ const begin = async (
   return {
     home,
     save,
-    pick: (choice?: string, agent: Coder = "claude") =>
+    pick: (choice?: string, agent = "claude") =>
       scope.run(payer.pick, { input: { project: "shop", agent, choice } }),
     choose: (account: string, agent = "claude", project = "shop") =>
       scope.run(payer.choose, { input: { project, agent, account } }),
@@ -211,4 +227,33 @@ test("a ChatGPT plan that was refused renews once, and ends when it cannot", asy
   // Its folder is there, and nobody is signed in.
   await writeFile(join(folder, "auth.json"), "{}");
   expect(await pick(undefined, "codex")).toEqual(other);
+});
+
+test("an agent of yours needs an API key or a proxy for its kind of calls", async () => {
+  const { pick, choose, offers, hear } = await begin(
+    { accounts: ["work", "other", "codex"], backup: { ended: "work", full: "other" } },
+    { work: PLAN, other: KEY, codex: "sk-proj-a" },
+  );
+  expect(await pick(undefined, "other")).toEqual({ account: "other", spare: false });
+  expect(await pick("work", "other")).toEqual({ account: "other", spare: false });
+  expect(await pick(undefined, "second")).toEqual({ account: "codex", spare: false });
+  expect(await choose("other", "other")).toBeUndefined();
+  expect(await choose("work", "other")).toBe('"work" works only in claude.');
+  expect(await choose("codex", "other")).toBe('"codex" pays only for the calls of codex.');
+
+  // The one that is not on this machine is no offer.
+  const all = await offers();
+  expect(all.filter(({ accounts }) => accounts.length)).toEqual([
+    { project: "shop", agent: "claude", accounts: ["work", "other"] },
+    { project: "shop", agent: "codex", accounts: ["codex"] },
+    { project: "shop", agent: "other", accounts: ["other"] },
+    { project: "shop", agent: "second", accounts: ["codex"] },
+  ]);
+  // A plan cannot be its backup.
+  await hear("other", refused);
+  expect(await pick(undefined, "other")).toEqual({ account: "other", spare: false });
+
+  const plan = await begin({ accounts: ["work"] }, { work: PLAN });
+  await expect(plan.pick(undefined, "other")).rejects.toThrow("for the calls of claude.");
+  await expect(plan.pick(undefined, "codex")).rejects.toThrow("works in codex: work.");
 });

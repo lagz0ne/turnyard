@@ -13,6 +13,32 @@ accounts.save bad name writes{}
 accounts.save bad token writes{}
 accounts.save saved writes{}
 accounts.works value writes{}
+acp.allow value writes{}
+acp.callOf value writes{}
+acp.commonOf value writes{}
+acp.connect value writes{}
+acp.converse value writes{}
+acp.envOf value writes{}
+acp.greet value writes{}
+acp.hear value writes{}
+acp.hearAll value writes{}
+acp.hearCall value writes{}
+acp.hearEnd value writes{}
+acp.knownIn value writes{}
+acp.launch value writes{}
+acp.listen value writes{}
+acp.loadSession value writes{}
+acp.markOf value writes{}
+acp.modelOf value writes{}
+acp.openSession value writes{}
+acp.play value writes{}
+acp.release value writes{}
+acp.resultOf value writes{}
+acp.setModel value writes{}
+acp.startTurn value writes{}
+acp.textOf value writes{}
+acp.whyOf value writes{}
+acp.work value writes{}
 agents.lastThought value writes{}
 api.addOneHost value writes{}
 api.allowed value writes{}
@@ -186,7 +212,6 @@ cli.waitFor value writes{}
 cli.waitSent value writes{}
 cli.watch value writes{}
 cli.why value writes{}
-codex.answerOf value writes{}
 codex.bareCommand value writes{}
 codex.canRead value writes{}
 codex.connect value writes{}
@@ -204,7 +229,6 @@ codex.hearStep value writes{}
 codex.inputOf value writes{}
 codex.launch value writes{}
 codex.listen value writes{}
-codex.missed value writes{}
 codex.openSession value writes{}
 codex.play value writes{}
 codex.readAll value writes{}
@@ -216,8 +240,6 @@ codex.settingsOf value writes{}
 codex.startTurn value writes{}
 codex.steer value writes{}
 codex.stepOf value writes{}
-codex.wordId value writes{}
-codex.wordsIn value writes{}
 codex.work value writes{}
 codexPlan.enter in writes{}
 codexPlan.enter out writes{}
@@ -335,6 +357,9 @@ github.tasks value writes{}
 github.tasksApp value writes{}
 github.tasksMade value writes{}
 github.write value writes{}
+guests.find value writes{}
+guests.list value writes{}
+guests.load value writes{}
 hand.change value writes{hand.drafts}
 hand.clear value writes{hand.drafts}
 hand.copy value writes{}
@@ -365,6 +390,7 @@ harness.change step writes{}
 harness.closeOf close writes{}
 harness.closeOf value writes{}
 harness.find value writes{}
+harness.firstThere value writes{}
 harness.follow value writes{}
 harness.fromOf from writes{}
 harness.fromOf no writes{}
@@ -405,6 +431,7 @@ harness.send same writes{}
 harness.send step writes{}
 harness.startOf no writes{}
 harness.startOf start writes{}
+harness.startsOf value writes{}
 harness.state value writes{}
 harness.takeNext value writes{}
 harness.tell no writes{}
@@ -524,6 +551,10 @@ messages.whereYouAre away writes{}
 messages.whereYouAre near writes{}
 messages.whereYouAre sees writes{}
 messages.wordsOf value writes{}
+missed.answerOf value writes{}
+missed.wordId value writes{}
+missed.words value writes{}
+missed.wordsIn value writes{}
 npm.fetchPart value writes{}
 npm.find value writes{}
 npm.get new writes{}
@@ -533,6 +564,7 @@ past.linesAfter value writes{}
 past.wordsOf value writes{}
 payers.choose value writes{}
 payers.fit value writes{}
+payers.fits value writes{}
 payers.heard value writes{}
 payers.look value writes{}
 payers.offers value writes{}
@@ -544,6 +576,7 @@ payers.readIn proxy writes{}
 payers.readIn value writes{}
 payers.secretOf value writes{}
 payers.spareFor value writes{}
+payers.whyNot value writes{}
 phones.admit value writes{}
 phones.ask value writes{}
 phones.forget value writes{}
@@ -602,6 +635,7 @@ run.talkWith ask writes{page.grows}
 run.talkWith ask writes{}
 run.talkWith end writes{page.grows}
 run.talkWith end writes{}
+run.talkWith fault writes{page.grows}
 run.talkWith fault writes{}
 run.talkWith value writes{page.grows}
 run.talkWith value writes{}
@@ -613,6 +647,7 @@ run.workWith ask writes{page.grows}
 run.workWith ask writes{}
 run.workWith end writes{page.grows}
 run.workWith end writes{}
+run.workWith fault writes{page.grows}
 run.workWith fault writes{}
 run.workWith value writes{page.grows}
 run.workWith value writes{}
@@ -732,6 +767,7 @@ told.turnOn done writes{told.state}
 told.turnOn no writes{told.state}
 told.turnOn no writes{}
 told.worker value writes{}
+tools.callAsk value writes{}
 tools.callList value writes{}
 tools.callRead value writes{}
 tools.callSend value writes{page.grows}
@@ -747,6 +783,7 @@ tools.serve value writes{}
 tools.targetOf value writes{}
 traces.clean value writes{}
 traces.save value writes{}
+warm.filesOf value writes{}
 warm.readAll value writes{}
 warm.round value writes{}
 why.noWork children writes{}
@@ -763,7 +800,9 @@ why.ownReason stopped writes{}
 why.ownReason until writes{}
 why.ownReason value writes{}
 why.ownReason you writes{}
+wishes.asksOf value writes{}
 wishes.listen value writes{}
+wishes.listenAsk value writes{}
 wishes.tell value writes{page.grows}
 wishes.tell value writes{}
 words.about value writes{}

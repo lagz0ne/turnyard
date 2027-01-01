@@ -24,6 +24,15 @@ const imageSlot = tag<Ask<{ image: string }>>({ label: "probe.image" });
 const claudeSlot = tag<Ask<void>>({ label: "probe.claude" });
 const codexSlot = tag<Ask<void>>({ label: "probe.codex" });
 
+/** The agents that you bring, and the file of one. */
+const guestsSlot = tag<Operation.Handle<Promise<readonly { name: string }[]>, void>>({
+  label: "probe.guests",
+});
+
+const guestSlot = tag<Operation.Handle<Promise<{ file: string }>, { name: string }>>({
+  label: "probe.guest",
+});
+
 const signInSlot = tag<Operation.Handle<Promise<SignIn>, { name: string }>>({
   label: "probe.signIn",
 });
@@ -74,7 +83,7 @@ const lookAccount = operation({
 
 type Part =
   | { readonly kind: "docker" | "bwrap" | Coder }
-  | { readonly kind: "image" | "account"; readonly name: string };
+  | { readonly kind: "image" | "account" | "agent"; readonly name: string };
 
 const askPart = operation({
   label: "probe.askPart",
@@ -85,22 +94,25 @@ const askPart = operation({
     image: imageSlot.required,
     claude: claudeSlot.required,
     codex: codexSlot.required,
+    guest: guestSlot.required,
     lookAccount,
   },
-  run: ({ docker, bwrap, image, claude, codex, lookAccount }, { input: { part }, signal }) => {
+  run: async (deps, { input: { part }, signal }) => {
     switch (part.kind) {
       case "docker":
-        return docker.run({ signal });
+        return deps.docker.run({ signal });
       case "bwrap":
-        return bwrap.run({ signal });
+        return deps.bwrap.run({ signal });
       case "claude":
-        return claude.run({ signal });
+        return deps.claude.run({ signal });
       case "codex":
-        return codex.run({ signal });
+        return deps.codex.run({ signal });
+      case "agent":
+        return (await deps.guest.run({ input: { name: part.name }, signal })).file;
       case "image":
-        return image.run({ input: { image: part.name }, signal });
+        return deps.image.run({ input: { image: part.name }, signal });
       case "account":
-        return lookAccount.run({ input: { account: part.name }, signal });
+        return deps.lookAccount.run({ input: { account: part.name }, signal });
     }
   },
 });
@@ -139,17 +151,21 @@ const look = operation({
     runner: runner.required,
     needs: needsSlot.required,
     works: worksSlot.required,
+    guests: guestsSlot.required,
     factOf,
   },
-  run: async ({ runner, needs, works, factOf }): Promise<Fact[]> => {
+  run: async ({ runner, needs, works, guests, factOf }): Promise<Fact[]> => {
     const { images, accounts } = needs.run();
     const fit = await works.run({ input: { names: accounts } });
     // With no sign-in at all, you still see what is here for the usual agent.
     const agents: readonly Coder[] = fit.length ? fit : ["claude"];
+    const mine = await guests.run();
+
     const parts: Part[] = [
       { kind: "docker" },
       ...(runner === "bwrap" ? [{ kind: runner }] : []),
       ...agents.map((kind) => ({ kind })),
+      ...mine.map(({ name }) => ({ kind: "agent", name }) as const),
       ...images.map((name) => ({ kind: "image", name }) as const),
       ...accounts.map((name) => ({ kind: "account", name }) as const),
     ];
@@ -167,6 +183,9 @@ export const probe = capsule({
     image: imageSlot.required,
     claude: claudeSlot.required,
     codex: codexSlot.required,
+    /** The agents that you bring. */
+    guests: guestsSlot.required,
+    guest: guestSlot.required,
     /** The agents that an account works in. */
     works: worksSlot.required,
     /** The sign-in of an account. */

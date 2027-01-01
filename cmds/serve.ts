@@ -6,6 +6,7 @@ import { createScope } from "@tinkered/core";
 import packages from "root/bun.lock" with { type: "text" };
 import { z } from "zod/mini";
 
+import { acp } from "@/agents/acp";
 import { claude } from "@/agents/claude";
 import { kit } from "@/agents/claude/kit";
 import { codex } from "@/agents/codex";
@@ -22,6 +23,7 @@ import { bwrap } from "@/host/bwrap";
 import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
+import { guests } from "@/host/guests";
 import { payers } from "@/host/payers";
 import { probe } from "@/host/probe";
 import { projects, settingsShape } from "@/host/projects";
@@ -88,6 +90,14 @@ await run(async ({ env, stdout, signal }) => {
   const settings = settingsShape.safeParse(JSON.parse(kept));
   if (!settings.success) throw new Error(`turnyard.json: ${z.prettifyError(settings.error)}`);
 
+  const mine = guests({
+    all: settings.data.agents,
+    which: (name) => Bun.which(name, { PATH }),
+  });
+  const known = ["claude", "codex", "script", ...Object.keys(settings.data.agents)];
+  const error = `TURNYARD_AGENT: there is no agent "${agent}". There is: ${known.join(", ")}.`;
+  z.enum(known, { error }).parse(agent);
+
   const work = projects({ all: settings.data.projects });
   const machine = { PATH, HOME, DOCKER_HOST };
   const tool = docker({ home, env: machine });
@@ -125,6 +135,8 @@ await run(async ({ env, stdout, signal }) => {
     project: work.find,
     list: work.list,
     free: ["script"],
+    guest: mine.find,
+    guests: mine.list,
     signIn: signIns.read,
   });
   const core = harness({
@@ -144,6 +156,7 @@ await run(async ({ env, stdout, signal }) => {
   const own = tools({
     agents: core.agents,
     wish: wanted.tell,
+    asks: wanted.asksOf,
     find: core.find,
     state: core.state,
     read: core.read,
@@ -197,11 +210,17 @@ await run(async ({ env, stdout, signal }) => {
   const program = kit({ ...packed, given: code && (await import(code)) });
   const coder = claude({ model, box: inside.open, kit: program.load });
   const other = codex({ model: codexModel, box: inside.open, program: second.load });
+  const third = acp({
+    find: mine.find,
+    load: mine.load,
+    box: inside.open,
+    listen: wanted.listenAsk,
+  });
   const box = host({
     name: HERE,
     places,
     offers: payer.offers,
-    agents: [player.work, coder.work, other.work],
+    agents: [player.work, coder.work, other.work, third.work],
     save: safe.save,
     bring: safe.bring,
     listen: wanted.listen,
@@ -220,6 +239,8 @@ await run(async ({ env, stdout, signal }) => {
     image: tool.image,
     claude: program.look,
     codex: second.look,
+    guests: mine.list,
+    guest: mine.load,
     signIn: signIns.read,
     works: signIns.works,
     needs: work.needs,
@@ -230,6 +251,7 @@ await run(async ({ env, stdout, signal }) => {
   const keeper = warm({
     claude: program.file,
     codex: second.file,
+    guests: mine.list,
     needs: work.needs,
     works: signIns.works,
   });
@@ -284,7 +306,7 @@ await run(async ({ env, stdout, signal }) => {
     want: ringer.want,
     projects: settings.data.projects,
     usual: agent,
-    works: signIns.works,
+    starts: core.starts,
     issues: Boolean(person),
   });
   const socket = ws.server({
@@ -418,6 +440,8 @@ await run(async ({ env, stdout, signal }) => {
       program,
       coder,
       other,
+      mine,
+      third,
       box,
       looker,
       keeper,

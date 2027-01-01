@@ -10,9 +10,11 @@ import { expect, test } from "vite-plus/test";
 import type { Coder } from "@/host/accounts";
 import { warm } from "@/host/warm";
 
+import { makeGuests } from "./house";
+
 // The programs of the agents stay in memory: the host reads them again and again.
 
-const begin = async (used: Coder[], codex: string | undefined) => {
+const begin = async (used: Coder[], codex: string | undefined, all = {}) => {
   const home = await mkdtemp(join(tmpdir(), "turnyard-warm-"));
   await writeFile(join(home, "claude"), "x".repeat(3_000_000));
   await writeFile(join(home, "codex"), "x".repeat(500));
@@ -43,11 +45,12 @@ const begin = async (used: Coder[], codex: string | undefined) => {
     },
   });
   const { claude, codex: second, needs, works } = machine;
-  const keeper = warm({ claude, codex: second, needs, works });
+  const mine = makeGuests(all);
+  const keeper = warm({ claude, codex: second, guests: mine.list, needs, works });
   const clock = makeTestClock({ now: 1_000_000 });
   const scope = await createScope({
     clock,
-    capsules: [exits({ file: process.env.TINKER_EXITS }), machine, keeper],
+    capsules: [exits({ file: process.env.TINKER_EXITS }), machine, mine, keeper],
   }).ready;
   return { scope, keeper, clock, looks: () => looks };
 };
@@ -59,6 +62,16 @@ test("it reads the whole program of each agent that a project can use", async ()
     { agent: "claude", bytes: 3_000_000 },
     { agent: "codex", bytes: 500 },
   ]);
+  await scope.close();
+});
+
+test("it reads the agents that you bring too", async () => {
+  const all = { mine: { command: [process.execPath] }, missing: { command: ["no-such-agent"] } };
+  const { scope, keeper } = await begin([], undefined, all);
+
+  const read = await scope.run(keeper.round);
+
+  expect(read.map(({ agent }) => agent)).toEqual(["mine"]);
   await scope.close();
 });
 

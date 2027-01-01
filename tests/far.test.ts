@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 
 import { afterEach, expect, test } from "vite-plus/test";
 
-import { begin, closeAll, closers, git, makeRepo, slow } from "./coder";
+import { begin, closeAll, closers, git, makeOdd, makeRepo, slow } from "./coder";
 import { TOKEN } from "./house";
 import { joinAs, makeShip } from "./ship";
 
@@ -23,14 +23,14 @@ const makeOrigin = async () => {
   return origin;
 };
 
-const both = async (options: Parameters<typeof begin>[0] = {}) => {
+const both = async (options: Parameters<typeof begin>[0] = {}, there = {}) => {
   const repo = await makeOrigin();
   const all = await begin({ repo, machines: ["box", "ship"], ...options });
   const { house, model } = all;
 
   const { out } = await house.line(["hosts", "--add", "ship", "--json"]);
   const { home } = await joinAs(house.url, String(JSON.parse(out).code));
-  const ship = await makeShip({ home, claude: model.url, secrets: { work: TOKEN } });
+  const ship = await makeShip({ home, claude: model.url, secrets: { work: TOKEN }, ...there });
   closers.push(ship.close);
 
   const on = (name: string, thread: string, script: string) =>
@@ -139,4 +139,18 @@ test("the server takes only saves and pushes, and only with a key", slow, async 
   expect(await push("HEAD:refs/heads/main", "other/saves")).toContain("not found");
   expect(await push("HEAD:refs/heads/main", "home/other")).toContain("not found");
   expect(await push(`HEAD:refs/saves/61/${head}`, "home/saves", "Bearer no")).not.toBe("ok");
+});
+
+test("an agent that you brought to one machine works there, and nowhere else", slow, async () => {
+  const odd = await makeOdd("plain");
+  const key = { work: "sk-ant-api03-false" };
+  const { house } = await both({}, { guests: { odd }, secrets: key });
+  const look = async () => (await house.line(["hosts", "--look"])).out;
+  await expect.poll(look, slow).toContain("agent odd");
+
+  const { code, out } = await house.line(["send", "a", "say One", "--agent", "odd", "--wait"]);
+
+  expect(code).toBe(0);
+  expect(out).toContain("on ship, work pays)");
+  expect(out).toContain("Heard: say One");
 });

@@ -19,6 +19,11 @@ type FileOf = Operation.Handle<Promise<string | undefined>, void>;
 const claudeSlot = tag<FileOf>({ label: "warm.claude" });
 const codexSlot = tag<FileOf>({ label: "warm.codex" });
 
+/** The agents that you bring. One with no file is not here. */
+const guestsSlot = tag<
+  Operation.Handle<Promise<readonly { name: string; file: string | undefined }[]>, void>
+>({ label: "warm.guests" });
+
 const needsSlot = tag<Operation.Handle<{ accounts: string[] }, void>>({ label: "warm.needs" });
 
 /** The agents that these accounts work in. */
@@ -43,25 +48,40 @@ const readAll = operation({
   },
 });
 
-/** Reads the program of each agent that a project can use. */
-const round = operation({
-  label: "warm.round",
+/** The programs of all agents that a project can use. */
+const filesOf = operation({
+  label: "warm.filesOf",
   depends: {
     claude: claudeSlot.required,
     codex: codexSlot.required,
+    guests: guestsSlot.required,
     needs: needsSlot.required,
     works: worksSlot.required,
-    readAll,
   },
-  run: async ({ needs, works, readAll, ...files }, { signal }) => {
+  run: async ({ guests, needs, works, ...files }) => {
     const used = await works.run({ input: { names: needs.run().accounts } });
-    const read: { agent: Coder; bytes: number }[] = [];
-    for (const agent of coders.filter((one) => used.includes(one))) {
-      const found = await files[agent].settle();
-      // Nobody got this agent yet. The look at the machine says so.
-      if (found.status !== "success" || found.value === undefined) continue;
+    const ours = coders
+      .filter((one) => used.includes(one))
+      .map(async (agent) => {
+        const found = await files[agent].settle();
+        return { agent, file: found.status === "success" ? found.value : undefined };
+      });
+    const mine = (await guests.run()).map(({ name, file }) => ({ agent: name, file }));
+    return [...(await Promise.all(ours)), ...mine];
+  },
+});
 
-      const got = await readAll.settle({ input: { file: found.value }, signal });
+/** Reads each of these programs. */
+const round = operation({
+  label: "warm.round",
+  depends: { filesOf, readAll },
+  run: async ({ filesOf, readAll }, { signal }) => {
+    const read: { agent: string; bytes: number }[] = [];
+    for (const { agent, file } of await filesOf.run()) {
+      // Nobody got this agent yet. The look at the machine says so.
+      if (file === undefined) continue;
+
+      const got = await readAll.settle({ input: { file }, signal });
       if (got.status === "success") read.push({ agent, bytes: got.value });
     }
     return read;
@@ -73,6 +93,7 @@ export const warm = capsule({
   config: {
     claude: claudeSlot.required,
     codex: codexSlot.required,
+    guests: guestsSlot.required,
     /** The accounts of all projects. */
     needs: needsSlot.required,
     works: worksSlot.required,

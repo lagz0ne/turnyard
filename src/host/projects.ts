@@ -4,6 +4,8 @@ import { z } from "zod/mini";
 import { HERE } from "@/thread/numbers";
 import type { Rule } from "@/thread/shapes";
 
+import { guestsShape } from "./guests";
+
 // What you decide for each project. A project that is not in the list gets no agent: so the work of
 // one never uses the account of another.
 
@@ -43,7 +45,11 @@ export const projectShape = fields.check(
 export type Project = z.infer<typeof projectShape>;
 
 /** The file `turnyard.json`. */
-export const settingsShape = z.strictObject({ projects: z.record(z.string(), projectShape) });
+export const settingsShape = z.strictObject({
+  projects: z._default(z.record(z.string(), projectShape), {}),
+  /** The agents that you bring to this machine. */
+  agents: z._default(guestsShape, {}),
+});
 
 export type Projects = Readonly<Record<string, Project>>;
 

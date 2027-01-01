@@ -1,10 +1,10 @@
 import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { openBell } from "@/stores/bell";
+import { type Bell, openBell } from "@/stores/bell";
 import { liveSlot } from "@/stores/slots";
 
-import { places } from "./hosts";
+import { places, TOPIC } from "./hosts";
 import { LOOKED, REPAIR } from "./numbers";
 
 // What each host says about itself: what works there, and what is missing. The server never calls
@@ -26,8 +26,6 @@ const looks = resource({
   label: "harness.looks",
   factory: () => ({ of: new Map<string, Look>(), presses: new Map<string, number>() }),
 });
-
-const TOPIC = "looks";
 
 /** A host looked at itself. `press` is the last press that it heard. */
 export const hostLooked = operation({
@@ -82,23 +80,41 @@ export const machines = operation({
 
 export type Machines = Awaited<ReturnType<typeof machines.run>>;
 
+/** The hosts that are there. A server that just started waits for its first one. */
+const firstThere = operation({
+  label: "harness.firstThere",
+  input: z.object({ bell: z.custom<Bell>(), end: z.number() }),
+  depends: { places },
+  run: async ({ places }, { input: { bell, end }, clock, signal }) => {
+    for (;;) {
+      const hosts = await places.run();
+      const left = end - clock.currentTimeMillis();
+      if (hosts.some(({ heard }) => heard !== undefined) || left <= 0 || signal.aborted) {
+        return hosts.filter(({ off }) => !off);
+      }
+
+      await bell.wait(Math.min(REPAIR, left), signal);
+    }
+  },
+});
+
 /** Your press: each host looks now. It waits for them, but not for one that is off. */
 export const press = operation({
   label: "harness.press",
-  depends: { looks, openBell, live: liveSlot.required, places, machines },
+  depends: { looks, openBell, live: liveSlot.required, firstThere, machines },
   run: async (deps, { clock, signal }) => {
-    const { looks, openBell, live, places, machines } = deps;
+    const { looks, openBell, live, firstThere, machines } = deps;
     const bell = openBell.run({ input: { topic: TOPIC } });
-    const there = (await places.run()).filter((host) => !host.off);
-    const wants = there.map(({ name }) => {
-      const press = (looks.presses.get(name) ?? 0) + 1;
-      looks.presses.set(name, press);
-      return { name, press };
-    });
-
-    await live.say(TOPIC, "");
     const end = clock.currentTimeMillis() + LOOKED;
     try {
+      const there = await firstThere.run({ input: { bell, end } });
+      const wants = there.map(({ name }) => {
+        const press = (looks.presses.get(name) ?? 0) + 1;
+        looks.presses.set(name, press);
+        return { name, press };
+      });
+      await live.say(TOPIC, "");
+
       for (;;) {
         const all = wants.every(({ name, press }) => (looks.of.get(name)?.press ?? 0) >= press);
         const left = end - clock.currentTimeMillis();

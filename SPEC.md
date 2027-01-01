@@ -29,7 +29,7 @@ It is for one person with coding work first. A team can come later.
 | Run | one `query()` | turn | prompt turn | one loop |
 | Model call | assistant message | inside the turn | inside the turn | one request |
 | Tool call | `tool_use` | item | `tool_call` | `tool_use` |
-| Question | `canUseTool`, or `ask` | `requestApproval`, or `ask` | `session/request_permission`, or `ask` | `ask` |
+| Question | `canUseTool`, or `ask` | `requestApproval`, or `ask` | `ask` | `ask` |
 | Result | result message | `turn/completed` | `stopReason` | last words |
 
 - **Turn:** all the work on one task, from start to result.
@@ -467,16 +467,14 @@ part({
 
 **The rest of the app does not know which agent runs.** A small adapter for each kind does the translation.
 
-| Agent | When it has a question |
-|---|---|
-| Claude Code, Codex, our own loop | It stops, and can go on days later. |
-| ACP agents | It stays on and keeps its place. |
+**Each agent stops when it has a question.** It can go on days later, with the same session.
 
 - A plain command can be the agent too. It needs no model, and it is done when it ends with 0.
 - We add only a short text to the agent's own prompt: how to ask you, and how to draw.
 - The prompt, the tools and the model of a thread do not change while it lives. This keeps the provider's cache, and so the price, low.
 - When the provider is full, the thread waits and tries again. After five tries it asks you.
-- ACP is strict: only the stable parts, and no special code for one agent. What an agent cannot do, the page shows as missing.
+- **You can bring your own agent,** when it speaks ACP. You name its program in `turnyard.json`.
+- ACP is strict: only the stable parts, and no special code for one agent. When an agent cannot do a part that we need, its run says which one.
 
 **Our tools for the agent:** `ask` you, do it `later`, `give` you a file, `list` and `read` other threads, `take` its files, `send` tasks to other threads.
 
@@ -534,17 +532,27 @@ type Step =
 **ACP**
 
 - The types come from the official schema, at one fixed version: v1 now, v2 when it is stable.
-- Each message is checked. One that does not fit is noted and not used. A line that is not JSON ends the run with a fault.
-- When an agent says a standard thing in its own form, a small pure function beside the adapter translates it. It cannot call the agent.
+- The official package checks each message. One that does not fit gets an error as its answer, and the run goes on.
+- An agent needs MCP over HTTP, because our tools come that way. Without it, the run ends with a fault.
+- It asks you with our tool `ask`. Then its program ends. A new one loads the session and gets your answer.
+- When it cannot load a session, or lost it, it starts a new one with the text of the thread.
+- It may do what it asks for, because the container is the wall around it.
+- New words wait for the end of its turn, because ACP has no way to say them earlier.
+- Our words carry their ids. So a loaded session shows what it heard already, and hears nothing twice.
 - When an agent breaks the standard, we tell its author.
 
-```ts
-acp({
-  command: ["goose", "acp"],
-  translate: { tool: gooseTool,
-               end: gooseEnd },
-})
+```json
+{ "agents": { "opencode": {
+  "command": ["opencode", "acp"],
+  "calls": "claude",
+  "model": "anthropic/claude-opus-5-6",
+  "env": { "KEY": "{pass}",
+           "URL": "{url}" } } } }
 ```
+
+- `calls` says whose kind of model calls it makes, so the gate knows which account can pay.
+- `{url}` is the address of the gate, and `{pass}` is the pass of the run.
+- Each machine names its own agents. The server cannot name a program of another machine.
 
 **Prompts and skills**
 
@@ -731,6 +739,7 @@ requests:
 - Codex cannot read the thoughts that another account paid for. So after a switch it starts a new session, with the words of the thread.
 - Before a switch, the page says the cost: the next call has no cache.
 - A switch stays inside one agent.
+- A plan pays only in the agent that it belongs to. An agent of yours needs an API key or a proxy.
 - "Ended" means that the provider refuses the sign-in, and a renew fails too. The turn goes on with the backup, in the same folder.
 - Each run names the account that paid for it. An account that you choose gets a new try, also when it had ended.
 - With no backup, the turn tries again later, and after five tries the thread asks you.

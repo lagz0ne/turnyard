@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -26,6 +26,16 @@ export const makeRepo = async () => {
   git(repo, "commit", "--quiet", "-m", "one");
 
   return repo;
+};
+
+/** The small agent that speaks ACP, for `turnyard.json`. It does one thing that is not usual. */
+export const makeOdd = async (mode: string, more = {}) => {
+  // Its folder has other files on a real machine, and no container may see them.
+  const dir = await mkdtemp(join(tmpdir(), "turnyard-odd-"));
+  const file = join(dir, "odd-agent.mjs");
+  await copyFile("tests/odd-agent.mjs", file);
+  await chmod(file, 0o755);
+  return { command: [file, mode], ...more };
 };
 
 export type Options = Parameters<typeof makeHouse>[0];

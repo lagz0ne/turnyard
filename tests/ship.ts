@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 
+import { acp } from "@/agents/acp";
 import { claude } from "@/agents/claude";
 import { kit } from "@/agents/claude/kit";
 import { codexPlan } from "@/agents/codex/plan";
@@ -29,7 +30,7 @@ import { enter } from "@/link/enter";
 import { hub, hubGit } from "@/link/hub";
 import { traces } from "@/traces";
 
-import { makeRunner, signInAll } from "./house";
+import { makeGuests, makeRunner, signInAll } from "./house";
 
 // The machine of `cmds/host.ts` in this process. It joined a server, and has its own folder.
 
@@ -55,6 +56,8 @@ export const makeShip = async (options: {
   /** Its accounts, each with its sign-in. */
   secrets?: Record<string, string>;
   places?: number;
+  /** The agents that you bring to it. */
+  guests?: Record<string, unknown>;
   /** The way to the server, with its cuts. */
   wire?: typeof fetch;
 }) => {
@@ -66,6 +69,7 @@ export const makeShip = async (options: {
 
   const { url, name, key } = kept;
   const told: (string | undefined)[] = [];
+  const mine = makeGuests(options.guests);
   const work = projects({ all: {} });
   const line = linkClient({
     url,
@@ -95,6 +99,8 @@ export const makeShip = async (options: {
     project: work.find,
     list: work.list,
     free: ["script"],
+    guest: mine.find,
+    guests: mine.list,
     signIn: signIns.read,
   });
   const gateDir = join(home, "gate");
@@ -102,6 +108,7 @@ export const makeShip = async (options: {
   const own = tools({
     agents: line.agents,
     wish: wanted.tell,
+    asks: wanted.asksOf,
     find: line.find,
     state: line.state,
     read: line.read,
@@ -160,11 +167,17 @@ export const makeShip = async (options: {
   const program = kit(from);
   const player = script({ pace: 0 });
   const coder = claude({ box: inside.open, kit: program.load });
+  const third = acp({
+    find: mine.find,
+    load: mine.load,
+    box: inside.open,
+    listen: wanted.listenAsk,
+  });
   const box = host({
     name,
     places,
     offers: payer.offers,
-    agents: [player.work, coder.work],
+    agents: [player.work, coder.work, third.work],
     save: files.save,
     bring: files.bring,
     listen: wanted.listen,
@@ -183,6 +196,8 @@ export const makeShip = async (options: {
     image: tool.image,
     claude: program.look,
     codex: second.look,
+    guests: mine.list,
+    guest: mine.load,
     signIn: signIns.read,
     works: signIns.works,
     needs: work.needs,
@@ -222,6 +237,8 @@ export const makeShip = async (options: {
       program,
       player,
       coder,
+      mine,
+      third,
       box,
       looker,
     ],

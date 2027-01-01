@@ -6,6 +6,7 @@ import { serve, ws } from "@tinkered/bun";
 import { exits } from "@tinkered/cli/test";
 import { type Clock, createScope, operation, type Scope } from "@tinkered/core";
 
+import { acp } from "@/agents/acp";
 import { claude } from "@/agents/claude";
 import { kit } from "@/agents/claude/kit";
 import { codex } from "@/agents/codex";
@@ -22,6 +23,7 @@ import { bwrap } from "@/host/bwrap";
 import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
+import { guests, guestsShape } from "@/host/guests";
 import { payers } from "@/host/payers";
 import { probe } from "@/host/probe";
 import { type Project, projects, projectShape } from "@/host/projects";
@@ -193,6 +195,10 @@ export const makeRunner = (
   return { tool, fast, runs, runner: { docker: tool, bwrap: fast }[runs] };
 };
 
+/** The agents that you bring to a machine. */
+export const makeGuests = (all: Record<string, unknown> = {}) =>
+  guests({ all: guestsShape.parse(all), which: (name) => Bun.which(name) });
+
 export const makeHouse = async (
   options: {
     rule?: Rule;
@@ -221,12 +227,16 @@ export const makeHouse = async (
     linger?: number;
     /** Our words reach the real Claude Code this much later. */
     slowWords?: number;
+    /** Its own machine says only then that it is there. */
+    late?: Promise<void>;
     /** What makes the closed place of a run. */
     runner?: "docker" | "bwrap";
     /** What the command `docker` gets, in place of the real one. */
     docker?: Record<string, string>;
     /** What the official Codex gets, when it renews a plan. */
     codex?: Record<string, string>;
+    /** The agents that you bring, as in `turnyard.json`. */
+    guests?: Record<string, unknown>;
     github?: Github;
     /** The maker of the phones, which takes our messages for them. */
     maker?: typeof fetch;
@@ -238,6 +248,7 @@ export const makeHouse = async (
   const { home, here, store, stores } = await makeStores(options.home);
   const outside = push({ file: join(home, "pushes.jsonl") });
   const player = script({ pace: options.pace ?? 0 });
+  const mine = makeGuests(options.guests);
   const work = projects({ all: { home: projectOf(options) } });
   /** The machine of the server has the name "box" here. */
   const allowed = operation({
@@ -272,6 +283,8 @@ export const makeHouse = async (
     project: work.find,
     list: work.list,
     free: ["script"],
+    guest: mine.find,
+    guests: mine.list,
     signIn: signIns.read,
   });
   const core = harness({
@@ -291,6 +304,7 @@ export const makeHouse = async (
   const own = tools({
     agents: core.agents,
     wish: wanted.tell,
+    asks: wanted.asksOf,
     find: core.find,
     state: core.state,
     read: core.read,
@@ -336,11 +350,25 @@ export const makeHouse = async (
   const slowly = lateKit({ load: program.load, by: options.slowWords });
   const coder = claude({ box: inside.open, kit: slowly.load, linger: options.linger });
   const other = codex({ box: inside.open, program: second.load });
+  const third = acp({
+    find: mine.find,
+    load: mine.load,
+    box: inside.open,
+    listen: wanted.listenAsk,
+  });
+  const offers = operation({
+    label: "house.offers",
+    depends: { offers: payer.offers },
+    run: async ({ offers }) => {
+      await options.late;
+      return offers.run();
+    },
+  });
   const box = host({
     name: "box",
     places: 1,
-    offers: payer.offers,
-    agents: [player.work, coder.work, other.work],
+    offers,
+    agents: [player.work, coder.work, other.work, third.work],
     save: safe.save,
     bring: safe.bring,
     listen: wanted.listen,
@@ -359,6 +387,8 @@ export const makeHouse = async (
     image: tool.image,
     claude: program.look,
     codex: second.look,
+    guests: mine.list,
+    guest: mine.load,
     signIn: signIns.read,
     works: signIns.works,
     needs: work.needs,
@@ -404,7 +434,7 @@ export const makeHouse = async (
     want: ringer.want,
     projects: { home: { accounts: ["work"] } },
     usual,
-    works: signIns.works,
+    starts: core.starts,
     issues: Boolean(options.github),
   });
   const socket = ws.server({
@@ -528,6 +558,8 @@ export const makeHouse = async (
     program,
     second,
     other,
+    mine,
+    third,
     slowly,
     coder,
     box,

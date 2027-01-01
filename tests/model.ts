@@ -9,6 +9,8 @@ import { z } from "zod/mini";
 
 const block = z.looseObject({ type: z.string(), text: z.optional(z.string()) });
 
+const choiceShape = z.object({ label: z.string() });
+
 const messageShape = z.object({
   role: z.string(),
   content: z.union([z.string(), z.array(block)]),
@@ -112,6 +114,24 @@ const answerOf = (step: string): { thought?: string; text: string; uses: readonl
     default:
       return { text: rest || "Done.", uses: [] };
   }
+};
+
+/** Each agent has its own name for a tool, and its own fields. So the script can stay the same. */
+const fitTo = (names: readonly string[], { name, input }: Use): Use => {
+  const has = (end: string) => names.find((one) => one.toLowerCase().endsWith(end.toLowerCase()));
+  if (names.includes(name)) return { name, input };
+  if (name !== "AskUserQuestion") {
+    return { name: has(name.replace("mcp__turnyard_", "turnyard")) ?? name, input };
+  }
+
+  const { questions } = z
+    .object({
+      questions: z.array(z.looseObject({ question: z.string(), options: z.array(choiceShape) })),
+    })
+    .parse(input);
+  const [first] = questions;
+  const choices = first?.options.map(({ label }) => label);
+  return { name: has("turnyard_ask") ?? name, input: { question: first?.question, choices } };
 };
 
 /** An answer of a model, each part on its own. With `pace`, they come one after the other. */
@@ -252,7 +272,8 @@ export const makeModel = () => {
       const trouble = troubleOf(refused.has(key), plans.get(key));
       if (trouble) return trouble;
       // Small calls of the program itself, such as one for a title, have no tools.
-      if (!body.tools?.some((one) => one.name === "Bash")) {
+      const names = (body.tools ?? []).flatMap(({ name }) => name ?? []);
+      if (!names.some((name) => name.toLowerCase() === "bash")) {
         return streamOf(body.model, { text: "Fine.", uses: [] });
       }
 
@@ -267,7 +288,9 @@ export const makeModel = () => {
       }
       const step = steps[done] ?? "";
       await thinkOver(step);
-      return streamOf(body.model, answerOf(step), paceOf(step));
+      const { uses, ...said } = answerOf(step);
+      const fit = uses.map((use) => fitTo(names, use));
+      return streamOf(body.model, { ...said, uses: fit }, paceOf(step));
     },
   });
   return {

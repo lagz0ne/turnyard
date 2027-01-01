@@ -1,10 +1,12 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { run } from "@tinkered/bun";
 import { createScope } from "@tinkered/core";
 import packages from "root/bun.lock" with { type: "text" };
+import { z } from "zod/mini";
 
+import { acp } from "@/agents/acp";
 import { claude } from "@/agents/claude";
 import { kit } from "@/agents/claude/kit";
 import { codex } from "@/agents/codex";
@@ -20,9 +22,10 @@ import { bwrap } from "@/host/bwrap";
 import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
+import { guests } from "@/host/guests";
 import { payers } from "@/host/payers";
 import { probe } from "@/host/probe";
-import { projects } from "@/host/projects";
+import { projects, settingsShape } from "@/host/projects";
 import { remote } from "@/host/remote";
 import { saves } from "@/host/saves";
 import { tools } from "@/host/tools";
@@ -60,6 +63,15 @@ await run(async ({ env, stdout, signal }) => {
     throw new Error("This machine joined no server. Run: turnyard join <address> <code>");
   }
 
+  // Only the agents that you brought to this machine are from its own file.
+  const kept = await readFile(join(home, "turnyard.json"), "utf8").catch(() => "{}");
+  const settings = settingsShape.safeParse(JSON.parse(kept));
+  if (!settings.success) throw new Error(`turnyard.json: ${z.prettifyError(settings.error)}`);
+
+  const mine = guests({
+    all: settings.data.agents,
+    which: (name) => Bun.which(name, { PATH }),
+  });
   const { url, name, key } = server;
   const work = projects({ all: {} });
   const line = linkClient({
@@ -103,6 +115,8 @@ await run(async ({ env, stdout, signal }) => {
     project: work.find,
     list: work.list,
     free: ["script"],
+    guest: mine.find,
+    guests: mine.list,
     signIn: signIns.read,
   });
   const gateDir = join(home, "gate");
@@ -110,6 +124,7 @@ await run(async ({ env, stdout, signal }) => {
   const own = tools({
     agents: line.agents,
     wish: wanted.tell,
+    asks: wanted.asksOf,
     find: line.find,
     state: line.state,
     read: line.read,
@@ -178,11 +193,17 @@ await run(async ({ env, stdout, signal }) => {
   const player = script({ pace: 40 });
   const coder = claude({ model, box: inside.open, kit: program.load });
   const other = codex({ model: codexModel, box: inside.open, program: second.load });
+  const third = acp({
+    find: mine.find,
+    load: mine.load,
+    box: inside.open,
+    listen: wanted.listenAsk,
+  });
   const box = host({
     name,
     places,
     offers: payer.offers,
-    agents: [player.work, coder.work, other.work],
+    agents: [player.work, coder.work, other.work, third.work],
     save: files.save,
     bring: files.bring,
     listen: wanted.listen,
@@ -201,6 +222,8 @@ await run(async ({ env, stdout, signal }) => {
     image: tool.image,
     claude: program.look,
     codex: second.look,
+    guests: mine.list,
+    guest: mine.load,
     signIn: signIns.read,
     works: signIns.works,
     needs: work.needs,
@@ -211,6 +234,7 @@ await run(async ({ env, stdout, signal }) => {
   const keeper = warm({
     claude: program.file,
     codex: second.file,
+    guests: mine.list,
     needs: work.needs,
     works: signIns.works,
   });
@@ -242,6 +266,8 @@ await run(async ({ env, stdout, signal }) => {
       player,
       coder,
       other,
+      mine,
+      third,
       box,
       looker,
       keeper,

@@ -10,6 +10,7 @@ You write tasks. Coding agents do them, one at a time in each thread. What needs
 - Tasks from the issues of your GitHub repositories.
 - An agent gives parts of its work to other agents, in new threads or old ones, and gets their results.
 - More than one machine, with one queue.
+- Your own agent, when it speaks ACP.
 
 See [SPEC.md](SPEC.md) for all steps.
 
@@ -164,6 +165,46 @@ turnyard use shop work-key
 - The backup works only in the same agent.
 - On the page, you change the account under the box where you write. You see this only with two or more accounts.
 - After a change, the next call reads all again, with no cache. Claude Code goes on with its session. Codex starts a new one, with the words of the thread.
+
+**Bring your own agent.** Each agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com) can do tasks too. Name it in `turnyard.json`, beside `projects`. This is [OpenCode](https://opencode.ai):
+
+```json
+"agents": {
+  "opencode": {
+    "command": ["opencode", "acp"],
+    "calls": "claude",
+    "model": "anthropic/claude-opus-5-6",
+    "env": {
+      "OPENCODE_DISABLE_MODELS_FETCH": "1",
+      "OPENCODE_CONFIG_CONTENT": {
+        "autoupdate": false,
+        "share": "disabled",
+        "enabled_providers": ["anthropic"],
+        "provider": { "anthropic": {
+          "options": {
+            "baseURL": "{url}/v1",
+            "apiKey": "{pass}"
+          } } }
+      }
+    }
+  }
+}
+```
+
+Start the server again. Then the name works like the others:
+
+```sh
+turnyard send shop-4 \
+  --agent opencode "Fix the slow search"
+```
+
+- **It needs an API key or a proxy.** A Claude or ChatGPT plan pays only in Claude Code or in Codex. `calls` says which kind of model calls it makes: `claude` for those of Anthropic, `codex` for those of OpenAI.
+- **The container gets only our address and a pass.** Our gate writes them in place of `{url}` and `{pass}`. Your key stays outside.
+- **Its program must be one file** that runs alone on Linux. If it needs other programs or libraries, put those in an image of your own, `FROM turnyard`, and name it with `image` in the project.
+- It asks you, gives work to other threads, and shows its steps like the others. What you tell it while it works waits until its turn ends.
+- It needs MCP over HTTP. If it has none, the thread says so.
+- Each machine has its own `turnyard.json` for this. `turnyard hosts --look` says if the program is there.
+- We test this with the real OpenCode and with a small agent of our own. Others can have faults that we did not see.
 
 **More than one agent.** An agent can give parts of its work to new threads, when you ask for it or when it thinks that it helps:
 
@@ -341,17 +382,17 @@ turnyard branch shop-1 shop-3 \
 
 ## Settings
 
-| Name                           | What                                                         | If you say nothing |
-| ------------------------------ | ------------------------------------------------------------ | ------------------ |
-| `TURNYARD_HOME`                | The folder for all data.                                     | `~/.turnyard`      |
-| `TURNYARD_PORT`                | The port, only on this machine.                              | 4717               |
-| `TURNYARD_PUBLIC`              | The address of the page, if you open it from another device. | only this machine  |
-| `TURNYARD_GITHUB`              | The one GitHub account that can sign in to the page.         | only links         |
-| `TURNYARD_PLACES`              | How many agents work at once.                                | 3                  |
-| `TURNYARD_AGENT`               | `claude`, `codex` or `script`, for a thread that names none. | `script`           |
-| `TURNYARD_CLAUDE_MODEL`        | The model of Claude Code.                                    | its own choice     |
-| `TURNYARD_CODEX_MODEL`         | The model of Codex.                                          | its own choice     |
-| `TURNYARD_URL`, `TURNYARD_KEY` | A server in another place, for the command line.             | this machine       |
+| Name                           | What                                                                          | If you say nothing |
+| ------------------------------ | ----------------------------------------------------------------------------- | ------------------ |
+| `TURNYARD_HOME`                | The folder for all data.                                                      | `~/.turnyard`      |
+| `TURNYARD_PORT`                | The port, only on this machine.                                               | 4717               |
+| `TURNYARD_PUBLIC`              | The address of the page, if you open it from another device.                  | only this machine  |
+| `TURNYARD_GITHUB`              | The one GitHub account that can sign in to the page.                          | only links         |
+| `TURNYARD_PLACES`              | How many agents work at once.                                                 | 3                  |
+| `TURNYARD_AGENT`               | The agent for a thread that names none: `claude`, `codex`, `script` or yours. | `script`           |
+| `TURNYARD_CLAUDE_MODEL`        | The model of Claude Code.                                                     | its own choice     |
+| `TURNYARD_CODEX_MODEL`         | The model of Codex.                                                           | its own choice     |
+| `TURNYARD_URL`, `TURNYARD_KEY` | A server in another place, for the command line.                              | this machine       |
 
 `turnyard host` uses `TURNYARD_HOME`, `TURNYARD_PLACES`, `TURNYARD_RUNNER` and the two models on its own machine. All else comes from the server.
 
@@ -363,7 +404,7 @@ The server reads `turnyard.json` when it starts. It makes a key in `key`, in its
 - `src/stores/`: memory and SQLite. Both pass the same tests.
 - `src/host/`: runs an agent for a thread: its folder, its container, and the gate.
 - `src/link/`: how another machine joins, gets its work, and sends its files.
-- `src/agents/`: Claude Code, Codex, and the script.
+- `src/agents/`: Claude Code, Codex, the agents that speak ACP, and the script.
 - `image/`: what an agent finds in its container.
 - `src/page/`: the page: what it shows, and what it can do.
 - `src/surfaces/`: the API, the command line, the messages to phones, the tasks from GitHub issues, and the sign-in of phones and with GitHub.
@@ -381,7 +422,7 @@ bun run test    # only the tests
 bun run build && bun run browser
 ```
 
-The tests stop the whole server at each call that it makes, in three ways. They also kill the real program in the middle of its work. The real Claude Code and the real Codex run in them too, with a model that plays a script, so they cost nothing and need no account. They need Docker and the image. `RUNNER=bwrap bun run test` runs the agents with bubblewrap.
+The tests stop the whole server at each call that it makes, in three ways. They also kill the real program in the middle of its work. The real Claude Code, Codex and OpenCode run in them too, with a model that plays a script, so they cost nothing and need no account. They need Docker and the image. `RUNNER=bwrap bun run test` runs the agents with bubblewrap.
 
 ## Licence
 

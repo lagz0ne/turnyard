@@ -1,7 +1,7 @@
 import { operation, resource, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { limitsSlot, listSlot } from "@/stores/slots";
+import { limitsSlot, listSlot, liveSlot } from "@/stores/slots";
 
 import { LEASE } from "./numbers";
 import type { Thread } from "./shapes";
@@ -39,13 +39,18 @@ type Host = { readonly places: number; readonly offers: readonly Offer[]; readon
 /** What each machine last said about itself. Nobody keeps it: it says it again soon. */
 const crew = resource({ label: "harness.crew", factory: () => new Map<string, Host>() });
 
+/** It rings when a machine is new here, when it looked at itself, and when it must look. */
+export const TOPIC = "looks";
+
 /** A machine asks for work, and says what it can do. */
 export const greet = operation({
   label: "harness.greet",
   input: z.object({ host: z.string(), places: z.number(), offers: z.array(offerShape) }),
-  depends: { crew },
-  run: ({ crew }, { input: { host, places, offers }, clock }) => {
+  depends: { crew, live: liveSlot.required },
+  run: async ({ crew, live }, { input: { host, places, offers }, clock }) => {
+    const fresh = !crew.has(host);
     crew.set(host, { places, offers, heard: clock.currentTimeMillis() });
+    if (fresh) await live.say(TOPIC, "");
   },
 });
 
@@ -136,6 +141,26 @@ export const agentsOf = operation({
       return offers.filter((offer) => offer.project === project).map((offer) => offer.agent);
     });
     return [...new Set(names)].toSorted();
+  },
+});
+
+/** What you can start in a project: each agent with the accounts that pay for it on some machine. */
+export const startsOf = operation({
+  label: "harness.startsOf",
+  input: z.object({ project: z.string() }),
+  depends: { crew, allowed: allowedSlot.required },
+  run: async ({ crew, allowed }, { input: { project } }) => {
+    const starts = new Map<string, Set<string>>();
+    for (const host of allowed.run({ input: { project } })) {
+      for (const offer of crew.get(host)?.offers ?? []) {
+        if (offer.project !== project) continue;
+        starts.set(
+          offer.agent,
+          (starts.get(offer.agent) ?? new Set()).union(new Set(offer.accounts)),
+        );
+      }
+    }
+    return [...starts].map(([agent, accounts]) => ({ agent, accounts: [...accounts] }));
   },
 });
 

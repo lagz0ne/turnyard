@@ -8,6 +8,7 @@ import { type Acted, actSlot, calls, change, type Changed } from "./change";
 import { tellAll } from "./hint";
 import {
   agentsOf,
+  startsOf,
   allowedSlot,
   chooseSlot,
   greet,
@@ -360,7 +361,7 @@ export const next = operation({
   run: async (deps, { input }): Promise<Thread | undefined> => {
     const { greet, giveBack, takeNext, openBell } = deps;
     const { host, places: most, offers, has, until } = input;
-    greet.run({ input: { host, places: most, offers } });
+    await greet.run({ input: { host, places: most, offers } });
     await giveBack.run({ input: { host, has } });
 
     const bell = openBell.run({ input: { topic: "work" } });
@@ -604,6 +605,7 @@ export const harness = capsule({
     row: rowOf,
     hostSays,
     agents: agentsOf,
+    starts: startsOf,
     hostLooked,
     pressed,
     machines,

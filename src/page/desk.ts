@@ -80,37 +80,32 @@ const projects = tag<Readonly<Record<string, { readonly accounts: string[] }>>>(
 /** The agent of a thread, when nobody names one. */
 const usual = tag<string>({ label: "desk.usual" });
 
-/** The agents that these accounts work in. */
-const worksSlot = tag<Op<Promise<readonly string[]>, { names: string[] }>>({
-  label: "desk.works",
-});
+/** What you can start in a project now: the agents, each with the accounts that pay for it. */
+const startsSlot = tag<
+  Op<Promise<readonly { agent: string; accounts: string[] }[]>, { project: string }>
+>({ label: "desk.starts" });
 
 const withIssues = tag<boolean>({ label: "desk.issues" });
 
 /** Who taps. */
 const viewer = tag<Viewer>({ label: "desk.viewer" });
 
-/** In each project: the usual agent, and the others that its accounts work in. */
+/** In each project: the usual agent, and the others that a machine has now. */
 const startsOf = operation({
   label: "desk.startsOf",
-  depends: { projects: projects.required, usual: usual.required, works: worksSlot.required },
-  run: async ({ projects, usual, works }): Promise<Start[]> => {
+  depends: { projects: projects.required, usual: usual.required, here: startsSlot.required },
+  run: async ({ projects, usual, here }): Promise<Start[]> => {
     const all = await Promise.all(
-      Object.entries(projects).map(async ([project, { accounts }]) => {
-        const each = await Promise.all(
-          accounts.map(async (name) => ({
-            name,
-            agents: await works.run({ input: { names: [name] } }),
-          })),
-        );
-        const fit = each.flatMap(({ agents }) => agents);
-        // The script needs no account.
-        const first = fit.includes(usual) || !fit.length || usual === "script" ? [usual] : [];
-        const agents = new Set([...first, ...fit]);
-        return [...agents].map((agent) => {
-          const mine = each.filter((one) => one.agents.includes(agent));
-          return { project, agent, accounts: mine.map(({ name }) => name) };
-        });
+      Object.keys(projects).map(async (project) => {
+        const found = await here.run({ input: { project } });
+        // The script is for tests, so it is in the list only when you chose it.
+        const fit = found.filter(({ agent }) => agent === usual || agent !== "script");
+        const first = fit.find(({ agent }) => agent === usual);
+        const rest = fit.filter((one) => one !== first);
+
+        // A server that just started did not hear its machines yet.
+        const head = first ?? (rest.length ? undefined : { agent: usual, accounts: [] });
+        return [...(head ? [head] : []), ...rest].map((one) => ({ project, ...one }));
       }),
     );
     return all.flat();
@@ -285,7 +280,8 @@ export const desk = capsule({
     want: wantSlot.required,
     projects: projects.required,
     usual: usual.required,
-    works: worksSlot.required,
+    /** What the machines of a project can run. */
+    starts: startsSlot.required,
     issues: withIssues.required,
   },
   exports: { signedIn, loadRows, loadThreads, loadLines, send, tell, want },

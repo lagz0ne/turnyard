@@ -21,8 +21,9 @@ export const envShape = z.object({
   TURNYARD_GITHUB: z.optional(z.string().check(z.regex(/^[a-z\d](-?[a-z\d])*$/i))),
   /** How many agents can work at the same time. */
   TURNYARD_PLACES: z._default(z.coerce.number(), PLACES),
-  /** The agent of a thread, when the task does not name one: `claude`, `codex` or `script`. */
-  TURNYARD_AGENT: z._default(z.enum(["claude", "codex", "script"]), "script"),
+  /** The agent of a thread, when the task does not name one: `claude`, `codex`, `script`, or one of
+   * yours in `turnyard.json`. */
+  TURNYARD_AGENT: z._default(z.string(), "script"),
   /** The model of Claude Code. */
   TURNYARD_CLAUDE_MODEL: z.optional(z.string()),
   /** The model of Codex. */
