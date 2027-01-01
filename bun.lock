@@ -7,9 +7,9 @@
       "dependencies": {
         "@anthropic-ai/claude-agent-sdk": "0.3.358",
         "@tanstack/react-router": "1.172.1",
-        "@tinkered/bun": "^0.62.0",
-        "@tinkered/core": "^0.62.0",
-        "@tinkered/react": "^0.62.0",
+        "@tinkered/bun": "^0.63.0",
+        "@tinkered/core": "^0.63.0",
+        "@tinkered/react": "^0.63.0",
         "markdown-to-jsx": "9.12.2",
         "react": "^19.3.0",
         "react-dom": "^19.3.0",
@@ -17,7 +17,7 @@
         "zod": "^4.4.0",
       },
       "devDependencies": {
-        "@tinkered/cli": "^0.62.0",
+        "@tinkered/cli": "^0.63.0",
         "@types/bun": "^1.5.0",
         "@types/react": "^19",
         "@types/react-dom": "^19",
@@ -169,13 +169,13 @@
 
     "@testing-library/user-event": ["@testing-library/user-event@14.6.15", "", { "peerDependencies": { "@testing-library/dom": ">=7.21.4" } }, "sha512-f4UV7aw+F+5JjUPQ+sGeNmh6DH5N0Op2RpGkNfkJszC/sWLOIwCNaicdzR0xz5cb1GXbQwz/cWPm8XBmALkcHQ=="],
 
-    "@tinkered/bun": ["@tinkered/bun@0.62.0", "", { "dependencies": { "@tinkered/core": "^0.62.0" }, "peerDependencies": { "drizzle-orm": "^1.0.0-rc.4" }, "optionalPeers": ["drizzle-orm"] }, "sha512-8bgFiZWXIXU7Yu0UCCg+MLHLHki1QqcIict1qsVwdj1yYN9BktkgkwuECE9b8hOdNM3M6v2ZLWu4BMGJfLAc0A=="],
+    "@tinkered/bun": ["@tinkered/bun@0.63.0", "", { "dependencies": { "@tinkered/core": "^0.63.0" }, "peerDependencies": { "drizzle-orm": "^1.0.0-rc.4" }, "optionalPeers": ["drizzle-orm"] }, "sha512-IqNI5H0HVHUWHp61l/bQUffn5yAAjquVUyPG82Ei6TOALKb3qh7i7XeHE2WEKBSX61MEFv0TABAihpUdp4iEJA=="],
 
-    "@tinkered/cli": ["@tinkered/cli@0.62.0", "", { "dependencies": { "@tanstack/intent": "0.5.6", "typescript-api": "npm:typescript@7.1.2" }, "peerDependencies": { "@tinkered/core": "^0.62.0", "vite-plus": "^1.0.0" }, "optionalPeers": ["@tinkered/core", "vite-plus"], "bin": { "tinker": "dist/cli.mjs" } }, "sha512-ht+uJ5iZAmGjt3vEEkV8MmnGR6w/X1acBqn5aVpxYGYQDpmZKCrMcZGQzsNBgFg+70tfEtjqr7hexPlImEAajA=="],
+    "@tinkered/cli": ["@tinkered/cli@0.63.0", "", { "dependencies": { "@tanstack/intent": "0.5.6", "typescript-api": "npm:typescript@7.1.2" }, "peerDependencies": { "@tinkered/core": "^0.63.0", "vite-plus": "^1.0.0" }, "optionalPeers": ["@tinkered/core", "vite-plus"], "bin": { "tinker": "dist/cli.mjs" } }, "sha512-+KtoHFRQnZAp8zVeI1QEqJUec9e+SPRnEY+cbcD7huAF3mKWf7vWskrv7PWYJ1b/ZibDCd6gC5kAq3gEbuGDwg=="],
 
-    "@tinkered/core": ["@tinkered/core@0.62.0", "", {}, "sha512-V2p7GUqEHA13KMaPDi35K7ddGcGQUPes3Mi2xEV8HhTLh2BBA7p5jdCh01HVDnmaPZGD5rje82mVupS6v9Q3HQ=="],
+    "@tinkered/core": ["@tinkered/core@0.63.0", "", {}, "sha512-km0P10zAOZ/CvgovO6dr2svO6g2UEh5YEqTl0M9BPlJ7vzqiIbnHZBS+45/WRT9F9rq8D6MLOCr1iwpFTkm4uQ=="],
 
-    "@tinkered/react": ["@tinkered/react@0.62.0", "", { "dependencies": { "@tinkered/core": "^0.62.0" }, "peerDependencies": { "react": ">=19" } }, "sha512-54v4vwJ0vr+VoQ7OQ3/wJJIWtCTvqVBqfMsXlk7/gWd0u1uDIXJUnjl7vNBP5ugiOB1iYccfizy9GhXG1m+c0g=="],
+    "@tinkered/react": ["@tinkered/react@0.63.0", "", { "dependencies": { "@tinkered/core": "^0.63.0" }, "peerDependencies": { "react": ">=19" } }, "sha512-ZDnAbR8e37G1i5XssX2pEi39Lb33DuZodkniXG1xnzgTBnrSWfZjF+ei2favZoejIdhtB7Yml3ikUSsdA+LH4g=="],
 
     "@tsrs/darwin-arm64": ["@tsrs/darwin-arm64@7.1.0", "", { "os": "darwin", "cpu": "arm64" }, "sha512-n+Wyajwi6dKXjlyUS7Qh3LVUbJTgUEi1y6C+/s0hMt+zzq/E5F0gtqC8WhUHbxhJeYFR7XFD3TzZVO/hC6n3Qg=="],
 

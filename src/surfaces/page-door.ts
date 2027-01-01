@@ -1,7 +1,7 @@
 import type { Handler } from "@tinkered/bun";
 import { capsule, tag, type Capsule } from "@tinkered/core";
 
-// Only the page's own path reaches its socket. Without this, `ws.server` of Tinker 0.62 reads each
+// Only the page's own path reaches its socket. Without this, `ws.server` of Tinker 0.63 reads each
 // path first, and a path that is not valid, such as `/threads/%`, breaks the request.
 
 const socket = tag<Capsule.Binding<Handler>>({ label: "pageDoor.socket" });
