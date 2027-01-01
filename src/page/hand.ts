@@ -101,7 +101,12 @@ const send = operation({
     for: z.string(),
     /** For a new thread. */
     start: z.optional(
-      z.object({ project: z.string(), agent: z.string(), way: z.optional(wayShape) }),
+      z.object({
+        project: z.string(),
+        agent: z.string(),
+        way: z.optional(wayShape),
+        check: z.optional(z.string()),
+      }),
     ),
   }),
   depends: { drafts, change, clear, nameOf, call: api["thread.send"] },

@@ -106,6 +106,8 @@ export const makeWorld = async (
   const pushed: string[] = [];
   /** The folder of each thread, on a disk that lives longer than the server. */
   const disk = new Map<string, string[]>();
+  /** How often an agent started in each thread. */
+  const starts = new Map<string, number>();
   const agents = new Set<{ readonly id: string; readonly life: Life }>();
   let mostAgents = 0;
   let calls = 0;
@@ -130,6 +132,7 @@ export const makeWorld = async (
           talk &&
           (async function* () {
             agents.add(works);
+            starts.set(id, (starts.get(id) ?? 0) + 1);
             mostAgents = Math.max(mostAgents, [...agents].filter((one) => one.id === id).length);
             try {
               return yield* talk;
@@ -173,12 +176,22 @@ export const makeWorld = async (
         }),
     });
 
+    /** "2 runs" passes when the agent had so many of them here. */
+    const check = operation({
+      label: "cut.check",
+      input: z.custom<{ thread: Thread; run: string; until: AbortSignal }>(),
+      run: (_, { input: { thread, run } }) =>
+        through(async () => {
+          const had = starts.get(thread.id) ?? 0;
+          return { passed: had >= Number.parseInt(run, 10), text: `${had} runs` };
+        }),
+    });
     const offers = operation({
       label: "cut.offers",
       run: async () => [{ project: "home", agent: "script", accounts: ["own"] }],
     });
     const wanted = wishes();
-    const made = { offers, save, bring, agents: [counted], listen: wanted.listen };
+    const made = { offers, save, bring, check, agents: [counted], listen: wanted.listen };
     return { made, parts: [player, wanted] };
   };
 

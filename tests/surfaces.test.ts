@@ -57,6 +57,23 @@ test("the agent of a thread can work in a certain way", async () => {
   expect(wrong.note).toContain("project-chat");
 });
 
+test("a task is done only when its check passes", async () => {
+  const { line, ask } = await house();
+  const sent = await line(["send", "a", "say Hello", "--check", "ls made", "--wait"]);
+  expect(sent.out).toContain("The check fails before the work: ls made");
+  expect(sent.code).toBe(10);
+  expect(sent.out).toContain("its check still fails: ls made");
+
+  const text = JSON.stringify({ text: "say Bye", check: "true" });
+  expect((await ask("POST", "/threads/b/tasks", text)).status).toBe(200);
+  await expect
+    .poll(async () => (await line(["read", "b"])).out)
+    .toContain("- skipped. Nobody worked on it.");
+
+  const quiet = await line(["send", "c", "--check", "ls"]);
+  expect(quiet.code).not.toBe(0);
+});
+
 test("a list that waits: edit, move, drop, stop, go", async () => {
   const { line } = await house();
   const id = (name: string) => ["--id", name];

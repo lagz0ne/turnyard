@@ -48,8 +48,8 @@ export const begin = async (options: Options = {}) => {
 
   const folder = (thread: string) => join(house.home, "threads", thread);
   /** Sends a script, and waits until it is done or needs an answer. */
-  const send = (thread: string, script: string) =>
-    house.line(["send", thread, `script: ${script}`, "--wait"]);
+  const send = (thread: string, script: string, ...flags: string[]) =>
+    house.line(["send", thread, `script: ${script}`, "--wait", ...flags]);
   const answer = (thread: string, value: string) => house.line(["answer", thread, value, "--wait"]);
   return { model, house, folder, send, answer };
 };

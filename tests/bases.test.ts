@@ -141,7 +141,7 @@ test("a base that cannot be made says why, and leaves nothing behind", slow, asy
   const over = new AbortController();
   const one = long("a", over.signal);
   setTimeout(() => over.abort(), 1500);
-  await expect(one).rejects.toThrow("The base of this project was not made.");
+  await expect(one).rejects.toThrow("The operation was aborted.");
   expect(containers(home)).toBe("");
 });
 

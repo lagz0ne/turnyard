@@ -26,14 +26,22 @@ const give = operation({
     now: z.number(),
   }),
   run: (_, { input: { thread, group, child, now } }): Letter => {
-    const { id, text, agent, old } = child;
+    const { id, text, agent, old, check } = child;
     const task = `${thread.id} ${group.id}`;
     const { depth = 1, save } = group;
     return {
       to: id,
       input: {
         kind: "send",
-        task: { id: task, by: thread.id, text, how: "next", at: now, other: true },
+        task: {
+          id: task,
+          by: thread.id,
+          text,
+          how: "next",
+          at: now,
+          other: true,
+          check: check === undefined ? undefined : { run: check },
+        },
         had: false,
         project: thread.project,
         agent,

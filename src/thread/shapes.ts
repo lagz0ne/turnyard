@@ -3,6 +3,16 @@ import { z } from "zod/mini";
 // A thread, its lines, and what can be said to it. The stores keep these as JSON, so each one is
 // a shape that is checked when it comes back.
 
+/** A command that proves the work of a task. The host runs it, and not the agent: it must fail before
+ * the work, and pass after it. */
+const proofShape = z.object({
+  run: z.string().check(z.minLength(1)),
+  /** This task brings results of the one that it names, where the command failed before the work. */
+  of: z.optional(z.string()),
+});
+
+export type Proof = z.infer<typeof proofShape>;
+
 export const taskShape = z.object({
   /** From the surface. The same id twice is one task. */
   id: z.string().check(z.minLength(1)),
@@ -18,6 +28,8 @@ export const taskShape = z.object({
   other: z.optional(z.boolean()),
   /** It has the results of these threads, and no words of a person. */
   results: z.optional(z.array(z.string())),
+  /** It is done when this passes, and not before. */
+  check: z.optional(proofShape),
   /** Bring the work of this thread in first. The save is fixed when the task is sent. */
   from: z.optional(
     z.object({
@@ -42,6 +54,8 @@ export const shareShape = z.object({
         agent: z.optional(z.string()),
         /** A thread that is there already. None: a new one. */
         thread: z.optional(z.string()),
+        /** The command that proves it. */
+        check: z.optional(z.string().check(z.minLength(1))),
       }),
     )
     .check(z.minLength(1)),
@@ -67,6 +81,7 @@ const childShape = z.object({
   id: z.string(),
   agent: z.string(),
   text: z.string(),
+  check: z.optional(z.string()),
   /** It was there before this work. */
   old: z.optional(z.boolean()),
   /** It has the work. */
@@ -88,6 +103,8 @@ const groupShape = z.object({
   depth: z.optional(z.number()),
   /** New ones start from these files. */
   save: z.optional(z.string()),
+  /** Their results go to a task that has this check too. */
+  check: z.optional(proofShape),
   children: z.array(childShape),
 });
 
@@ -246,6 +263,13 @@ export type Tokens = z.infer<typeof tokensShape>;
 /** The agent made its context short. It knows its old words only from a summary. */
 const summaryShape = z.object({ before: z.number(), after: z.optional(z.number()) });
 
+const checkedShape = z.object({
+  run: z.string(),
+  passed: z.boolean(),
+  /** The end of what it wrote. */
+  text: z.string(),
+});
+
 /** One thing that happened. It never changes. */
 export const bodyShape = z.discriminatedUnion("kind", [
   /** A task came to the agent: its turn starts, or its words came in the turn that runs. */
@@ -290,6 +314,12 @@ export const bodyShape = z.discriminatedUnion("kind", [
   /** The save failed. The files are only in their folder. */
   z.object({ kind: z.literal("unsaved"), why: z.string() }),
   z.object({ kind: z.literal("joined"), from: z.string(), ...joinedShape.shape }),
+  /** The host ran the check of the task. */
+  z.object({
+    kind: z.literal("checked"),
+    when: z.enum(["before", "after"]),
+    ...checkedShape.shape,
+  }),
   /** It goes on with another machine, from its last save. `lost`: work after that save. */
   z.object({ kind: z.literal("moved"), from: z.string(), to: z.string(), lost: z.boolean() }),
   /** This thread started other ones. */
@@ -373,6 +403,8 @@ export const threadShape = z.object({
       /** Its first line. */
       from: z.number(),
       tries: z.number(),
+      /** What its check said the last time. */
+      check: z.optional(z.enum(["failed", "passed"])),
       effect: z.optional(effectShape),
     }),
   ),
@@ -410,6 +442,8 @@ export const wordShape = z.discriminatedUnion("kind", [
   /** The save failed. The files are only in their folder. */
   z.object({ kind: z.literal("unsaved"), why: z.string() }),
   z.object({ kind: z.literal("joined"), ...joinedShape.shape }),
+  /** No agent works while the check runs. */
+  z.object({ kind: z.literal("checked"), ...checkedShape.shape }),
   /** The agent wants a call to the outside. */
   z.object({ kind: z.literal("want"), call: callShape }),
   // The host stops the agent first, and then says one of these.

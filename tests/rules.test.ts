@@ -380,3 +380,28 @@ test("with no save of its files, it starts no threads", async () => {
     lines: [{ body: { end: "refused", text: expect.stringContaining("could not be saved") } }],
   });
 });
+
+test("a task with a check ends only after its check passed", async () => {
+  const { send, take, write } = await makeThread();
+  const ran = { kind: "checked", run: "bun test", text: "" } as const;
+  send("t1", { check: { run: "bun test" } });
+  take();
+
+  // Before the work it must fail.
+  expect(write({ ...ran, passed: false }).kind).toBe("step");
+  expect(write({ kind: "end", text: "done" })).toEqual({
+    kind: "no",
+    why: "Its check did not pass.",
+  });
+});
+
+test("a result of a check counts only for a task that has one", async () => {
+  const { send, take, write } = await makeThread();
+  send("t1");
+  take();
+
+  expect(write({ kind: "checked", run: "bun test", text: "", passed: true })).toEqual({
+    kind: "no",
+    why: "This task has no check now.",
+  });
+});

@@ -45,6 +45,7 @@ type Sent = {
   project?: string | undefined;
   agent?: string | undefined;
   way?: string | undefined;
+  check?: string | undefined;
 };
 
 const sendSlot = tag<Op<Promise<Changed>, Sent>>({ label: "desk.send" });

@@ -27,6 +27,7 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
       --id <id>    the same id twice is one task
       --project <name>  --agent <name>  --on <machine>  for a new thread
       --way <way>  how its agent works: project-chat or mission
+      --check <command>  the task is done only when this passes; it must fail now
   turnyard take <from> <to> [<words>]  bring the work of one thread into another
       --wait
   turnyard branch <thread> <new> <words>
@@ -350,7 +351,15 @@ const changes = operation({
 
 const flag = z.optional(z.string());
 
-const sendFlags = z.object({ id: flag, at: flag, project: flag, agent: flag, on: flag, way: flag });
+const sendFlags = z.object({
+  id: flag,
+  at: flag,
+  project: flag,
+  agent: flag,
+  on: flag,
+  way: flag,
+  check: flag,
+});
 
 /** Waits for a task that is in the thread now. */
 const waitSent = operation({
@@ -400,11 +409,11 @@ const send = operation({
   depends: { sendTask, timeOf },
   run: ({ sendTask, timeOf }, { input: { args, flags } }) => {
     const [thread = "", ...text] = args;
-    const { at, project, agent, on, way } = sendFlags.parse(flags);
+    const { at, project, agent, on, way, check } = sendFlags.parse(flags);
 
     const how = flags.now ? "now" : "next";
     const notBefore = at === undefined ? undefined : timeOf.run({ input: { text: at } });
-    const body = { text: text.join(" "), how, notBefore, project, agent, on, way };
+    const body = { text: text.join(" "), how, notBefore, project, agent, on, way, check };
     return sendTask.run({ input: { thread, body, flags } });
   },
 });
@@ -890,6 +899,7 @@ const commands = {
       agent: text,
       on: text,
       way: text,
+      check: text,
       json,
     },
   },

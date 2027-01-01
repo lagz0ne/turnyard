@@ -7,7 +7,7 @@ import type { Thread } from "@/thread/shapes";
 
 import { agentSlot } from "./agent";
 import { readSlot, saysSlot, waitSlot } from "./lease";
-import { bringSlot, growSlot, listenSlot, nowSlot, runOnce, saveSlot } from "./run";
+import { bringSlot, checkSlot, growSlot, listenSlot, nowSlot, runOnce, saveSlot } from "./run";
 
 const name = tag<string>({ label: "host.name" });
 
@@ -35,6 +35,8 @@ export const host = capsule({
     /** What it does with the files of a thread. */
     save: saveSlot.required,
     bring: bringSlot.required,
+    /** Runs the check of a task. */
+    check: checkSlot.required,
     /** What its containers want from the outside. */
     listen: listenSlot.required,
     // The six calls to the server.

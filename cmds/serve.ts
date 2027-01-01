@@ -203,6 +203,8 @@ await run(async ({ env, stdout, signal }) => {
     place: ground.open,
     gate: watched.open,
     pick: payer.pick,
+    way: watched.openWay,
+    once: runner.once,
   });
   const packed = {
     // Only the program file needs a place for it: `bun install` has it in the source.
@@ -229,6 +231,7 @@ await run(async ({ env, stdout, signal }) => {
     agents: [player.work, coder.work, other.work, third.work],
     save: safe.save,
     bring: safe.bring,
+    check: inside.check,
     listen: wanted.listen,
     next: core.next,
     wait: core.wait,

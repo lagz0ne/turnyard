@@ -79,6 +79,7 @@ type Task = {
   with: Part[];
   how: "next" | "now";
   notBefore?: number;
+  check?: string; // it proves the work
 };
 type Part =
   | { kind: "link";
@@ -386,7 +387,8 @@ It runs on Tinker (Core, React, Bun) and TanStack Router.
 <details><summary>Exact: the calls, the API, the drawn parts, ways of working</summary>
 
 ```ts
-send  ({ thread, id, text, with, how })
+send  ({ thread, id, text, with, how,
+         check })
 answer({ thread, question, value })
 stop  ({ thread })
 branch({ thread, after, id, text })
@@ -460,7 +462,12 @@ part({
 
 - `list` shows only the project of the caller.
 - The order of tasks is the work of the surface: it sends a task when the tasks before it are done. `follow` tells it when a thread ends.
-- A check is a task for a command. It must fail before the work and pass at the end. The host runs it, not an agent. At the end it runs in a folder that took the files of all threads.
+- A task can have a check: a command that proves it. It must fail before the work and pass after it. The host runs it, not the agent, in the folder of the thread, in a container with no account.
+- When it passes before the work, nobody works: the task ends as skipped, and says why.
+- When it fails after the work, the same turn goes on. The agent gets what the command wrote. After 5 times, you are asked: try again, or skip.
+- Only the check ends such a task. An agent that says "done" does not.
+- When the agent gave parts of the task to others, the check runs after their results came in and its own work on them ended.
+- A check has 10 minutes. One that cannot run is a fault, not a "no".
 - The ids come from the plan, such as `search/index`. So a second start sends nothing twice.
 
 </details>
@@ -585,7 +592,8 @@ type Step =
 send({
   tasks: [
     { agent: "codex",
-      text: "Fix the API" },
+      text: "Fix the API",
+      check: "bun test api" },
     { text: "Fix the page" },
     { thread: "shop-docs",
       text: "Write it down" },

@@ -193,6 +193,25 @@ const end = operation({
   },
 });
 
+/** What a script wrote, when it is over. */
+const hear = operation({
+  label: "docker.hear",
+  input: z.object({
+    args: z.array(z.string()),
+    fault: z.string(),
+    more: z.record(z.string(), z.string()),
+    until: z.optional(z.instanceof(AbortSignal)),
+  }),
+  depends: { command },
+  run: async ({ command }, { input: { until, ...input } }) => {
+    const got = await command.settle({ input });
+    if (got.status === "success") return got.value;
+    // We ended it, so this is no fault of it.
+    until?.throwIfAborted();
+    throw got.status === "failed" ? got.error : got.reason;
+  },
+});
+
 /** Runs a short script in a container of its own, and answers what it writes. */
 const once = operation({
   label: "docker.once",
@@ -209,8 +228,8 @@ const once = operation({
     /** It ends at once when this is over. */
     until: z.optional(z.instanceof(AbortSignal)),
   }),
-  depends: { ready, flags, command },
-  run: async ({ ready, flags, command }, { input, clock, random }) => {
+  depends: { ready, flags, command, hear },
+  run: async ({ ready, flags, command, hear }, { input, clock, random }) => {
     const { image, mounts, script, args, work, looks, limit = SHORT, env = {}, until } = input;
     const { fault = "A step with the files failed." } = input;
     await ready.run({ input: { image } });
@@ -227,7 +246,7 @@ const once = operation({
       // Only the names, as the values are in the environment.
       const names = Object.keys(env).flatMap((key) => ["--env", key]);
       const all = ["run", ...box, ...names, image, "sh", "-c", script, "sh", ...args];
-      return await command.run({ input: { args: all, fault, more: env } });
+      return await hear.run({ input: { args: all, fault, more: env, until } });
     } finally {
       until?.removeEventListener("abort", gone);
       over.abort();

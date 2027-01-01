@@ -37,6 +37,26 @@ function Used({ tokens: { fresh, written, cached, out, size } }: { tokens: Token
   );
 }
 
+/** The check of a task. What it wrote is there when it is not as it should be. */
+function Checked({ when, passed, run, text }: Extract<LineView["body"], { kind: "checked" }>) {
+  const says = `The check ${passed ? "passes" : "fails"} ${when} the work`;
+  if (passed === (when === "after")) {
+    return (
+      <Note>
+        {says}: <code>{run}</code>
+      </Note>
+    );
+  }
+  return (
+    <div className="bad">
+      <p>
+        {says}: <code>{run}</code>
+      </p>
+      {text ? <pre>{text}</pre> : null}
+    </div>
+  );
+}
+
 function Steps({ steps }: { steps: Extract<Block, { kind: "steps" }>["steps"] }) {
   const last = steps.at(-1);
   return (
@@ -100,18 +120,29 @@ function End({ at, body: { end, text } }: { at: number; body: Ended }) {
   );
 }
 
+type Given = Extract<LineView["body"], { kind: "task" }>["task"];
+
+function Task({ task: { results, text, check, by, at } }: { task: Given }) {
+  if (results) return <Note>The results of {results.join(", ")}</Note>;
+  return (
+    <div className="task">
+      <p>{text}</p>
+      {check ? (
+        <p>
+          Done when this passes: <code>{check.run}</code>
+        </p>
+      ) : null}
+      <small>
+        {by} · <Time at={at} />
+      </small>
+    </div>
+  );
+}
+
 function Line({ line: { at, body } }: { line: LineView }) {
   switch (body.kind) {
     case "task":
-      if (body.task.results) return <Note>The results of {body.task.results.join(", ")}</Note>;
-      return (
-        <div className="task">
-          <p>{body.task.text}</p>
-          <small>
-            {body.task.by} · <Time at={body.task.at} />
-          </small>
-        </div>
-      );
+      return <Task task={body.task} />;
     case "run":
       return <Run body={body} />;
     case "session":
@@ -146,6 +177,8 @@ function Line({ line: { at, body } }: { line: LineView }) {
           From {body.from}: {body.files.join(", ") || "nothing new"}
         </Note>
       );
+    case "checked":
+      return <Checked {...body} />;
     case "moved":
       return (
         <Note>

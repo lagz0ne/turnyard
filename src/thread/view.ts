@@ -87,6 +87,34 @@ export const awaits = operation({
   run: (_, { input: { thread } }) => (thread.groups ?? []).some((group) => group.back !== "no"),
 });
 
+/** Other threads still do a part of this task, or their results wait here. */
+const hasParts = operation({
+  label: "thread.hasParts",
+  input: z.object({ thread: z.custom<Thread>(), task: z.string() }),
+  run: (_, { input: { thread, task } }) =>
+    [...(thread.groups ?? []), ...thread.waiting].some((one) => one.check?.of === task),
+});
+
+/** The check that the host must run next. None: this task has none, or its work is not over yet, because
+ * other threads still do a part of it. */
+export const checkOf = operation({
+  label: "thread.checkOf",
+  input: z.object({ thread: z.custom<Thread>() }),
+  depends: { hasParts },
+  run: (
+    { hasParts },
+    { input: { thread } },
+  ): { readonly run: string; readonly when: "before" | "after" } | undefined => {
+    const { turn } = thread;
+    if (!turn?.task.check) return undefined;
+
+    const { run, of } = turn.task.check;
+    if (!of && !turn.check) return { run, when: "before" };
+    const isOpen = hasParts.run({ input: { thread, task: of ?? turn.task.id } });
+    return isOpen ? undefined : { run, when: "after" };
+  },
+});
+
 /** What a list shows of the thread. */
 export const rowOf = operation({
   label: "thread.rowOf",

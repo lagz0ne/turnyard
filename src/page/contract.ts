@@ -7,6 +7,9 @@ import { tapShape } from "@/thread/said";
 import { lineShape, questionShape, taskShape } from "@/thread/shapes";
 import { wayShape } from "@/ways";
 
+/** The command that proves a task. */
+export const proofShape = z.string().check(z.trim(), z.minLength(1));
+
 // What a page can read, and what it can ask. Both sides import this.
 //
 // The server keeps none of it: it reads each part from the stores when a page asks. So a page shows
@@ -118,6 +121,7 @@ export const api = rpc({
       project: z.optional(z.string()),
       agent: z.optional(z.string()),
       way: z.optional(wayShape),
+      check: z.optional(proofShape),
     }),
     output: said,
   },

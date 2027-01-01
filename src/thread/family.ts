@@ -41,6 +41,17 @@ const depthOf = operation({
   },
 });
 
+/** The check of the task that is given away. It runs when the results are in, so with none of them it
+ * stays with the task. */
+const proofOf = operation({
+  label: "thread.proofOf",
+  input: z.object({ thread: z.custom<Thread>(), back: z.custom<Share["back"]>() }),
+  run: (_, { input: { thread, back } }) => {
+    const { id, check } = thread.turn?.task ?? {};
+    return id === undefined || !check || back === "no" ? undefined : { of: id, ...check };
+  },
+});
+
 /** Gives the work away: from here on it is written down. */
 export const startShare = operation({
   label: "thread.startShare",
@@ -49,8 +60,8 @@ export const startShare = operation({
     share: z.custom<Share>(),
     before: z.optional(z.custom<Body>()),
   }),
-  depends: { step, depthOf },
-  run: ({ step, depthOf }, { input: { thread, now, share, before } }): Step => {
+  depends: { step, depthOf, proofOf },
+  run: ({ step, depthOf, proofOf }, { input: { thread, now, share, before } }): Step => {
     const { born = 0, groups = [], agent: own, saved: save, turn } = thread;
     const bodies = before ? [before] : [];
 
@@ -59,12 +70,21 @@ export const startShare = operation({
       task.thread ?? `${thread.id}.${born + fresh.indexOf(task) + 1}`;
     const children = share.tasks.map((task): Child => {
       const old = task.thread !== undefined;
-      return { id: nameOf(task), agent: task.agent ?? own, text: task.text, old, made: false };
+      return {
+        id: nameOf(task),
+        agent: task.agent ?? own,
+        text: task.text,
+        check: task.check,
+        old,
+        made: false,
+      };
     });
 
     const id = `e${thread.last + bodies.length + 1}`;
     const depth = depthOf.run({ input: { thread } }) + 1;
-    const group = { id, task: turn?.task.id ?? "", back: share.back, save, children, depth };
+    const { back } = share;
+    const check = proofOf.run({ input: { thread, back } });
+    const group = { id, task: turn?.task.id ?? "", back, save, check, children, depth };
 
     const names = children.map((child) => child.id).join(", ");
     const text = `Given to ${names}. ${WAIT[share.back]}`;
@@ -116,8 +136,9 @@ const plan = operation({
   input: z.object({ thread: z.custom<Thread>(), share: z.custom<Share>() }),
   run: (_, { input: { thread, share } }) => {
     const { tasks } = share;
-    const list = tasks.map(({ thread: old, agent = thread.agent, text }, i) => {
-      return `${i + 1}. ${old ?? `new, ${agent}`}: ${text}`;
+    const list = tasks.map(({ thread: old, agent = thread.agent, text, check }, i) => {
+      const proof = check === undefined ? "" : `\n\nIt is done when this passes: ${check}`;
+      return `${i + 1}. ${old ?? `new, ${agent}`}: ${text}${proof}`;
     });
     const many = tasks.length === 1 ? "a thread" : `${tasks.length} threads`;
     return [`May it give work to ${many}?`].concat(list).join("\n\n");
@@ -218,6 +239,7 @@ const resultsTask = operation({
       by: "turnyard",
       text: [first, ...each].join("\n\n"),
       results: children.map((child) => child.id),
+      check: group.check,
       how: "next",
       at: now,
     };

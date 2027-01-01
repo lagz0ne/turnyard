@@ -364,6 +364,8 @@ export const makeHouse = async (
     place: ground.open,
     gate: watched.open,
     pick: payer.pick,
+    way: watched.openWay,
+    once: runner.once,
   });
   const program = kit(from);
   const slowly = lateKit({ load: program.load, by: options.slowWords });
@@ -390,6 +392,7 @@ export const makeHouse = async (
     agents: [player.work, coder.work, other.work, third.work],
     save: safe.save,
     bring: safe.bring,
+    check: inside.check,
     listen: wanted.listen,
     next: core.next,
     wait: core.wait,

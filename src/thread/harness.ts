@@ -70,6 +70,8 @@ const newTask = z.object({
   outside: z.optional(z.boolean()),
   /** How its agent works. */
   way: z.optional(z.string()),
+  /** The command that proves the work. */
+  check: z.optional(z.string()),
 });
 
 /** The end of a task that is done: a branch starts there. */
@@ -216,8 +218,9 @@ const placeOf = operation({
 const wrongIn = operation({
   label: "harness.wrongIn",
   input: newTask,
-  run: (_, { input: { text, take, how } }): string | undefined => {
-    if (!text && take === undefined) return "A task needs words.";
+  run: (_, { input: { text, take, how, check } }): string | undefined => {
+    if (!text && (take === undefined || check !== undefined)) return "A task needs words.";
+    if (check !== undefined && how === "now") return "A task with a check waits for its own turn.";
     if (take === undefined || how !== "now") return undefined;
     return "Work comes in between two runs, not in a run.";
   },
@@ -243,20 +246,31 @@ const beginOf = operation({
   },
 });
 
+/** The task as the thread keeps it. */
+const taskOf = operation({
+  label: "harness.taskOf",
+  input: newTask,
+  run: (_, { input, clock }): Task => {
+    const { id, by, text = "", how = "next", notBefore, check: run } = input;
+    const check = run === undefined ? undefined : { run };
+    return { id, by, text, how, at: clock.currentTimeMillis(), notBefore, check };
+  },
+});
+
 /** A task that the thread did not have, with all that must be fixed now. */
 const newOf = operation({
   label: "harness.newOf",
   input: newTask,
-  depends: { wrongIn, beginOf, fromOf },
-  run: async ({ wrongIn, beginOf, fromOf }, { input, clock }): Promise<New | No> => {
-    const { id, by, text = "", take, how = "next", notBefore } = input;
+  depends: { wrongIn, beginOf, fromOf, taskOf },
+  run: async ({ wrongIn, beginOf, fromOf, taskOf }, { input }): Promise<New | No> => {
+    const { text = "", take } = input;
     const wrong = wrongIn.run({ input });
     if (wrong) return { kind: "no", why: wrong };
 
     const start = await beginOf.run({ input });
     if (start.kind === "no") return start;
 
-    const task = { id, by, text, how, at: clock.currentTimeMillis(), notBefore };
+    const task = taskOf.run({ input });
     if (take === undefined) return { ...start, kind: "send", had: false, task };
 
     const { project } = start;

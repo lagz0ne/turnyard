@@ -73,6 +73,10 @@ export const wordsOf = operation({
         return moveIn.run({ input: `${who} asked: ${body.question.ask}` });
       case "answer":
         return moveIn.run({ input: `Person: ${body.value}` });
+      case "checked":
+        return moveIn.run({
+          input: `The check ${body.passed ? "passed" : "failed"} ${body.when} the work: ${body.run}`,
+        });
       case "moved":
         return "(From here on, another machine does this work. It has the files of the last save. What Git ignores, such as installed packages, is not there.)";
       case "close":

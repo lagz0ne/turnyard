@@ -2,6 +2,7 @@ import { operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { Body, Call, Joined, Saved, Thread } from "@/thread/shapes";
+import { checkOf } from "@/thread/view";
 
 import { agentSlot, type Heard, type Said, type Talk } from "./agent";
 import { type Lease, openLease } from "./lease";
@@ -27,6 +28,14 @@ export const saveSlot = tag<
 export const bringSlot = tag<Operation.Handle<Promise<Joined>, { thread: Thread; from: string }>>({
   label: "host.bring",
 });
+
+/** Runs a command in the folder of a thread, in a container of its own, when no agent works there. */
+export const checkSlot = tag<
+  Operation.Handle<
+    Promise<{ readonly passed: boolean; readonly text: string }>,
+    { thread: Thread; run: string; until: AbortSignal }
+  >
+>({ label: "host.check" });
 
 /** From now on, this run hears what its container wants. It answers a stop. */
 export const listenSlot = tag<Operation.Handle<() => void, { thread: string; hears: Hears }>>({
@@ -232,13 +241,69 @@ const wishFor = operation({
   },
 });
 
+/** Before the work, its check must fail. False: nobody works on this task. */
+const mayStart = operation({
+  label: "run.mayStart",
+  input: z.object({ lease: z.custom<Lease>() }),
+  depends: { check: checkSlot.required, checkOf },
+  run: async ({ check, checkOf }, { input: { lease } }) => {
+    const thread = lease.thread();
+    const due = checkOf.run({ input: { thread } });
+    if (due?.when !== "before") return true;
+
+    const { run } = due;
+    const got = await check.run({ input: { thread, run, until: lease.over } });
+    return (await lease.say({ kind: "checked", run, ...got })) && !got.passed;
+  },
+});
+
+/** After the work, its check must pass. False: the thread is free, and its agent goes on later. */
+const isProven = operation({
+  label: "run.isProven",
+  input: z.object({ lease: z.custom<Lease>(), text: z.string() }),
+  depends: { check: checkSlot.required, checkOf },
+  run: async ({ check, checkOf }, { input: { lease, text } }) => {
+    const thread = lease.thread();
+    const due = checkOf.run({ input: { thread } });
+    if (!due) return true;
+
+    const { run } = due;
+    const got = await check.run({ input: { thread, run, until: lease.over } });
+    // These were not its last words.
+    if (!got.passed && text) await lease.say({ kind: "text", text });
+    return (await lease.say({ kind: "checked", run, ...got })) && got.passed;
+  },
+});
+
+/** The last word of a run. None: its work is not proven, or the thread is not ours any more. */
+const lastOf = operation({
+  label: "run.lastOf",
+  input: z.object({ lease: z.custom<Lease>(), last: z.optional(z.custom<Last>()) }),
+  depends: { isProven, whyOf },
+  run: async ({ isProven, whyOf }, { input: { lease, last } }): Promise<Last | undefined> => {
+    if (last?.kind !== "end") return last;
+    const got = await isProven.settle({ input: { lease, text: last.text } });
+    if (got.status !== "success") {
+      return { kind: "fault", why: `Its check did not run. ${whyOf.run({ input: { got } })}` };
+    }
+    return got.value ? last : undefined;
+  },
+});
+
 /** Starts the agent, talks with it, and stops it. After this it does not work any more. */
 const workWith = operation({
   label: "run.workWith",
   input: z.object({ lease: z.custom<Lease>(), trace: z.string() }),
-  depends: { bringIn, startAgent, talkWith, wishFor, listen: listenSlot.required },
+  depends: {
+    bringIn,
+    mayStart,
+    startAgent,
+    talkWith,
+    wishFor,
+    listen: listenSlot.required,
+  },
   run: async (deps, { input: { lease, trace } }) => {
-    const { bringIn, startAgent, talkWith, wishFor, listen } = deps;
+    const { bringIn, mayStart, startAgent, talkWith, wishFor, listen } = deps;
     const { from } = lease.thread().turn?.task ?? {};
     if (from) {
       const { files, both } = await bringIn.run({ input: { lease, from: from.save } });
@@ -247,6 +312,8 @@ const workWith = operation({
         return { kind: "end", text } satisfies Last;
       }
     }
+
+    if (!(await mayStart.run({ input: { lease } }))) return undefined;
 
     // One after the other: a thread has one open call.
     let last: Promise<unknown> = Promise.resolve();
@@ -294,19 +361,20 @@ export const runOnce = operation({
     host: z.string(),
     closing: z.instanceof(AbortSignal),
   }),
-  depends: { openLease, workWith, whyOf, saveAfter },
-  run: async ({ openLease, workWith, whyOf, saveAfter }, { input, obs, log }) => {
+  depends: { openLease, workWith, whyOf, saveAfter, lastOf },
+  run: async ({ openLease, workWith, whyOf, saveAfter, lastOf }, { input, obs, log }) => {
     const { id, lease: lent } = input.thread;
     obs.event("lent", { thread: id, lease: lent.n });
     const lease = openLease.run({ input });
 
     const got = await workWith.settle({ input: { lease, trace: obs.span?.traceId ?? "" } });
     if (got.status !== "success") log.warn("host: a run failed", { thread: id });
-    const last: Last | undefined =
+    const word: Last | undefined =
       got.status === "success" ? got.value : { kind: "fault", why: whyOf.run({ input: { got } }) };
 
     // The agent has stopped. Only now the server hears its last word.
-    const saved = await saveAfter.run({ input: { lease, last } });
+    const saved = await saveAfter.run({ input: { lease, last: word } });
+    const last = await lastOf.run({ input: { lease, last: word } });
     const heard = last !== undefined && (await lease.say(last));
     if (!heard) await lease.giveBack(saved);
     await lease.end();

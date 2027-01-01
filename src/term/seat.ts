@@ -504,6 +504,8 @@ const rowOf = operation({
       case "fault":
       case "unsaved":
         return { ...note, look: "bad" };
+      case "checked":
+        return body.passed === (body.when === "after") ? note : { ...note, look: "bad" };
       case "run":
         return body.instead ? { ...note, look: "bad" } : note;
       case "session":

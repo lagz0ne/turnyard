@@ -89,7 +89,7 @@ test("a step has its time, and ends when nobody waits for it", slow, async () =>
   const over = new AbortController();
   const one = once("sleep 50", { until: over.signal });
   setTimeout(() => over.abort(), 300);
-  await expect(one).rejects.toThrow("A step with the files failed.");
+  await expect(one).rejects.toThrow("The operation was aborted.");
   await expect(once("echo late", { until: over.signal })).rejects.toThrow();
 
   // Nothing of its own /tmp stays.

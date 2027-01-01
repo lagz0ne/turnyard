@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { Line, Task, Thread } from "@/thread/shapes";
+import type { Body, Line, Task, Thread } from "@/thread/shapes";
 import { wayShape } from "@/ways";
 import { texts } from "@/ways/texts";
 
@@ -76,8 +76,8 @@ The task comes now.)
 });
 
 /** What it must know about a task that has to do with another thread. */
-export const noteOf = operation({
-  label: "words.noteOf",
+const fromOther = operation({
+  label: "words.fromOther",
   input: z.object({ task: z.custom<Task>(), lines: z.custom<readonly Line[]>() }),
   run: (_, { input: { task, lines } }) => {
     if (task.other) {
@@ -101,6 +101,20 @@ export const noteOf = operation({
   },
 });
 
+/** What it must know about a task, beside its words. */
+export const noteOf = operation({
+  label: "words.noteOf",
+  input: z.object({ task: z.custom<Task>(), lines: z.custom<readonly Line[]>() }),
+  depends: { fromOther },
+  run: ({ fromOther }, { input: { task, lines } }) => {
+    const note = fromOther.run({ input: { task, lines } }) ?? "";
+    if (!task.check) return note || undefined;
+    return `${note}
+
+(This task has a check, and it fails now: \`${task.check.run}\`. When you end your turn, we run it in your folder. The task is done only when it passes. Do the work, and do not change what the check looks at only to make it pass.)`;
+  },
+});
+
 const ends = {
   done: "It is done.",
   failed: "It failed.",
@@ -108,13 +122,25 @@ const ends = {
   skipped: "It did not happen.",
 };
 
+/** Its check still fails after its last words. */
+const checkNews = operation({
+  label: "words.checkNews",
+  input: z.object({ since: z.custom<readonly Body[]>() }),
+  run: (_, { input: { since } }) => {
+    const last = since.findLast((body) => body.kind === "checked");
+    if (last?.kind !== "checked" || last.when === "before") return undefined;
+    return `You said that you are done, and the check of this task fails: \`${last.run}\`. It wrote:\n\n${last.text || "(nothing)"}\n\n`;
+  },
+});
+
 /** What came of a call that ended the run before this one. */
-export const newsOf = operation({
-  label: "words.newsOf",
-  input: z.object({ lines: z.custom<readonly Line[]>() }),
-  run: (_, { input: { lines } }) => {
-    const bodies = lines.map((line) => line.body);
-    const since = bodies.slice(bodies.findLastIndex((body) => body.kind === "run") + 1);
+const callNews = operation({
+  label: "words.callNews",
+  input: z.object({
+    bodies: z.custom<readonly Body[]>(),
+    since: z.custom<readonly Body[]>(),
+  }),
+  run: (_, { input: { bodies, since } }) => {
     const at = since.findLastIndex((body) => body.kind === "outcome");
     const outcome = since[at];
     if (outcome?.kind !== "outcome") return undefined;
@@ -126,5 +152,17 @@ export const newsOf = operation({
 
     const { name, input } = asked.call;
     return `About your "${name} ${input}": ${ends[outcome.end]} ${outcome.text}`.trim();
+  },
+});
+
+/** What happened after its last words, and it does not know. */
+export const newsOf = operation({
+  label: "words.newsOf",
+  input: z.object({ lines: z.custom<readonly Line[]>() }),
+  depends: { checkNews, callNews },
+  run: ({ checkNews, callNews }, { input: { lines } }) => {
+    const bodies = lines.map((line) => line.body);
+    const since = bodies.slice(bodies.findLastIndex((body) => body.kind === "run") + 1);
+    return checkNews.run({ input: { since } }) ?? callNews.run({ input: { bodies, since } });
   },
 });

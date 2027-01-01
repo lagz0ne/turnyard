@@ -15,7 +15,7 @@ import type {
   No,
   Same,
 } from "./shapes";
-import { goesTo, homeOf, nextTask, step, wantsHost } from "./view";
+import { checkOf, goesTo, homeOf, nextTask, step, wantsHost } from "./view";
 
 // What a host and the server can say to a thread.
 
@@ -94,6 +94,71 @@ const failed = operation({
   },
 });
 
+/** The agent said that it is done, and the check fails. It goes on, and after too many times the thread
+ * asks. */
+const unproven = operation({
+  label: "thread.unproven",
+  input: z.object({
+    thread: z.custom<Thread>(),
+    turn: z.custom<NonNullable<Thread["turn"]>>(),
+    now: z.number(),
+    body: z.custom<Extract<Body, { kind: "checked" }>>(),
+  }),
+  depends: { step, free, ask },
+  run: ({ step, free, ask }, { input: { thread, turn, now, body } }): Step => {
+    const tries = turn.tries + 1;
+    const next: Thread = {
+      ...free.run({ input: { thread } }),
+      turn: { ...turn, tries, check: "failed" },
+    };
+    if (tries < TRIES) return step.run({ input: { thread: next, now, bodies: [body] } });
+
+    return ask.run({
+      input: {
+        thread: next,
+        now,
+        question: {
+          about: "tries",
+          ask: `The agent says that it is done, and its check still fails: ${body.run}`,
+          choices: ["try again", "skip"],
+        },
+        before: body,
+      },
+    });
+  },
+});
+
+/** The check ran. Before the work it must fail: else it cannot show that somebody did the work. After
+ * the work it must pass. */
+const checked = operation({
+  label: "thread.checked",
+  input: z.object({
+    thread: z.custom<Thread>(),
+    now: z.number(),
+    word: z.custom<Extract<Word, { kind: "checked" }>>(),
+  }),
+  depends: { step, free, checkOf, unproven },
+  run: ({ step, free, checkOf, unproven }, { input: { thread, now, word } }): Step | No => {
+    const { turn } = thread;
+    const due = checkOf.run({ input: { thread } });
+    if (!turn || !due) return { kind: "no", why: "This task has no check now." };
+
+    const { when } = due;
+    const { passed, run } = word;
+    const body = { ...word, when };
+    if (when === "before" && passed) {
+      const text = `Nobody worked on it. Its check passes already, so it cannot show that the work is done: ${run}`;
+      const close: Body = { kind: "close", task: turn.task.id, end: "skipped", text };
+      const rest = { ...free.run({ input: { thread } }), turn: undefined };
+      return step.run({ input: { thread: rest, now, bodies: [body, close] } });
+    }
+    if (when === "after" && !passed) return unproven.run({ input: { thread, turn, now, body } });
+
+    const next: Thread = { ...thread, turn: { ...turn, check: passed ? "passed" : "failed" } };
+    return step.run({ input: { thread: next, now, bodies: [body] } });
+  },
+});
+
 /** The thread at the machine of its next run. After a move it starts there from its last save, and
  * with a new session: the files and the old session of its agent are on the other machine. */
 const arrive = operation({
@@ -119,13 +184,23 @@ const arrive = operation({
   },
 });
 
+/** An agent can change the files again. So what the check said before does not count any more. */
+const again = operation({
+  label: "thread.again",
+  input: z.custom<Thread>(),
+  run: (_, { input: thread }): Thread => {
+    const { turn } = thread;
+    return turn?.check ? { ...thread, turn: { ...turn, check: "failed" } } : thread;
+  },
+});
+
 /** Lends the thread to a host, and starts the next turn when none is open. */
 export const take = operation({
   label: "thread.take",
   input: z.object({ ...given, input: z.custom<InputOf<"take">>() }),
-  depends: { step, wantsHost, nextTask, goesTo, arrive },
+  depends: { step, wantsHost, nextTask, goesTo, arrive, again },
   run: (deps, { input: { thread, now, input } }): Step | No => {
-    const { step, wantsHost, nextTask, goesTo, arrive } = deps;
+    const { step, wantsHost, nextTask, goesTo, arrive, again } = deps;
     const { host } = input;
     const place = goesTo.run({ input: { thread } }) ?? host;
     if (place !== host) return { kind: "no", why: `Its place is ${place}.` };
@@ -133,7 +208,7 @@ export const take = operation({
       return { kind: "no", why: "It does not want a host now." };
     }
 
-    const there = arrive.run({ input: { thread, host } });
+    const there = arrive.run({ input: { thread: again.run({ input: thread }), host } });
     const lease = { n: thread.lease.n + 1, host, until: now + LEASE, wrote: 0 };
     const taken = { ...there.thread, lease, notBefore: undefined };
     const task = thread.turn ? undefined : nextTask.run({ input: { thread, now } });
@@ -297,7 +372,7 @@ const files = operation({
   },
 });
 
-/** The turn is done. A branch can start here, if the files are saved. */
+/** The turn is done, when its check passed. A branch can start here, if the files are saved. */
 const end = operation({
   label: "thread.end",
   input: z.object({
@@ -305,8 +380,12 @@ const end = operation({
     now: z.number(),
     word: z.custom<Extract<Word, { kind: "end" }>>(),
   }),
-  depends: { step, free },
-  run: ({ step, free }, { input: { thread, now, word } }): Step => {
+  depends: { step, free, checkOf },
+  run: ({ step, free, checkOf }, { input: { thread, now, word } }): Step | No => {
+    if (checkOf.run({ input: { thread } }) && thread.turn?.check !== "passed") {
+      return { kind: "no", why: "Its check did not pass." };
+    }
+
     const { session, payer, saved: save, unsaved, turn } = thread;
     const mark = unsaved ? undefined : { session, point: word.point, payer, save };
     const task = turn?.task.id ?? "";
@@ -348,9 +427,9 @@ const runs = operation({
 const word = operation({
   label: "thread.word",
   input: z.object({ ...given, input: z.custom<InputOf<"write">>() }),
-  depends: { step, runs, free, ask, failed, want, took, files, end },
+  depends: { step, runs, free, ask, failed, want, took, files, checked, end },
   run: (deps, { input: { thread, now, input } }): Step | No => {
-    const { step, runs, free, ask, failed, want, took, files, end } = deps;
+    const { step, runs, free, ask, failed, want, took, files, checked, end } = deps;
     const { word, rule, lease } = input;
     switch (word.kind) {
       case "run":
@@ -369,6 +448,8 @@ const word = operation({
       case "unsaved":
       case "joined":
         return files.run({ input: { thread, now, word } });
+      case "checked":
+        return checked.run({ input: { thread, now, word } });
       case "took":
         return took.run({ input: { thread, now, task: word.task } });
       case "want":

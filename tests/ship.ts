@@ -165,6 +165,8 @@ export const makeShip = async (options: {
     place: files.open,
     gate: watched.open,
     pick: payer.pick,
+    way: watched.openWay,
+    once: runner.once,
   });
   const program = kit(from);
   const player = script({ pace: 0 });
@@ -182,6 +184,7 @@ export const makeShip = async (options: {
     agents: [player.work, coder.work, third.work],
     save: files.save,
     bring: files.bring,
+    check: inside.check,
     listen: wanted.listen,
     next: line.next,
     wait: line.wait,

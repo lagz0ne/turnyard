@@ -44,6 +44,51 @@ test("it runs commands with no question, on the files of its thread", slow, asyn
   expect(containers(house.home)).toBe("");
 });
 
+test("a check runs where the agent worked, and the agent hears that it fails", slow, async () => {
+  const { house, model, send } = await begin({ repo: await makeRepo() });
+  const check = 'git log --format=%s -1; ls two && test -z "$(env | grep -i oauth)"';
+
+  const script = "run touch one; say First; run touch two; say Bye";
+  const { code, out } = await send("a", script, "--check", check);
+
+  expect(code).toBe(0);
+  expect(out).toContain("The check fails before the work");
+  expect(out).toContain("First");
+  expect(out).toContain("The check fails after the work");
+  // It saw the files of this thread, and what went wrong.
+  expect(out).toContain("ls: cannot access 'two'");
+  expect(out).toContain("The check passes after the work");
+  expect(out).toContain("- done. Bye");
+  expect(containers(house.home)).toBe("");
+  expect(model.heard()).toContain("You said that you are done, and the check of this task fails");
+  expect(model.heard()).toContain("ls: cannot access 'two'");
+
+  // It passes already, so nobody works.
+  const again = await send("a", "say Hello", "--check", "ls one");
+  expect(again.out).toContain("passes already");
+  expect(again.out).not.toContain("(claude");
+});
+
+test("a stop ends a check, and so does the end of the server", slow, async () => {
+  const { house, folder, send } = await begin();
+  const check = "touch on && sleep 2 && touch never; sleep 600";
+  const on = (thread: string) =>
+    expect.poll(() => readdir(folder(thread)).catch(() => []), slow).toContain("on");
+  const sent = send("a", "say Hello", "--check", check);
+  await on("a");
+
+  await house.line(["stop", "a"]);
+  expect((await sent).out).toContain("- stopped.");
+  await Bun.sleep(1800);
+  expect(await readdir(folder("a"))).not.toContain("never");
+
+  await house.line(["send", "b", "script: say Hello", "--check", check]);
+  await on("b");
+  const begins = performance.now();
+  await house.close();
+  expect(performance.now() - begins).toBeLessThan(10_000);
+});
+
 test("you see what it does, while it does it", slow, async () => {
   const { house, send } = await begin();
 

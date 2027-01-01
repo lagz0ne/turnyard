@@ -93,6 +93,11 @@ const describeSend = operation({
                       description: "A thread from `list`. None: a new one.",
                     },
                   }),
+              check: {
+                type: "string",
+                description:
+                  "A shell command that proves the work, such as `bun test search`. We run it in the folder of that thread. It must fail before the work, and the task is done only when it passes. Give one when you can.",
+              },
               agent: {
                 type: "string",
                 enum: agents,

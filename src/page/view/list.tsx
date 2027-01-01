@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
 
-import { board, type RowView } from "@/page/contract";
+import { board, proofShape, type RowView } from "@/page/contract";
 import { groups, hand } from "@/page/hand";
 import { told } from "@/page/told";
 import { wayShape } from "@/ways";
@@ -41,8 +41,9 @@ export function Start() {
         const start = ways[Number(picked.get("start"))]?.start;
         const way = wayShape.safeParse(picked.get("way")).data;
 
+        const check = proofShape.safeParse(picked.get("check")).data;
         const got = await send
-          .runAsync({ input: { for: "", start: start && { ...start, way } } })
+          .runAsync({ input: { for: "", start: start && { ...start, way, check } } })
           .catch(() => undefined);
         if (got?.kind !== "done" || !got.thread) return;
         await go({ to: "/t/$thread", params: { thread: got.thread } });
@@ -50,6 +51,15 @@ export function Start() {
     >
       <Why said={send.data} error={send.error} />
       <Write to="" label="What do you want done?" busy={send.isPending}>
+        <input
+          name="check"
+          className="check"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          aria-label="A command that proves it"
+          placeholder="Done when this passes: bun test search"
+        />
         <div className="row">
           <span className="picks">
             <select name="way" aria-label="How it works">

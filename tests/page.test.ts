@@ -335,7 +335,12 @@ test("a new thread can start with each agent that its project has an account for
     ]);
 
   phone.scope.run(hand.change, { input: { for: "", text: "hello" } });
-  const start = { project: "home", agent: "codex", way: "mission" } as const;
+  const start = {
+    project: "home",
+    agent: "codex",
+    way: "mission",
+    check: "ls made",
+  } as const;
   const got = await phone.scope.run(hand.send, { input: { for: "", start } });
   expect(got).toMatchObject({ kind: "done" });
   const { threads } = JSON.parse((await line(["list", "--json"])).out);
@@ -343,6 +348,7 @@ test("a new thread can start with each agent that its project has an account for
 
   const { out } = await line(["read", threads[0].id]);
   expect(out).toContain('Work in the way "mission"');
+  expect(out).toContain("done when this passes: ls made");
 });
 
 test("a phone changes the account of a thread, and hears why not", async () => {

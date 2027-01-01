@@ -391,8 +391,12 @@ const end = operation({
 /** What a script wrote, when it is over. */
 const hear = operation({
   label: "bwrap.hear",
-  input: z.object({ child: z.custom<ChildProcessWithoutNullStreams>(), fault: z.string() }),
-  run: async (_, { input: { child, fault } }) => {
+  input: z.object({
+    child: z.custom<ChildProcessWithoutNullStreams>(),
+    fault: z.string(),
+    until: z.optional(z.instanceof(AbortSignal)),
+  }),
+  run: async (_, { input: { child, fault, until } }) => {
     const texts = { out: "", err: "" };
     child.stdin.end();
     child.stdout.setEncoding("utf8").on("data", (part: string) => void (texts.out += part));
@@ -402,8 +406,10 @@ const hear = operation({
       child.once("error", reject);
       child.once("close", resolve);
     });
-    if (code !== 0) throw new Error(`${fault} ${texts.err.trim()}`.trim());
-    return texts.out.trim();
+    if (code === 0) return texts.out.trim();
+    // We ended it, so this is no fault of it.
+    until?.throwIfAborted();
+    throw new Error(`${fault} ${texts.err.trim()}`.trim());
   },
 });
 
@@ -452,7 +458,7 @@ const once = operation({
     until?.addEventListener("abort", stop, { once: true });
 
     try {
-      return await deps.hear.run({ input: { child, fault } });
+      return await deps.hear.run({ input: { child, fault, until } });
     } finally {
       clearTimeout(late);
       until?.removeEventListener("abort", stop);

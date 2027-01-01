@@ -4,6 +4,7 @@ import { basename, dirname } from "node:path";
 import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { CHECK } from "@/thread/numbers";
 import type { Payer, Thread, Tokens } from "@/thread/shapes";
 
 import { coders } from "./accounts";
@@ -11,7 +12,7 @@ import type { Place } from "./folders";
 import type { Grant, Pass } from "./gate";
 import type { Picked } from "./payers";
 import type { Project } from "./projects";
-import type { End, Ready, Start } from "./runner";
+import type { End, Once, Ready, Start } from "./runner";
 
 // The container of a run. It sees the folder of its thread and the door of the gate, and nothing
 // else of this machine: no network, no key, no other thread. "Ended" means that it is gone, with
@@ -43,6 +44,13 @@ const pickSlot = tag<
 const gateSlot = tag<Operation.Handle<Promise<Pass>, { grant: Required<Grant> }>>({
   label: "boxes.gate",
 });
+
+/** A way out for a program that makes no model calls. */
+const waySlot = tag<
+  Operation.Handle<Promise<Pick<Pass, "pass" | "end">>, { hosts: readonly string[] }>
+>({ label: "boxes.way" });
+
+const onceSlot = tag<Once>({ label: "boxes.once" });
 
 const PORT = 4000;
 
@@ -222,6 +230,67 @@ const open = operation({
   },
 });
 
+/** Runs a command, and writes the end of its words and its exit code. */
+const PROVE = `timeout --kill-after=5 "$2" sh -c "$1" > /tmp/words 2>&1 < /dev/null
+code=$?
+tail -c 4000 /tmp/words
+printf '\\n%s' "$code"`;
+
+/** The exit code of \`timeout\` when the time is over. */
+const LATE = 124;
+
+/** Runs the check of a task where its agent worked: the same folder, home and addresses, and no account. */
+const check = operation({
+  label: "boxes.check",
+  input: z.object({
+    thread: z.custom<Thread>(),
+    run: z.string(),
+    until: z.instanceof(AbortSignal),
+  }),
+  depends: {
+    door: door.required,
+    project: projectSlot.required,
+    place: placeSlot.required,
+    way: waySlot.required,
+    once: onceSlot.required,
+    ready: readySlot.required,
+    proxyEnv,
+  },
+  run: async (deps, { input: { thread, run, until } }) => {
+    const { repo, hosts, image } = deps.project.run({ input: { name: thread.project } });
+    await deps.ready.run({ input: { image } });
+    const place = await deps.place.run({ input: { thread, repo, image, until } });
+    const { pass, end } = await deps.way.run({ input: { hosts } });
+
+    try {
+      const out = await deps.once.run({
+        input: {
+          image,
+          work: place.work,
+          mounts: [
+            `${place.state}:/home/agent`,
+            `${deps.door}:/gate:ro`,
+            ...place.reads.map((path) => `${path}:${path}:ro`),
+          ],
+          script: ENTRY,
+          args: ["-c", PROVE, "check", run, String(CHECK / 1000)],
+          env: { ...place.env, ...deps.proxyEnv.run({ input: { pass } }), HOME: "/home/agent" },
+          // It ends by itself before that.
+          limit: CHECK + 30_000,
+          fault: "The container of the check broke.",
+          until,
+        },
+      });
+      const at = out.lastIndexOf("\n");
+      const code = Number(out.slice(at + 1));
+      const late = code === LATE ? `\n(It took more than ${CHECK / 60_000} minutes.)` : "";
+      return { passed: code === 0, text: `${out.slice(0, Math.max(at, 0)).trim()}${late}`.trim() };
+    } finally {
+      end();
+    }
+  },
+});
+
 export const boxes = capsule({
   label: "boxes",
   config: {
@@ -237,6 +306,9 @@ export const boxes = capsule({
     gate: gateSlot.required,
     /** Picks the account. */
     pick: pickSlot.required,
+    /** A pass with no account, and a place for one command. */
+    way: waySlot.required,
+    once: onceSlot.required,
   },
-  exports: { open },
+  exports: { open, check },
 });

@@ -52,8 +52,10 @@ const runOf = operation({
 const taskOf = operation({
   label: "lineText.taskOf",
   input: z.object({ task: taskShape }),
-  run: (_, { input: { task } }) =>
-    task.results ? `> The results of ${task.results.join(", ")}` : `> ${task.text}`,
+  run: (_, { input: { task } }) => {
+    if (task.results) return `> The results of ${task.results.join(", ")}`;
+    return `> ${task.text}${task.check ? `\n  done when this passes: ${task.check.run}` : ""}`;
+  },
 });
 
 const movedOf = operation({
@@ -65,12 +67,25 @@ const movedOf = operation({
   },
 });
 
+/** The check of a task. Before the work, it is good that it fails. */
+export const checkedOf = operation({
+  label: "lineText.checkedOf",
+  input: z.object({ body: z.custom<Extract<Body, { kind: "checked" }>>() }),
+  run: (_, { input: { body } }) => {
+    const { when, passed, run, text } = body;
+    const good = passed === (when === "after");
+    const says = `${good ? "  " : "! "}The check ${passed ? "passes" : "fails"} ${when} the work: ${run}`;
+    return good || !text ? says : `${says}\n${text}`;
+  },
+});
+
 /** One line of a thread, for a person. */
 export const lineText = operation({
   label: "lineText",
   input: z.object({ thread: z.string(), body: z.custom<Body>() }),
-  depends: { taskOf, tokensOf, startOf, runOf, movedOf },
-  run: ({ taskOf, tokensOf, startOf, runOf, movedOf }, { input: { thread, body } }): string => {
+  depends: { taskOf, tokensOf, startOf, runOf, movedOf, checkedOf },
+  run: (deps, { input: { thread, body } }): string => {
+    const { taskOf, tokensOf, startOf, runOf, movedOf, checkedOf } = deps;
     switch (body.kind) {
       case "task":
         return taskOf.run({ input: { task: body.task } });
@@ -96,6 +111,8 @@ export const lineText = operation({
         return body.both.length
           ? `  Both threads changed: ${body.both.join(", ")}`
           : `  From ${body.from}: ${body.files.join(", ") || "nothing new"}`;
+      case "checked":
+        return checkedOf.run({ input: { body } });
       case "moved":
         return movedOf.run({ input: { body } });
       case "shared":

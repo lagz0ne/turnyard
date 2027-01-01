@@ -230,6 +230,20 @@ turnyard send shop-4 \
 - Each machine has its own `turnyard.json` for this. `turnyard hosts --look` says if the program is there.
 - We test this with the real OpenCode and with a small agent of our own. Others can have faults that we did not see.
 
+**A task with a check.** Say how you know that it is done, as a command:
+
+```sh
+turnyard send shop --wait \
+  --check "bun test search" \
+  "Fix the slow search"
+```
+
+- **The host runs the check, not the agent.** It must fail before the work, so that it shows something. If it passes already, nobody works, and the thread says so.
+- **The task is done only when it passes after the work.** If it fails, the agent gets what the check wrote, and goes on. After 5 times, the thread asks you.
+- It runs in the folder of the thread, in a container with no account. It has 10 minutes.
+- On the page, write it below the first task of a new thread. In the API, it is `check`. An agent that gives work to others can give each one its check.
+- The agent can change your tests too. So look at what it changed there.
+
 **More than one agent.** An agent can give parts of its work to new threads, when you ask for it or when it thinks that it helps:
 
 ```sh
@@ -289,7 +303,7 @@ turnyard send fast-search \
 ```
 
 - **Project chat:** you write in one place. It gives the work to other threads, tells you what came of it, and keeps what you decided in `NOTES.md`.
-- **Mission:** one goal. Its agent writes the goal, the road and a command that proves the end in `MISSION.md`. Other threads do the legs, and it checks each one.
+- **Mission:** one goal. Its agent writes the goal, the road and a command that proves the end in `MISSION.md`. Other threads do the legs, each with its own check, and it brings them together.
 - Both are usual threads: our text about the way is in the system prompt of each session, and the agent uses `send`, `list` and `read`. So you can stop them, move them, or ask them in between.
 - Each time that they give work away, they ask you. Set `"children": "yes"` in the project to allow it always. A Git push still asks.
 

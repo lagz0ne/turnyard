@@ -29,6 +29,7 @@ type Sent = {
   agent?: string | undefined;
   on?: string | undefined;
   way?: string | undefined;
+  check?: string | undefined;
 };
 
 const key = tag<string>({ label: "api.key" });
@@ -122,6 +123,8 @@ const sentShape = z.object({
   on: z.optional(z.string()),
   /** How the agent of a new thread works. */
   way: z.optional(wayShape),
+  /** The task is done only when this command passes. It must fail now. */
+  check: z.optional(z.string().check(z.minLength(1))),
 });
 
 const send = operation({

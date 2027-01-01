@@ -22,6 +22,8 @@ export const DEPTH = 3;
 export const RESULT = 8000;
 /** After this many failed tries, the thread asks. */
 export const TRIES = 5;
+/** The check of a task gets this time. */
+export const CHECK = 10 * 60 * SECOND;
 /** The wait after the first failed try. It doubles each time. */
 export const RETRY = 10 * SECOND;
 /** The machine of the server. A thread from before machines had names is there. */

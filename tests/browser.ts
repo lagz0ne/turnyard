@@ -233,7 +233,10 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
     .fill("ask Which color? | red | blue; say Painted");
   await page.getByLabel("Project").selectOption("shop · script");
   await page.getByLabel("How it works").selectOption("Mission");
+  const proof = page.getByLabel("A command that proves it");
+  await proof.fill("bun test search && bun run lint");
   await look(page, "way");
+  await proof.fill("");
   await page.getByLabel("How it works").selectOption("One task");
   await page.getByRole("button", { name: "Tasks from GitHub issues" }).waitFor();
   await look(page, "new");

@@ -14,7 +14,9 @@ import { nextLook, wantsHost } from "../src/thread/view";
 
 const TICK = 60_000;
 
-type Item = "text" | "ask" | "push" | "fault" | "end";
+/** "red" and "green": the check of the task fails before the work, and passes after it. "miss": the agent
+ * says that it is done, and the check still fails. */
+type Item = "text" | "ask" | "push" | "fault" | "red" | "miss" | "green" | "end";
 /** One start of an agent. `age`: ticks since the last good beat was sent. */
 type Run = {
   lease: number;
@@ -58,6 +60,7 @@ type Rules = {
   /** The host freezes its agent before the lease is over. */ readonly clock: boolean;
   /** The host stops its agent, and only then says the last word. */ readonly stopFirst: boolean;
   /** A call that did not go out in its time never goes out. */ readonly callEnds: boolean;
+  /** The world that needs this rule. None: two short tasks. */ readonly in?: World;
 };
 
 const scope = createScope();
@@ -97,6 +100,10 @@ const note = (w: World, { body }: Line) => {
       return;
     case "outcome":
       if (body.end === "done") w.got.push("push");
+      return;
+    case "checked":
+      if (body.passed) w.got.push("green");
+      else w.got.push(body.when === "before" ? "red" : "miss");
       return;
     case "close":
       w.over.push(taskNo(body.task));
@@ -157,6 +164,13 @@ const input = (w: World, run: Run, item: Item): Input => {
       return { ...about, word: { kind: "want", call: { name: "push", input: "main" } } };
     case "fault":
       return { ...about, word: { kind: "fault", why: "full" } };
+    case "red":
+    case "miss":
+    case "green":
+      return {
+        ...about,
+        word: { kind: "checked", run: "c", passed: item === "green", text: "" },
+      };
     case "end":
       return { ...about, word: { kind: "end", text: "done" } };
   }
@@ -229,7 +243,8 @@ const next = (w: World, r: Rules): Next[] => {
     const n = w.sent.indexOf(false);
     if (n >= 0) {
       const id = `t${n}`;
-      const task = { id, by: "me", text: "go", how: "next", at: 0 } as const;
+      const check = w.work[n]?.includes("red") ? { run: "c" } : undefined;
+      const task = { id, by: "me", text: "go", how: "next", at: 0, check } as const;
       const send = {
         kind: "send",
         task,
@@ -288,6 +303,8 @@ const next = (w: World, r: Rules): Next[] => {
         tell("host", { kind: "take", host }, (c, said) => {
           if (said.kind !== "step") return;
           const { n: lease } = said.thread.lease;
+          // The agent can change the files again, so the host must check them again.
+          if (c.got.at(-1) === "green") c.got.pop();
           const fresh = { age: 0, n: 0, on: true, ends: false, last: false };
           c.runs.push({ ...fresh, lease, at: c.got.length });
         });
@@ -319,7 +336,13 @@ const next = (w: World, r: Rules): Next[] => {
     const item = w.work[taskNo(thread?.turn?.task.id ?? "t0")]?.[run.at];
     const waits = item === "push" && thread?.lease.n === run.lease && thread.lease.wrote > run.n;
     if (item && (run.on || run.last) && !waits) {
-      const last = item === "ask" || item === "fault" || item === "end";
+      const last = ["ask", "fault", "miss", "end"].includes(item);
+      if (item === "green" && run.on) {
+        tell("a host that forgets the check", input(w, run, "end"), (c, said) => {
+          if (said.kind === "step") return drop(c);
+          mine(c, (own) => Object.assign(own, { on: false, ends: true }));
+        });
+      }
       tell(
         "host",
         input(w, run, item),
@@ -327,7 +350,7 @@ const next = (w: World, r: Rules): Next[] => {
           if (said.kind === "no") {
             mine(c, (own) => Object.assign(own, { on: false, ends: true, last: false }));
           } else if (last) drop(c);
-          else if (item === "text")
+          else if (item === "text" || item === "red" || item === "green")
             mine(c, (own) => Object.assign(own, { n: own.n + 1, at: own.at + 1 }));
         },
         (c) => {
@@ -537,6 +560,9 @@ const world = (work: Item[][], rule: Rule, cuts: number, stops: number, moves = 
   bad: "",
 });
 
+const short: Item[][] = [["text", "push", "end"], ["end"]];
+const proven: Item[][] = [["red", "text", "miss", "text", "green", "end"], ["end"]];
+
 /** The same rules with one of them taken away. */
 const without: Record<string, Rules> = {
   "a task has an id": {
@@ -607,6 +633,26 @@ const without: Record<string, Rules> = {
   "a host stops its agent in time": { ...base, clock: false },
   "a host stops its agent, then says the last word": { ...base, stopFirst: false },
   "a call goes out in its time, or never": { ...base, callEnds: false },
+  "a task with a check needs one that passed": {
+    ...base,
+    in: world(proven, "yes", 0, 0),
+    decide: (a) => {
+      const { thread } = a;
+      if (!thread?.turn || a.input.kind !== "write" || a.input.word.kind !== "end") return ask(a);
+      return ask({ ...a, thread: { ...thread, turn: { ...thread.turn, check: "passed" } } });
+    },
+  },
+  "a new run checks again": {
+    ...base,
+    in: world(proven, "yes", 1, 0),
+    decide: (a) => {
+      const said = ask(a);
+      const turn = said.kind === "step" && a.input.kind === "take" ? said.thread.turn : undefined;
+      if (said.kind !== "step" || !turn || !a.thread?.turn) return said;
+      const { check } = a.thread.turn;
+      return { ...said, thread: { ...said.thread, turn: { ...turn, check } } };
+    },
+  },
 };
 
 const flag = (name: string) => {
@@ -614,7 +660,6 @@ const flag = (name: string) => {
   return at < 0 ? undefined : (process.argv[at + 1] ?? "");
 };
 
-const short: Item[][] = [["text", "push", "end"], ["end"]];
 /** The parts of the check. Each one can run alone, and all of them at the same time. */
 const parts: Record<string, World> = {
   "a push that you allow always": world(
@@ -643,6 +688,7 @@ const parts: Record<string, World> = {
     0,
     2,
   ),
+  "a task with a check": world(proven, "yes", 1, 1),
   "a push, with more cuts": world(short, "yes", Number(flag("--cuts") ?? 2), 0),
 };
 
@@ -668,7 +714,7 @@ if (part !== undefined) {
   // Each rule on its own must be needed: without it, something breaks.
   for (const [name, r] of Object.entries(without)) {
     const start = performance.now();
-    const found = check(small(world(short, "yes", 1, 1, 1)), r);
+    const found = check(small(r.in ?? world(short, "yes", 1, 1, 1)), r);
     if (found.breaks) console.log(`needed: ${name} (or: ${found.breaks})`);
     else {
       show(`without "${name}"`, found, start);
