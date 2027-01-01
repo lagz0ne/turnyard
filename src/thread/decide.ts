@@ -3,7 +3,7 @@ import { z } from "zod/mini";
 
 import { back, made } from "./family";
 import { beat, look, outcome, stopped, take, write } from "./host";
-import { answer, drop, edit, goOn, move, newThread, recall, send, stop, use } from "./person";
+import { answer, drop, edit, goOn, move, newThread, recall, send, stop, told, use } from "./person";
 import type { Decision, Input, Thread } from "./shapes";
 
 /**
@@ -37,6 +37,7 @@ export const decide = operation({
     made,
     back,
     recall,
+    told,
   },
   run: (deps, { input: { id, thread: had, input, now } }): Decision => {
     if (input.kind === "send") {
@@ -80,6 +81,8 @@ export const decide = operation({
         return deps.back.run({ input: { thread, now, input } });
       case "recall":
         return deps.recall.run({ input: { thread, now, input } });
+      case "told":
+        return deps.told.run({ input: { thread, now, input } });
     }
   },
 });

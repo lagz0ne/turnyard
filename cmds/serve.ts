@@ -116,7 +116,26 @@ await run(async ({ env, stdout, signal }) => {
     pass: plans.pass,
   });
   const payer = payers({ project: work.find, signIn: signIns.read });
-  const own = tools({ agents: payer.agents, wish: wanted.tell });
+  const core = harness({
+    threads: store.threads,
+    queue: store.queue,
+    timers: store.timers,
+    limits: store.limits,
+    list: store.list,
+    live: here.live,
+    acts: [outside.act, origin.act],
+    hosts: { here: places },
+    agent,
+    rule: work.rule,
+    choose: payer.choose,
+  });
+  const own = tools({
+    agents: payer.agents,
+    wish: wanted.tell,
+    find: core.find,
+    state: core.state,
+    read: core.read,
+  });
   const way = join(home, "gate");
   const watched = gate({
     dir: way,
@@ -166,19 +185,6 @@ await run(async ({ env, stdout, signal }) => {
   const program = kit({ ...packed, given: code && (await import(code)) });
   const coder = claude({ model, box: inside.open, kit: program.load });
   const other = codex({ model: codexModel, box: inside.open, program: second.load });
-  const core = harness({
-    threads: store.threads,
-    queue: store.queue,
-    timers: store.timers,
-    limits: store.limits,
-    list: store.list,
-    live: here.live,
-    acts: [outside.act, origin.act],
-    hosts: { here: places },
-    agent,
-    rule: work.rule,
-    choose: payer.choose,
-  });
   const box = host({
     name: "here",
     agents: [player.work, coder.work, other.work],

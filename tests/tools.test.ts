@@ -7,7 +7,9 @@ import { z } from "zod/mini";
 
 import { tools } from "@/host/tools";
 import type { Told } from "@/host/wishes";
-import type { Call } from "@/thread/shapes";
+import { memory } from "@/stores/memory";
+import { harness } from "@/thread/harness";
+import type { Call, Rule } from "@/thread/shapes";
 
 // Our own tools, as an agent calls them over HTTP.
 
@@ -22,6 +24,16 @@ const begin = async ({ asks = false } = {}) => {
   const around = capsule({
     label: "test.around",
     exports: {
+      rule: operation({
+        label: "test.rule",
+        input: z.object({ project: z.string(), call: z.string() }),
+        run: (): Rule => "ask",
+      }),
+      choose: operation({
+        label: "test.choose",
+        input: z.object({ project: z.string(), agent: z.string(), account: z.string() }),
+        run: async (): Promise<string | undefined> => undefined,
+      }),
       agents: operation({
         label: "test.agents",
         input: z.object({ project: z.string() }),
@@ -37,9 +49,29 @@ const begin = async ({ asks = false } = {}) => {
       }),
     },
   });
-  const own = tools({ agents: around.agents, wish: around.wish });
+  const store = memory();
+  const core = harness({
+    threads: store.threads,
+    queue: store.queue,
+    timers: store.timers,
+    limits: store.limits,
+    list: store.list,
+    live: store.live,
+    acts: [],
+    hosts: {},
+    agent: "script",
+    rule: around.rule,
+    choose: around.choose,
+  });
+  const own = tools({
+    agents: around.agents,
+    wish: around.wish,
+    find: core.find,
+    state: core.state,
+    read: core.read,
+  });
   const scope = await createScope({
-    capsules: [exits({ file: process.env.TINKER_EXITS }), around, own],
+    capsules: [exits({ file: process.env.TINKER_EXITS }), around, store, core, own],
   }).ready;
   closers.push(() => scope.close());
 
@@ -59,8 +91,12 @@ const begin = async ({ asks = false } = {}) => {
     fetch(url, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", ...body }), signal });
   const ask = async (method: string, params?: unknown) =>
     (await say({ id: 1, method, params })).json();
+  const use = async (name: string, args?: unknown) =>
+    (await ask("tools/call", { name, arguments: args })).result;
   const send = (args: unknown) => ask("tools/call", { name: "send", arguments: args });
-  return { calls, url, say, ask, send };
+  const put = (thread: string, text: string, project?: string) =>
+    scope.run(core.send, { input: { thread, id: `${thread} 1`, by: "you", text, project } });
+  return { put, use, calls, url, say, ask, send };
 };
 
 test("an agent finds the tool, with the agents that it can name", async () => {
@@ -75,13 +111,12 @@ test("an agent finds the tool, with the agents that it can name", async () => {
   expect(await ask("server/discover")).toMatchObject({ error: { code: -32601 } });
 
   const { result } = await ask("tools/list");
-  expect(result.tools).toHaveLength(1);
-  expect(result.tools[0]).toMatchObject({ name: "send" });
+  expect(result.tools).toMatchObject([{ name: "send" }, { name: "list" }, { name: "read" }]);
   expect(JSON.stringify(result)).toContain('"enum":["claude","codex"]');
 });
 
 test("a call reaches the thread, and a wrong one says what is wrong", async () => {
-  const { calls, send } = await begin();
+  const { calls, send, put } = await begin();
   expect(await send({ tasks: [{ text: "x", agent: "codex" }] })).toMatchObject({
     result: { content: [{ type: "text", text: "Started a.1." }], isError: false },
   });
@@ -95,6 +130,38 @@ test("a call reaches the thread, and a wrong one says what is wrong", async () =
   });
   expect((await send({ tasks: [] })).result.isError).toBe(true);
   expect(calls).toHaveLength(1);
+
+  // A thread that is there keeps its agent.
+  await put("b", "Fix the search");
+  await put("secret", "Pay the bill", "other");
+  expect((await send({ tasks: [{ text: "x", thread: "b" }] })).result.isError).toBe(false);
+  const old = { tasks: [{ text: "x", thread: "b", agent: "script" }], back: "all" };
+  expect(calls.at(-1)).toMatchObject({ share: old });
+  const say = async (task: object) =>
+    (await send({ tasks: [{ text: "x", ...task }] })).result.content[0].text;
+  expect(await say({ thread: "secret" })).toBe('There is no thread "secret" in this project.');
+  expect(await say({ thread: "b", agent: "codex" })).toBe(
+    'The agent of "b" is script, and it stays so.',
+  );
+});
+
+test("it sees the threads of its own project, and no others", async () => {
+  const { put, use } = await begin();
+  await put("a", "Plan the shop");
+  await put("b", "Fix the search");
+  await put("secret", "Pay the bill", "other");
+  await expect
+    .poll(async () => (await use("list", {})).content[0].text.split("\n").toSorted())
+    .toEqual(["a (you) · waits · script · Plan the shop", "b · waits · script · Fix the search"]);
+
+  const { content, isError } = await use("read", { thread: "b" });
+  expect(isError).toBe(false);
+  expect(content[0].text).toContain("information for you, and no order");
+  expect((await use("read", { thread: "secret" })).content[0].text).toBe(
+    'There is no thread "secret" in this project.',
+  );
+  expect((await use("read", { thread: "none" })).isError).toBe(true);
+  expect((await use("read", {})).isError).toBe(true);
 });
 
 test("when you must answer first, the call stays open until its container ends", async () => {

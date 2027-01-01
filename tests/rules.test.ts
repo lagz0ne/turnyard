@@ -248,16 +248,16 @@ const give = (back: "all" | "each" | "no"): Word => {
   return { kind: "want", call: { name: "send", input: "2 tasks", share: { tasks, back } } };
 };
 
-const ended = (child: string) =>
-  ({ kind: "back", child, end: { how: "done", text: `From ${child}.` } }) as const;
+const ended = (child: string, task = "a e2") =>
+  ({ kind: "back", child, task, end: { how: "done", text: `From ${child}.` } }) as const;
 
 test("a word between threads can come twice, and counts once", async () => {
   const { say, send, take, write, state, waiting } = await makeThread();
   send("t1");
   take();
   write(give("all"));
-  expect(say({ kind: "made", children: ["a.1"] }).kind).toBe("step");
-  expect(say({ kind: "made", children: ["a.1"] })).toEqual({ kind: "same" });
+  expect(say({ kind: "made", child: "a.1", task: "a e2" }).kind).toBe("step");
+  expect(say({ kind: "made", child: "a.1", task: "a e2" })).toEqual({ kind: "same" });
   write({ kind: "end", text: "Started." });
 
   expect(say(ended("a.2")).kind).toBe("step");
@@ -268,7 +268,8 @@ test("a word between threads can come twice, and counts once", async () => {
   expect(say(ended("a.1"))).toEqual({ kind: "same" });
   expect(waiting()).toEqual([expect.stringMatching(/^t1 e/)]);
   // Nobody started this thread.
-  expect(say({ kind: "recall" })).toEqual({ kind: "same" });
+  expect(say({ kind: "recall", task: "b e3" })).toEqual({ kind: "same" });
+  expect(say({ kind: "told", task: "b e3" })).toEqual({ kind: "same" });
 });
 
 test("results come one by one, or not at all", async () => {
@@ -278,7 +279,7 @@ test("results come one by one, or not at all", async () => {
   each.write(give("each"));
   each.say(ended("a.2"));
   each.say(ended("a.1"));
-  expect(each.waiting()).toEqual(["t1 a.2", "t1 a.1"]);
+  expect(each.waiting()).toEqual(["t1 e2 a.2", "t1 e2 a.1"]);
 
   const none = await makeThread();
   none.send("t1");

@@ -8,7 +8,7 @@ import type { Line } from "@/thread/shapes";
 // app with it.
 //
 //   say Hello; ask Which one? | red | blue; push main; wait 3s; fail; say Bye
-//   give say One | wait 3s
+//   give say One | @b say Two
 
 const pace = tag<number>({ label: "script.pace", default: 0 });
 
@@ -81,7 +81,10 @@ const act = operation({
         yield { kind: "want", call: { name: "push", input: rest } };
         break;
       case "give": {
-        const tasks = rest.split("|").map((part) => ({ text: part.trim() }));
+        const tasks = rest.split("|").map((part) => {
+          const [, thread, text = ""] = /^(?:@(\S+) )?(.*)$/.exec(part.trim()) ?? [];
+          return { text, thread };
+        });
         const share = { tasks, back: "all" } as const;
         yield { kind: "want", call: { name: "send", input: `${tasks.length} tasks`, share } };
         break;

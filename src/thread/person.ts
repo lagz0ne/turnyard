@@ -2,9 +2,20 @@ import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { startShare } from "./family";
-import { EFFECT, WAITING } from "./numbers";
-import type { Body, Decision, InputOf, Question, Task, Thread, No, Same, Step } from "./shapes";
-import { awaits, isForParent, step } from "./view";
+import { EFFECT, KNOWN, WAITING } from "./numbers";
+import type {
+  Body,
+  Decision,
+  InputOf,
+  Order,
+  Question,
+  Task,
+  Thread,
+  No,
+  Same,
+  Step,
+} from "./shapes";
+import { awaits, orderOf, ordersOf, step } from "./view";
 
 // What a person, or a surface for that person, can say to a thread.
 
@@ -23,36 +34,77 @@ export const newThread = operation({
     lease: { n: 0, until: 0, wrote: 0 },
     account: input.account,
     // Its first save goes on from there.
-    saved: (input.origin ?? input.parent)?.save,
+    saved: (input.origin ?? input.order)?.save,
     origin: input.origin,
-    parent: input.parent,
+    parent: input.order && { thread: input.order.thread, save: input.order.save },
     waiting: [],
     paused: false,
     last: 0,
   }),
 });
 
+/** A task can need a thread that is there, or one that is not. */
+const wrongPlace = operation({
+  label: "thread.wrongPlace",
+  input: z.object({ thread: z.custom<Thread>(), input: z.custom<InputOf<"send">>() }),
+  run: (_, { input: { thread, input } }): string | undefined => {
+    const { origin, order, project } = input;
+    const isThere = thread.rev > 0;
+    if (order?.old) {
+      return isThere && thread.project === project
+        ? undefined
+        : `There is no thread "${thread.id}" in this project.`;
+    }
+
+    return isThere && (origin ?? order)
+      ? `"${thread.id}" is there already, and this needs a new thread.`
+      : undefined;
+  },
+});
+
+/** Why this thread cannot get this task. */
+const refusal = operation({
+  label: "thread.refusal",
+  input: z.object({ thread: z.custom<Thread>(), input: z.custom<InputOf<"send">>() }),
+  depends: { wrongPlace },
+  run: ({ wrongPlace }, { input }): string | undefined => {
+    const full = `This thread has ${WAITING} waiting tasks. That is the limit.`;
+    const isFull = input.thread.waiting.length >= WAITING;
+    return wrongPlace.run({ input }) ?? (isFull ? full : undefined);
+  },
+});
+
+/** Its work for other threads, with this one. What the others know already goes at some time. */
+const withOrder = operation({
+  label: "thread.withOrder",
+  input: z.object({ thread: z.custom<Thread>(), order: z.custom<Order>() }),
+  depends: { ordersOf },
+  run: ({ ordersOf }, { input: { thread, order } }): readonly Order[] => {
+    const had = ordersOf.run({ input: { thread } });
+    const kept = had.filter((one, i) => !one.told || i >= had.length - KNOWN);
+    return [...kept, order.old ? { ...order, save: thread.saved } : order];
+  },
+});
+
 /** Puts a task in the list. "Now" goes before each "next", and behind each other "now". */
 export const send = operation({
   label: "thread.send",
   input: z.object({ ...given, input: z.custom<InputOf<"send">>() }),
-  depends: { step },
-  run: ({ step }, { input: { thread, now, input } }): Decision => {
+  depends: { step, refusal, withOrder },
+  run: ({ step, refusal, withOrder }, { input: { thread, now, input } }): Decision => {
     if (input.had) return { kind: "same" };
-    if ((input.origin ?? input.parent) && thread.rev > 0) {
-      return { kind: "no", why: `"${thread.id}" is there already, and this needs a new thread.` };
-    }
-    if (thread.waiting.length >= WAITING) {
-      return { kind: "no", why: `This thread has ${WAITING} waiting tasks. That is the limit.` };
-    }
+    const why = refusal.run({ input: { thread, input } });
+    if (why !== undefined) return { kind: "no", why };
 
-    const { task } = input;
+    const { task, order } = input;
     const place = thread.waiting.filter((each) => each.how === "now").length;
     const waiting: Task[] =
       task.how === "now" ? thread.waiting.toSpliced(place, 0, task) : [...thread.waiting, task];
-    return step.run({
-      input: { thread: { ...thread, waiting, paused: false }, now, task: task.id },
-    });
+    // Your stop counts more than the work of another thread.
+    const next = order
+      ? { ...thread, orders: [...withOrder.run({ input: { thread, order } })] }
+      : { ...thread, paused: false };
+    return step.run({ input: { thread: { ...next, waiting }, now, task: task.id } });
   },
 });
 
@@ -201,19 +253,20 @@ export const answer = operation({
   },
 });
 
-/** The threads that it started stop too, and nothing comes back from them. */
+/** The threads that got work from it stop too, and nothing comes back from them. */
 const recallAll = operation({
   label: "thread.recallAll",
   input: z.object({
     thread: z.custom<Thread>(),
-    /** Only those that work for its parent. */
-    own: z.boolean(),
+    /** Only what it gave away for this work. */
+    order: z.optional(z.custom<Order>()),
   }),
-  depends: { isForParent },
-  run: ({ isForParent }, { input: { thread, own } }): Thread => ({
+  depends: { orderOf },
+  run: ({ orderOf }, { input: { thread, order } }): Thread => ({
     ...thread,
     groups: thread.groups?.map((group) => {
-      if (own && !isForParent.run({ input: { thread, task: group.task } })) return group;
+      const own = orderOf.run({ input: { thread, task: group.task } });
+      if (order && own?.task !== order.task) return group;
       const children = group.children.map((child) =>
         child.end ? child : { ...child, recalled: true },
       );
@@ -222,27 +275,30 @@ const recallAll = operation({
   }),
 });
 
-/** A stop with no turn for its parent. All work for the parent is over, and the parent hears it. */
+/** A stop of work that has no turn now. It is over, and the thread that gave it hears this. */
 const stopEarly = operation({
   label: "thread.stopEarly",
-  input: z.object(given),
-  depends: { step, isForParent },
-  run: ({ step, isForParent }, { input: { thread, now } }): Step => {
-    const { parent, saved } = thread;
-    if (!parent || parent.end) return step.run({ input: { thread, now } });
-
-    const mine = thread.waiting.filter(({ id }) =>
-      isForParent.run({ input: { thread, task: id } }),
-    );
+  input: z.object({ ...given, orders: z.custom<readonly Order[]>() }),
+  depends: { step, orderOf, ordersOf },
+  run: ({ step, orderOf, ordersOf }, { input: { thread, now, orders } }): Step => {
+    const names = orders.map(({ task }) => task);
+    const mine = thread.waiting.filter(({ id }) => {
+      const order = orderOf.run({ input: { thread, task: id } });
+      return order !== undefined && names.includes(order.task);
+    });
     const waiting = thread.waiting.filter((task) => !mine.includes(task));
-    const end = { how: "stopped", text: "", save: saved } as const;
+    const all = ordersOf.run({ input: { thread } }).map((order) => {
+      if (!names.includes(order.task)) return order;
+      const end = { how: "stopped", text: "", from: order.save, save: thread.saved } as const;
+      return { ...order, end };
+    });
     return step.run({
       input: {
         thread: {
           ...thread,
           waiting,
           paused: thread.paused && waiting.length > 0,
-          parent: { ...parent, end },
+          orders: all.length ? all : undefined,
         },
         now,
         bodies: mine.map(({ id }) => ({ kind: "close", task: id, end: "stopped", text: "" })),
@@ -252,20 +308,21 @@ const stopEarly = operation({
 });
 
 /** Ends the turn. The tasks behind it wait for "go on", or for a new task. So do the results of
- * the threads that it started. */
+ * the threads that got work from it. */
 export const stop = operation({
   label: "thread.stop",
   input: z.object({ ...given, input: z.custom<InputOf<"stop">>() }),
-  depends: { step, awaits, recallAll, stopEarly },
+  depends: { step, awaits, recallAll, stopEarly, ordersOf },
   run: (deps, { input: { thread: had, now, input } }): Step | Same => {
-    const { step, awaits, recallAll, stopEarly } = deps;
+    const { step, awaits, recallAll, stopEarly, ordersOf } = deps;
     const all = input.all === true && had.groups !== undefined;
-    const thread = all ? recallAll.run({ input: { thread: had, own: false } }) : had;
+    const thread = all ? recallAll.run({ input: { thread: had } }) : had;
     const { turn, waiting } = thread;
     const paused = waiting.length > 0 || awaits.run({ input: { thread } });
     if (!turn) {
       if (had.paused === paused && !all) return { kind: "same" };
-      return stopEarly.run({ input: { thread: { ...thread, paused }, now } });
+      const orders = ordersOf.run({ input: { thread } }).filter(({ end }) => !end);
+      return stopEarly.run({ input: { thread: { ...thread, paused }, now, orders } });
     }
 
     const text = turn.effect
@@ -281,25 +338,46 @@ export const stop = operation({
   },
 });
 
-/** Its parent stopped it. What you told it yourself stays. */
+/** The thread that gave this work stopped it. All other tasks stay. */
 export const recall = operation({
   label: "thread.recall",
   input: z.object({ ...given, input: z.custom<InputOf<"recall">>() }),
-  depends: { stop, stopEarly, recallAll, isForParent },
-  run: (deps, { input: { thread: had, now } }): Step | Same => {
-    const { stop, stopEarly, recallAll, isForParent } = deps;
-    if (!had.parent || had.parent.end) return { kind: "same" };
+  depends: { stop, stopEarly, recallAll, orderOf, ordersOf },
+  run: (deps, { input: { thread: had, now, input } }): Step | Same => {
+    const { stop, stopEarly, recallAll, orderOf, ordersOf } = deps;
+    const order = ordersOf.run({ input: { thread: had } }).find(({ task }) => task === input.task);
+    if (!order || order.end) return { kind: "same" };
 
-    const thread = recallAll.run({ input: { thread: had, own: true } });
+    const thread = recallAll.run({ input: { thread: had, order } });
     const { turn } = thread;
-    const isMine = (task: string) => isForParent.run({ input: { thread, task } });
-    if (!turn || !isMine(turn.task.id)) return stopEarly.run({ input: { thread, now } });
+    const isMine = (task: string) => orderOf.run({ input: { thread, task } })?.task === order.task;
+    if (!turn || !isMine(turn.task.id)) {
+      return stopEarly.run({ input: { thread, now, orders: [order] } });
+    }
 
     // Results that wait for this turn are for nobody now.
     const waiting = thread.waiting.filter(({ id }) => !isMine(id));
-    return stop.run({
+    const said = stop.run({
       input: { thread: { ...thread, waiting }, now, input: { kind: "stop" } },
     });
+    // A thread that had its own work before goes on with it.
+    if (said.kind === "same" || !order.old) return said;
+    return { ...said, thread: { ...said.thread, paused: had.paused } };
+  },
+});
+
+/** The thread that gave this work knows its end. */
+export const told = operation({
+  label: "thread.told",
+  input: z.object({ ...given, input: z.custom<InputOf<"told">>() }),
+  depends: { step, ordersOf },
+  run: ({ step, ordersOf }, { input: { thread, now, input } }): Step | Same => {
+    const had = ordersOf.run({ input: { thread } });
+    const order = had.find(({ task }) => task === input.task);
+    if (!order?.end || order.told) return { kind: "same" };
+
+    const orders = had.map((one) => (one === order ? { ...one, told: true } : one));
+    return step.run({ input: { thread: { ...thread, orders }, now, tell: false } });
   },
 });
 

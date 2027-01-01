@@ -81,7 +81,10 @@ test("when its container breaks, the next run says what is lost, and goes on", s
   // It can do each command again: what it did last may not be in its session yet.
   const once = (name: string) => `test -e ${name} || (touch ${name} && sleep 50)`;
   const works = send("a", `back ${once("beside")}; run ${once("begins")}; say Bye`);
-  await expect.poll(() => readdir(folder("a")).catch(() => []), slow).toContain("begins");
+  // Both have begun: one that has not would sleep in the next try.
+  await expect
+    .poll(() => readdir(folder("a")).catch(() => []), slow)
+    .toEqual(expect.arrayContaining(["beside", "begins"]));
   breakPlace(house.home);
 
   const { code, out } = await works;

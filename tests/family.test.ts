@@ -97,7 +97,10 @@ test("two threads work at the same time, and one task brings both results", asyn
 
   // Each child starts from the files that its parent had.
   expect(await state("a.1")).toMatchObject({
-    parent: { thread: "a", depth: 1, save: "a1", end: { how: "done", text: "Done." } },
+    parent: { thread: "a", save: "a1" },
+    orders: [
+      { thread: "a", depth: 1, save: "a1", told: true, end: { how: "done", text: "Done." } },
+    ],
   });
   expect((await state("a.1"))?.saved).toContain("a1+");
   expect((await state("a"))?.groups).toBeUndefined();
@@ -114,7 +117,7 @@ test("you say yes once for all of them, or no", async () => {
   expect(await rest()).toBe(true);
   expect((await state("a"))?.question).toMatchObject({
     about: "may",
-    ask: "May it start 2 threads?\n\n1. script: say two\n\n2. script: say three",
+    ask: "May it give work to 2 threads?\n\n1. new, script: say two\n\n2. new, script: say three",
   });
   expect(await rows()).toHaveLength(1);
 
@@ -124,7 +127,9 @@ test("you say yes once for all of them, or no", async () => {
 
   await send("a", "a2", "give say four");
   expect(await rest()).toBe(true);
-  expect((await state("a"))?.question?.ask).toBe("May it start a thread?\n\n1. script: say four");
+  expect((await state("a"))?.question?.ask).toBe(
+    "May it give work to a thread?\n\n1. new, script: say four",
+  );
   await answer("a", "no");
   expect(await rest()).toBe(true);
   expect(await rows()).toHaveLength(3);
@@ -136,7 +141,7 @@ test("a project can start none, and there are limits", async () => {
   await no.send("a", "a1", "give say two");
   expect(await no.rest()).toBe(true);
   expect(await no.bodies("a")).toContainEqual(
-    expect.objectContaining({ end: "refused", text: "This project starts no threads." }),
+    expect.objectContaining({ end: "refused", text: expect.stringContaining("gives work") }),
   );
 
   const { send, rest, bodies, rows } = await family();
@@ -156,7 +161,7 @@ test("a project can start none, and there are limits", async () => {
     "b.1.1.1",
   ]);
   expect(await bodies("b.1.1.1")).toContainEqual(
-    expect.objectContaining({ end: "refused", text: expect.stringContaining("3 deep") }),
+    expect.objectContaining({ end: "refused", text: expect.stringContaining("3 threads deep") }),
   );
   // Each one is done for its parent only after its own results.
   for (const id of ["b", "b.1", "b.1.1"]) expect(results(await bodies(id))).toHaveLength(1);
@@ -177,10 +182,87 @@ test("a stop is for one thread, or for its threads too", async () => {
   await all.tell("a", { kind: "stop", all: true });
   expect(await all.rest()).toBe(true);
   for (const id of ["a.1", "a.2", "a.2.1"]) {
-    expect((await all.state(id))?.parent?.end, id).toMatchObject({ how: "stopped" });
+    expect((await all.state(id))?.orders?.[0]?.end, id).toMatchObject({ how: "stopped" });
   }
   // You stopped them, so nothing comes back to the agent.
   expect(results(await all.bodies("a"))).toEqual([]);
+});
+
+test("a thread that is there already gets work, from two others", async () => {
+  const { send, rest, state, bodies, rows } = await family();
+  await send("c", "c1", "say here");
+  expect(await rest()).toBe(true);
+  const before = (await state("c"))?.saved;
+
+  await send("a", "a1", "give @c wait 2s");
+  await send("b", "b1", "give @c say for b | say new");
+  await send("c", "c2", "say mine");
+  expect(await rest()).toBe(true);
+
+  expect((await rows()).map(({ id }) => id).toSorted()).toEqual(["a", "b", "b.1", "c"]);
+  expect(closes(await bodies("c"))).toHaveLength(4);
+  const [fromA, ...more] = results(await bodies("a"));
+  expect(more).toEqual([]);
+  expect(fromA?.results).toEqual(["c"]);
+  // Only what changed since the work came.
+  expect(fromA?.text).toContain(`git diff --binary ${before} `);
+  expect(results(await bodies("b"))).toMatchObject([{ results: ["c", "b.1"] }]);
+  const tasks = (await bodies("c")).flatMap((body) => (body.kind === "task" ? [body.task] : []));
+  expect(
+    tasks
+      .filter(({ other }) => other)
+      .map(({ by }) => by)
+      .toSorted(),
+  ).toEqual(["a", "b"]);
+});
+
+test("a stop takes back only its own work", async () => {
+  const { world, send, rest, state, tell, runs, bodies } = await family();
+  await send("c", "c1", "say here");
+  expect(await rest()).toBe(true);
+  await send("a", "a1", "give @c wait 600s");
+  expect(await runs("c")).toBe(true);
+  await send("c", "c2", "say mine");
+  await send("b", "b1", "give @c say for b");
+  await world.settle();
+  await tell("a", { kind: "stop", all: true });
+  expect(await rest()).toBe(true);
+
+  const said = closes(await bodies("c")).map((one) => one.split(" ").at(-1));
+  expect(said).toEqual(["done", "stopped", "done", "done"]);
+  expect(results(await bodies("b"))).toHaveLength(1);
+  expect(results(await bodies("a"))).toEqual([]);
+
+  // Your own stop of that thread counts more than new work for it.
+  await send("c", "c3", "wait 600s");
+  expect(await runs("c")).toBe(true);
+  await send("c", "c4", "say later");
+  await tell("c", { kind: "stop" });
+  await send("b", "b2", "give @c say again");
+  await world.settle();
+  expect((await state("c"))?.paused).toBe(true);
+  expect((await state("c"))?.turn).toBeUndefined();
+  await tell("c", { kind: "go" });
+  expect(await rest()).toBe(true);
+  expect(results(await bodies("b"))).toHaveLength(2);
+});
+
+test("work that no thread can get", async () => {
+  const { send, rest, bodies } = await family();
+  const refused = async (id: string) =>
+    (await bodies(id)).flatMap((body) =>
+      body.kind === "outcome" && body.end === "refused" ? [body.text] : [],
+    );
+
+  await send("a", "a1", "give @a say me; give @b say one | @b say two; give @none say x");
+  expect(await rest()).toBe(true);
+  expect(await refused("a")).toEqual([
+    "This is your own thread.",
+    "Give a thread one task at a time.",
+  ]);
+  expect(results(await bodies("a"))).toMatchObject([
+    { text: expect.stringContaining('There is no thread "none" in this project.') },
+  ]);
 });
 
 test("someone else has a thread with that name", async () => {
@@ -196,12 +278,24 @@ test("someone else has a thread with that name", async () => {
 });
 
 describe("a cut at each call: each thread starts once, and comes back once", () => {
-  const story = async (stop: boolean, cut?: (call: number) => Cut | undefined) => {
+  const ways = {
+    new: { names: ["a.1", "a.2"], before: [], script: "give say two | wait 5s", had: 0 },
+    old: { names: ["b", "c"], before: ["b", "c"], script: "give @b say two | @c wait 5s", had: 1 },
+  } as const;
+
+  const story = async (
+    stop: boolean,
+    way: keyof typeof ways,
+    cut?: (call: number) => Cut | undefined,
+  ) => {
     const { world, send, rest, runs, tell, bodies, rows } = await family({ cut });
 
-    await send("a", "a1", "give say two | wait 5s");
+    const { names, before, script, had } = ways[way];
+    for (const id of before) await send(id, `${id}1`, "say here");
+    await rest();
+    await send("a", "a1", script);
     if (stop) {
-      await runs("a.2");
+      await runs(names[1]);
       await tell("a", { kind: "stop", all: true });
       await world.settle();
       await tell("a", { kind: "go" });
@@ -210,19 +304,25 @@ describe("a cut at each call: each thread starts once, and comes back once", () 
     const rested = await rest();
     const ids = (await rows()).map(({ id }) => id).toSorted();
     const all = await bodies("a");
-    const children = [closes(await bodies("a.1")).length, closes(await bodies("a.2")).length];
+    const children: number[] = [];
+    for (const id of names) children.push(closes(await bodies(id)).length - had);
     return { rested, ids, children, calls: world.calls(), back: results(all).length, all };
   };
 
   test.each(["before", "after", "dies"] as const)("%s", { timeout: 120_000 }, async (cut) => {
-    for (const stop of [false, true]) {
-      const { calls } = await story(stop);
+    for (const [stop, way] of [
+      [false, "new"],
+      [true, "new"],
+      [false, "old"],
+      [true, "old"],
+    ] as const) {
+      const { calls } = await story(stop, way);
 
       for (let at = 1; at <= calls; at += 1) {
-        const got = await story(stop, (call) => (call === at ? cut : undefined));
-        expect(got, `${cut} at ${at}`).toMatchObject({
+        const got = await story(stop, way, (call) => (call === at ? cut : undefined));
+        expect(got, `${cut} at ${at}, ${way}`).toMatchObject({
           rested: true,
-          ids: ["a", "a.1", "a.2"],
+          ids: ["a", ...ways[way].names],
           children: [1, 1],
           back: stop ? 0 : 1,
         });

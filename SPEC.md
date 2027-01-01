@@ -565,6 +565,7 @@ acp({
 - **Child thread:** its own folder, agent and place. You can talk to it directly.
 - An agent can start several children at once. You see the whole list and say yes once.
 - When the last child is done, the parent gets one task with all results, and can bring in their files.
+- **A thread that is there already can get work too,** from one thread or from several. So one thread can lead the others.
 
 <details><summary>Exact: children and limits</summary>
 
@@ -574,6 +575,8 @@ send({
     { agent: "codex",
       text: "Fix the API" },
     { text: "Fix the page" },
+    { thread: "shop-docs",
+      text: "Write it down" },
   ],
   back: "all", // or "each", "no"
 })
@@ -583,11 +586,14 @@ send({
 - It answers at once with the names. The parent does not wait in its run, so parents can never fill all places.
 - The parent writes the group in its own lines first. Then the outbox makes the threads.
 - A child starts from the save of the parent. Its question shows the parent's name.
+- A thread that is there already keeps its agent, its files and its words. It must be of the same project. Its agent hears that another agent wrote the task, and that your words in this thread count more.
+- Each work has its own name and its own end. The files in the result are only what changed since the work came.
+- When you stopped a thread, new work from another thread does not start it. It waits until you say "go on".
 - A result, a fault and a stop all count as an end, once for each child. A child that gave work away itself has its end when its own results came in.
 - The files of a child stay in its save. The parent gets the Git command that brings them in, so it can solve what does not fit.
 - The results are information, never your yes.
 - A project says if children start with your yes, always, or never. A child gets no right that its parent does not have.
-- "Stop" has two buttons: this thread, or all. With "all", no result comes back. A child that was not made yet is made as stopped.
+- "Stop" has two buttons: this thread, or all. With "all", the work that it gave stops too, and no result comes back. Other work in those threads goes on. A child that was not made yet is made as stopped.
 - After the agent's last words, background work has 10 minutes. Then the host stops it.
 - When the agent asks you something, its background work stops, because its container ends. A subagent of Claude Code cannot ask; one of another agent asks in the parent thread. The tokens of subagents count for the turn.
 - If a host dies, subagents and commands are gone, and the next run tells the agent. If an agent does not report its subagents, we do not guess.

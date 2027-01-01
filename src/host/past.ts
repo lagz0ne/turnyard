@@ -31,24 +31,24 @@ export const linesAfter = operation({
   },
 });
 
-/** One line, as the agent reads it. None: it does not need it. */
-const wordsOf = operation({
+/** One line, as an agent reads it. `who` worked in the thread. None: nobody needs it. */
+export const wordsOf = operation({
   label: "past.wordsOf",
-  input: z.object({ body: z.custom<Body>() }),
-  run: (_, { input: { body } }) => {
+  input: z.object({ body: z.custom<Body>(), who: z.string() }),
+  run: (_, { input: { body, who } }) => {
     switch (body.kind) {
       case "task":
         return `${body.task.results ? "Results" : "Person"}: ${body.task.text}`;
       case "text":
-        return `You: ${body.text}`;
+        return `${who}: ${body.text}`;
       case "did":
-        return `You ran ${body.name}: ${body.input.slice(0, SHOWN)}`;
+        return `${who} ran ${body.name}: ${body.input.slice(0, SHOWN)}`;
       case "question":
-        return `You asked: ${body.question.ask}`;
+        return `${who} asked: ${body.question.ask}`;
       case "answer":
         return `Person: ${body.value}`;
       case "close":
-        return body.text && `You: ${body.text}`;
+        return body.text && `${who}: ${body.text}`;
       case "run":
       case "session":
       case "work":
@@ -81,7 +81,9 @@ export const pastOf = operation({
     const from = turn?.from ?? Infinity;
     const old = [...before, ...own.filter(({ n, body }) => n < from || body.kind !== "task")];
 
-    const all = old.flatMap(({ body }) => wordsOf.run({ input: { body } }) || []).join("\n\n");
+    const all = old
+      .flatMap(({ body }) => wordsOf.run({ input: { body, who: "You" } }) || [])
+      .join("\n\n");
     return all.length > MOST ? `(The start is left out.)\n${all.slice(-MOST)}` : all;
   },
 });

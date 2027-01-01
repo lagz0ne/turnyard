@@ -14,6 +14,8 @@ export const taskShape = z.object({
   at: z.number(),
   /** It waits until this time. */
   notBefore: z.optional(z.number()),
+  /** An agent of another thread sent it to this one, which was there already. */
+  other: z.optional(z.boolean()),
   /** It has the results of these threads, and no words of a person. */
   results: z.optional(z.array(z.string())),
   /** Bring the work of this thread in first. The save is fixed when the task is sent. */
@@ -29,7 +31,7 @@ export const taskShape = z.object({
 
 export type Task = z.infer<typeof taskShape>;
 
-/** Work that an agent gives to new threads. */
+/** Work that an agent gives to other threads. */
 export const shareShape = z.object({
   tasks: z
     .array(
@@ -38,6 +40,8 @@ export const shareShape = z.object({
         text: z.string().check(z.minLength(1)),
         /** None: the same agent. */
         agent: z.optional(z.string()),
+        /** A thread that is there already. None: a new one. */
+        thread: z.optional(z.string()),
       }),
     )
     .check(z.minLength(1)),
@@ -47,11 +51,12 @@ export const shareShape = z.object({
 
 export type Share = z.infer<typeof shareShape>;
 
-/** How the work of a thread ended that another one started. */
+/** How the work ended that another thread gave. */
 const endShape = z.object({
   how: z.enum(["done", "stopped", "skipped", "dropped", "failed"]),
   text: z.string(),
-  /** Its files at that time. */
+  /** Its files when the work came, and at the end. */
+  from: z.optional(z.string()),
   save: z.optional(z.string()),
 });
 
@@ -62,7 +67,9 @@ const childShape = z.object({
   id: z.string(),
   agent: z.string(),
   text: z.string(),
-  /** Its thread is there. */
+  /** It was there before this work. */
+  old: z.optional(z.boolean()),
+  /** It has the work. */
   made: z.boolean(),
   /** You stopped it together with this thread. */
   recalled: z.optional(z.boolean()),
@@ -71,29 +78,44 @@ const childShape = z.object({
 
 export type Child = z.infer<typeof childShape>;
 
-/** Threads that were started together. */
+/** Threads that got work together. */
 const groupShape = z.object({
   id: z.string(),
   /** The task in which they started. */
   task: z.string(),
   back: shareShape.shape.back,
-  /** They start from these files. */
+  /** 1: a person wrote the task. */
+  depth: z.optional(z.number()),
+  /** New ones start from these files. */
   save: z.optional(z.string()),
   children: z.array(childShape),
 });
 
 export type Group = z.infer<typeof groupShape>;
 
-/** The thread that started this one. */
-const parentShape = z.object({
+/** Work that came from another thread. */
+const orderShape = z.object({
   thread: z.string(),
-  /** The task that came from there. */
+  /** Its task here. */
   task: z.string(),
-  /** 1: a person wrote the task of its parent. */
+  /** 1: a person wrote the task in the other thread. */
   depth: z.number(),
+  /** The files when it came. */
   save: z.optional(z.string()),
-  /** Its result. The parent hears it, once. */
+  /** This thread was there before. */
+  old: z.optional(z.boolean()),
+  /** How it ended. The other thread hears it, once. */
   end: z.optional(endShape),
+  /** The other thread heard it. */
+  told: z.optional(z.boolean()),
+});
+
+export type Order = z.infer<typeof orderShape>;
+
+/** The thread that started this one. Before 0.15.0, its work was here too. */
+const parentShape = z.object({
+  ...z.partial(orderShape).shape,
+  thread: z.string(),
 });
 
 export type Parent = z.infer<typeof parentShape>;
@@ -317,6 +339,8 @@ export const threadShape = z.object({
   origin: z.optional(originShape),
   /** The thread that started it. */
   parent: z.optional(parentShape),
+  /** The work that other threads gave it: all that is open, and the last ones that ended. */
+  orders: z.optional(z.array(orderShape)),
   /** The threads that it started, until the last one of a group is done. */
   groups: z.optional(z.array(groupShape)),
   /** How many threads it ever started: each one gets a number. */
@@ -392,7 +416,8 @@ export type Input =
       readonly project: string;
       readonly agent: string;
       readonly origin?: Origin | undefined;
-      readonly parent?: Parent | undefined;
+      /** Another thread gives this work. */
+      readonly order?: Order | undefined;
       /** The account of its parent. */
       readonly account?: string | undefined;
     }
@@ -433,11 +458,13 @@ export type Input =
     }
   /** Is a time over? */
   | { readonly kind: "look" }
-  // The server, between a thread and the ones that it started.
-  | { readonly kind: "made"; readonly children: readonly string[] }
-  | { readonly kind: "back"; readonly child: string; readonly end: End }
-  /** Its parent stopped it. */
-  | { readonly kind: "recall" };
+  // The server, between a thread that gives work and one that gets it. `task`: the name of this work.
+  | { readonly kind: "made"; readonly child: string; readonly task: string }
+  | { readonly kind: "back"; readonly child: string; readonly task: string; readonly end: End }
+  /** The thread that gave this work stopped it. */
+  | { readonly kind: "recall"; readonly task: string }
+  /** The thread that gave this work knows its end. */
+  | { readonly kind: "told"; readonly task: string };
 
 export type InputOf<K extends Input["kind"]> = Extract<Input, { kind: K }>;
 

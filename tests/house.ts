@@ -231,7 +231,26 @@ export const makeHouse = async (
   const plans = codexPlan({ program: second.load, env: { ...machine, ...options.codex } });
   const signIns = accounts({ dir: join(home, "accounts"), enter: plans.enter, pass: plans.pass });
   const payer = payers({ project: work.find, signIn: signIns.read });
-  const own = tools({ agents: payer.agents, wish: wanted.tell });
+  const core = harness({
+    threads: store.threads,
+    queue: store.queue,
+    timers: store.timers,
+    limits: store.limits,
+    list: store.list,
+    live: here.live,
+    acts: [outside.act, origin.act],
+    hosts: { box: 1 },
+    agent: usual,
+    rule: work.rule,
+    choose: payer.choose,
+  });
+  const own = tools({
+    agents: payer.agents,
+    wish: wanted.tell,
+    find: core.find,
+    state: core.state,
+    read: core.read,
+  });
   const way = join(home, "gate");
   const watched = gate({
     dir: way,
@@ -273,19 +292,6 @@ export const makeHouse = async (
   const slowly = lateKit({ load: program.load, by: options.slowWords });
   const coder = claude({ box: inside.open, kit: slowly.load, linger: options.linger });
   const other = codex({ box: inside.open, program: second.load });
-  const core = harness({
-    threads: store.threads,
-    queue: store.queue,
-    timers: store.timers,
-    limits: store.limits,
-    list: store.list,
-    live: here.live,
-    acts: [outside.act, origin.act],
-    hosts: { box: 1 },
-    agent: usual,
-    rule: work.rule,
-    choose: payer.choose,
-  });
   const box = host({
     name: "box",
     agents: [player.work, coder.work, other.work],

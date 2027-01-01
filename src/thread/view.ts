@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 import type { Row } from "@/stores/slots";
 
 import { RESULT } from "./numbers";
-import type { Body, Child, Effect, Step, Task, Thread } from "./shapes";
+import type { Body, Child, Effect, End, Order, Step, Task, Thread } from "./shapes";
 
 // What the state of a thread means. Each one only reads.
 
@@ -57,7 +57,7 @@ export const atRest = operation({
     !thread.turn && !thread.waiting.length && thread.lease.host === undefined,
 });
 
-/** The threads that it started, and that still work. */
+/** The threads that got work from it, and that still do it. */
 export const childrenOf = operation({
   label: "thread.childrenOf",
   input: z.object({ thread: z.custom<Thread>() }),
@@ -89,62 +89,95 @@ export const rowOf = operation({
   },
 });
 
-/** It is the task of its parent, or one with results for that task. */
-export const isForParent = operation({
-  label: "thread.isForParent",
-  input: z.object({ thread: z.custom<Thread>(), task: z.string() }),
-  run: (_, { input: { thread, task } }) => {
-    const first = thread.parent?.task;
-    return first !== undefined && (task === first || task.startsWith(`${first} `));
+/** All work that came from other threads, the oldest first. */
+export const ordersOf = operation({
+  label: "thread.ordersOf",
+  input: z.object({ thread: z.custom<Thread>() }),
+  run: (_, { input: { thread } }): readonly Order[] => {
+    const { orders, parent } = thread;
+    if (orders || parent?.task === undefined) return orders ?? [];
+    return [{ ...parent, task: parent.task, depth: parent.depth ?? 1 }];
   },
 });
 
-/** Work for its parent is still to come: results that it waits for, or that wait for it. */
+/** The work that a task belongs to: it is this task, or one with results for it. None: a person
+ * sent it. */
+export const orderOf = operation({
+  label: "thread.orderOf",
+  input: z.object({ thread: z.custom<Thread>(), task: z.string() }),
+  depends: { ordersOf },
+  run: ({ ordersOf }, { input: { thread, task } }): Order | undefined =>
+    ordersOf
+      .run({ input: { thread } })
+      .find((order) => task === order.task || task.startsWith(`${order.task} `)),
+});
+
+/** More of this work is still to come: results that it waits for, or that wait for it. */
 const hasMore = operation({
   label: "thread.hasMore",
-  input: z.object({ thread: z.custom<Thread>() }),
-  depends: { isForParent },
-  run: ({ isForParent }, { input: { thread } }) => {
+  input: z.object({ thread: z.custom<Thread>(), order: z.custom<Order>() }),
+  depends: { orderOf },
+  run: ({ orderOf }, { input: { thread, order } }) => {
     const { groups = [], waiting } = thread;
     const open = groups.filter((group) => group.back !== "no").map((group) => group.task);
-    return [...open, ...waiting.map(({ id }) => id)].some((task) =>
-      isForParent.run({ input: { thread, task } }),
+    return [...open, ...waiting.map(({ id }) => id)].some(
+      (task) => orderOf.run({ input: { thread, task } })?.task === order.task,
     );
   },
 });
 
 type Close = Extract<Body, { kind: "close" }>;
 
-/** What its parent hears about the end of its work. */
+/** What the other thread hears about the end of its work. */
 const endOf = operation({
   label: "thread.endOf",
-  input: z.object({ thread: z.custom<Thread>(), close: z.custom<Close>() }),
-  run: (_, { input: { thread, close } }) => {
+  input: z.object({
+    thread: z.custom<Thread>(),
+    order: z.custom<Order>(),
+    close: z.custom<Close>(),
+  }),
+  run: (_, { input: { thread, order, close } }): End => {
     const { saved, unsaved } = thread;
     const long = close.text.length > RESULT;
     const text = long ? `${close.text.slice(0, RESULT)}\n(The rest is cut.)` : close.text;
-    if (!unsaved) return { how: close.end, text, save: saved };
+    if (!unsaved) return { how: close.end, text, from: order.save, save: saved };
     return { how: close.end, text: `${text}\n\n(Its files could not be saved.)`.trim() };
   },
 });
 
-/** When all work for its parent is over, the thread keeps its result for it. */
-const withEnd = operation({
-  label: "thread.withEnd",
-  input: z.object({ thread: z.custom<Thread>(), bodies: z.custom<readonly Body[]>() }),
-  depends: { isForParent, hasMore, endOf },
-  run: ({ isForParent, hasMore, endOf }, { input: { thread, bodies } }): Thread => {
-    const { parent } = thread;
-    if (!parent || parent.end) return thread;
+/** This work with its end, when one of these lines ends it. */
+const closed = operation({
+  label: "thread.closed",
+  input: z.object({
+    thread: z.custom<Thread>(),
+    order: z.custom<Order>(),
+    bodies: z.custom<readonly Body[]>(),
+  }),
+  depends: { orderOf, hasMore, endOf },
+  run: ({ orderOf, hasMore, endOf }, { input: { thread, order, bodies } }): Order => {
+    if (order.end) return order;
 
     const close = bodies
       .filter((body) => body.kind === "close")
-      .findLast(({ task }) => isForParent.run({ input: { thread, task } }));
-    if (!close) return thread;
-    if (close.end === "done" && hasMore.run({ input: { thread } })) return thread;
+      .findLast(({ task }) => orderOf.run({ input: { thread, task } })?.task === order.task);
+    if (!close) return order;
+    if (close.end === "done" && hasMore.run({ input: { thread, order } })) return order;
+    return { ...order, end: endOf.run({ input: { thread, order, close } }) };
+  },
+});
 
-    const end = endOf.run({ input: { thread, close } });
-    return { ...thread, parent: { ...parent, end } };
+/** When all of some work is over, the thread keeps its result for the one that gave it. */
+const withEnds = operation({
+  label: "thread.withEnds",
+  input: z.object({ thread: z.custom<Thread>(), bodies: z.custom<readonly Body[]>() }),
+  depends: { ordersOf, closed },
+  run: ({ ordersOf, closed }, { input: { thread, bodies } }): Thread => {
+    const had = ordersOf.run({ input: { thread } });
+    if (had.every(({ end }) => end)) return thread;
+    return {
+      ...thread,
+      orders: had.map((order) => closed.run({ input: { thread, order, bodies } })),
+    };
   },
 });
 
@@ -159,11 +192,11 @@ export const step = operation({
     task: z.optional(z.string()),
     act: z.optional(z.custom<Effect>()),
   }),
-  depends: { withEnd },
-  run: ({ withEnd }, { input: { thread, now, bodies = [], tell = true, task, act } }): Step => ({
+  depends: { withEnds },
+  run: ({ withEnds }, { input: { thread, now, bodies = [], tell = true, task, act } }): Step => ({
     kind: "step",
     thread: {
-      ...withEnd.run({ input: { thread, bodies } }),
+      ...withEnds.run({ input: { thread, bodies } }),
       rev: thread.rev + 1,
       last: thread.last + bodies.length,
     },

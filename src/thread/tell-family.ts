@@ -4,22 +4,21 @@ import { z } from "zod/mini";
 import { threadsSlot } from "@/stores/slots";
 
 import { change } from "./change";
-import type { Child, Group, Input, InputOf, Thread } from "./shapes";
+import type { Child, Group, InputOf, Thread } from "./shapes";
+import { ordersOf } from "./view";
 
-// Between a thread and the ones that it started. Each letter can come twice: the second one changes
-// nothing. So a server that stops in the middle sends all of them again.
+// Between a thread and the ones that get work from it. Each letter can come twice: the second one
+// changes nothing. So a server that stops in the middle sends all of them again.
 
 /** What one thread says to another one. */
 export type Letter = {
   readonly to: string;
-  readonly input: Input;
-  /** It makes the thread of this child. */
-  readonly makes?: true;
+  readonly input: InputOf<"send"> | InputOf<"recall"> | InputOf<"back">;
 };
 
-/** Makes the thread of a child. */
-const make = operation({
-  label: "family.make",
+/** Gives the work to its thread, and makes this thread when it is new. */
+const give = operation({
+  label: "family.give",
   input: z.object({
     thread: z.custom<Thread>(),
     group: z.custom<Group>(),
@@ -27,21 +26,20 @@ const make = operation({
     now: z.number(),
   }),
   run: (_, { input: { thread, group, child, now } }): Letter => {
-    const { id, text, agent } = child;
+    const { id, text, agent, old } = child;
     const task = `${thread.id} ${group.id}`;
-    const depth = (thread.parent?.depth ?? 0) + 1;
+    const { depth = 1, save } = group;
     return {
       to: id,
-      makes: true,
       input: {
         kind: "send",
-        task: { id: task, by: thread.id, text, how: "next", at: now },
+        task: { id: task, by: thread.id, text, how: "next", at: now, other: old },
         had: false,
         project: thread.project,
         agent,
         // Another agent cannot use it.
         account: agent === thread.agent ? thread.account : undefined,
-        parent: { thread: thread.id, task, depth, save: group.save },
+        order: { thread: thread.id, task, depth, save, old },
       },
     };
   },
@@ -51,36 +49,52 @@ const make = operation({
 export const lettersOf = operation({
   label: "family.lettersOf",
   input: z.object({ thread: z.custom<Thread>(), now: z.number() }),
-  depends: { make },
-  run: ({ make }, { input: { thread, now } }): Letter[] => {
-    const { id, groups = [], parent } = thread;
+  depends: { give, ordersOf },
+  run: ({ give, ordersOf }, { input: { thread, now } }): Letter[] => {
+    const { id, groups = [] } = thread;
     const open = groups.flatMap((group) =>
       group.children.filter((child) => !child.end).map((child) => ({ group, child })),
     );
 
-    const makes = open
+    const gives = open
       .filter(({ child }) => !child.made)
-      .map(({ group, child }) => make.run({ input: { thread, group, child, now } }));
+      .map(({ group, child }) => give.run({ input: { thread, group, child, now } }));
     const recalls = open
       .filter(({ child }) => child.recalled)
-      .map(({ child }): Letter => ({ to: child.id, input: { kind: "recall" } }));
-
-    const end = parent?.end;
-    const back: Letter[] = end
-      ? [{ to: parent.thread, input: { kind: "back", child: id, end } }]
-      : [];
-    return [...makes, ...recalls, ...back];
+      .map(({ group, child }): Letter => {
+        return { to: child.id, input: { kind: "recall", task: `${id} ${group.id}` } };
+      });
+    const backs = ordersOf
+      .run({ input: { thread } })
+      .flatMap(({ thread: to, task, end, told }): Letter[] =>
+        end && !told ? [{ to, input: { kind: "back", child: id, task, end } }] : [],
+      );
+    return [...gives, ...recalls, ...backs];
   },
 });
 
-/** What the thread hears after it made a child. Someone else can have a thread with this name. */
+/** What the thread writes down after its letter. Someone else can have a thread with this name. */
 export const heardOf = operation({
   label: "family.heardOf",
-  input: z.object({ child: z.string(), why: z.optional(z.string()) }),
-  run: (_, { input: { child, why } }): InputOf<"made"> | InputOf<"back"> =>
-    why === undefined
-      ? { kind: "made", children: [child] }
-      : { kind: "back", child, end: { how: "failed", text: why } },
+  input: z.object({ letter: z.custom<Letter>(), why: z.optional(z.string()) }),
+  run: (
+    _,
+    { input: { letter, why } },
+  ): InputOf<"made"> | InputOf<"back"> | InputOf<"told"> | undefined => {
+    const { to, input } = letter;
+    switch (input.kind) {
+      case "send": {
+        const task = input.task.id;
+        return why === undefined
+          ? { kind: "made", child: to, task }
+          : { kind: "back", child: to, task, end: { how: "failed", text: why } };
+      }
+      case "back":
+        return { kind: "told", task: input.task };
+      case "recall":
+        return undefined;
+    }
+  },
 });
 
 /** Sends the letters of a thread. */
@@ -92,16 +106,16 @@ export const tellFamily = operation({
     const { threads, lettersOf, heardOf, change } = deps;
     const now = clock.currentTimeMillis();
 
-    for (const { to, input, makes } of lettersOf.run({ input: { thread, now } })) {
+    for (const letter of lettersOf.run({ input: { thread, now } })) {
+      const { to, input } = letter;
       const had = input.kind === "send" && (await threads.has({ id: to, task: input.task.id }));
       const said = await change.run({
         input: { id: to, input: input.kind === "send" ? { ...input, had } : input },
       });
-      if (!makes) continue;
 
       const why = said.kind === "no" ? said.why : undefined;
-      const heard = heardOf.run({ input: { child: to, why } });
-      await change.run({ input: { id: thread.id, input: heard } });
+      const heard = heardOf.run({ input: { letter, why } });
+      if (heard) await change.run({ input: { id: thread.id, input: heard } });
     }
   },
 });

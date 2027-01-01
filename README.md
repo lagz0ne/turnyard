@@ -8,7 +8,7 @@ You write tasks. Coding agents do them, one at a time in each thread. What needs
 - The real Claude Code, in a container for each thread. A gate keeps your sign-in outside it, and a Git push waits for your yes.
 - The page for your phone.
 - Tasks from the issues of your GitHub repositories.
-- Child threads: an agent gives parts of its work to other agents, and gets their results.
+- An agent gives parts of its work to other agents, in new threads or old ones, and gets their results.
 
 See [SPEC.md](SPEC.md) for all steps.
 
@@ -176,6 +176,7 @@ turnyard send shop --wait \
 - **You see the list and say yes once.** Then they work at the same time, as `shop.1` and `shop.2`.
 - Each one has its own copy of the files, as they are at that moment. You can open it, talk to it and answer its questions.
 - **When all are done, `shop` gets one task with all results,** and a Git command for the files of each one. Until then it says "waits", and `--wait` waits too.
+- **It can also use the threads that are there.** An agent can list and read the threads of its project, and give them work. So one thread can lead the others: "Look what is still open in this project, and give each part to its thread."
 - "Stop all" on the page, or `turnyard stop shop --all`, stops them too. Then no result comes back.
 - A thread has at most 8 open ones, and they go at most 3 deep.
 
@@ -193,7 +194,7 @@ turnyard hosts --look
 | `hosts`      | What a container can reach over HTTPS. For another port: `"localhost:5432"`.       | `registry.npmjs.org` |
 | `base`       | What each new thread starts with: a command, and the files that name the packages. | only the code        |
 | `push`       | `git push` of an agent: `ask` you, `yes` or `no`.                                  | `ask`                |
-| `children`   | New threads that an agent starts: `ask` you, `yes` or `no`.                        | `ask`                |
+| `children`   | An agent gives work to other threads: `ask` you, `yes` or `no`.                    | `ask`                |
 | `image`      | Its container. Start your own `FROM turnyard`, so that it has what an agent needs. | `turnyard`           |
 
 - **Commands run without a question.** They run in the container of the thread, and the container ends with each run. The agent asks you only when it needs a decision.

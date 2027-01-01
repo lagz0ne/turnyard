@@ -3,7 +3,7 @@ import { z } from "zod/mini";
 
 import type { Row } from "@/stores/slots";
 import type { Body, Line, Thread } from "@/thread/shapes";
-import { awaits, isForParent } from "@/thread/view";
+import { awaits, orderOf } from "@/thread/view";
 
 // What is worth a message: a thread asks you something, or all its work is done. The work for
 // another thread is no news: that thread hears it, and tells you when all is done.
@@ -73,9 +73,9 @@ const isBusy = operation({
 const newsIn = operation({
   label: "messages.newsIn",
   input: z.object({ thread: z.custom<Thread>(), lines: z.custom<readonly Line[]>() }),
-  depends: { cut, wordsOf, isBusy, isForParent },
+  depends: { cut, wordsOf, isBusy, orderOf },
   run: (deps, { input: { thread, lines } }): News | undefined => {
-    const { cut, wordsOf, isBusy, isForParent } = deps;
+    const { cut, wordsOf, isBusy, orderOf } = deps;
     const { id, title, question } = thread;
     if (!question && isBusy.run({ input: { thread } })) return undefined;
 
@@ -86,7 +86,7 @@ const newsIn = operation({
     if (!found) return undefined;
 
     const { n, at, text, body } = found;
-    if (body.kind === "close" && isForParent.run({ input: { thread, task: body.task } })) {
+    if (body.kind === "close" && orderOf.run({ input: { thread, task: body.task } })) {
       return undefined;
     }
 

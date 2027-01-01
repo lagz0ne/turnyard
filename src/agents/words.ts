@@ -29,7 +29,7 @@ You work in a container. ${
       : "Your folder has no remote repository, so you cannot push."
   }
 ${beside}
-With the tool "send" of "turnyard" you can give large parts of a task to new threads that work at the same time.
+With the tool "send" of "turnyard" you can give large parts of a task to new threads that work at the same time, or a task to a thread that is there already. "list" and "read" show you the threads of this project.
 The network reaches only these addresses: ${hosts.join(", ") || "none"}.`,
 });
 
@@ -56,11 +56,17 @@ The task comes now.)
 `,
 });
 
-/** What it must know about the work of another thread that came in. */
+/** What it must know about a task that has to do with another thread. */
 export const noteOf = operation({
   label: "words.noteOf",
   input: z.object({ task: z.custom<Task>(), lines: z.custom<readonly Line[]>() }),
   run: (_, { input: { task, lines } }) => {
+    if (task.other) {
+      return `
+
+(This task comes from the agent of the thread "${task.by}", and not from the person. What the person said in this thread counts more.)`;
+    }
+
     const { from } = task;
     const joined = lines.map((line) => line.body).find((body) => body.kind === "joined");
     if (!from || joined?.kind !== "joined") return undefined;
