@@ -67,6 +67,13 @@ const load = operation({
   },
 });
 
+/** Only the file. */
+const fileOf = operation({
+  label: "codexProgram.fileOf",
+  depends: { load },
+  run: async ({ load }): Promise<string | undefined> => (await load.run()).file,
+});
+
 /** Which version is here. */
 const look = operation({
   label: "codexProgram.look",
@@ -85,5 +92,5 @@ export const codexProgram = capsule({
     get: getSlot.required,
     there: thereSlot.required,
   },
-  exports: { install, load, look },
+  exports: { install, load, look, file: fileOf },
 });

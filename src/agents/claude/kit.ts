@@ -128,6 +128,13 @@ const load = operation({
   },
 });
 
+/** Only the file. None: the SDK knows where it is. */
+const fileOf = operation({
+  label: "kit.fileOf",
+  depends: { load },
+  run: async ({ load }) => (await load.run()).program,
+});
+
 export const kit = capsule({
   label: "kit",
   config: {
@@ -139,5 +146,5 @@ export const kit = capsule({
     get: getSlot.required,
     there: thereSlot.required,
   },
-  exports: { install, find, look, load },
+  exports: { install, find, look, load, file: fileOf },
 });

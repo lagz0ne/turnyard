@@ -26,6 +26,7 @@ import { probe } from "@/host/probe";
 import { projects, settingsShape } from "@/host/projects";
 import { remote } from "@/host/remote";
 import { saves } from "@/host/saves";
+import { warm } from "@/host/warm";
 import { wishes } from "@/host/wishes";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
@@ -200,6 +201,12 @@ await run(async ({ env, stdout, signal }) => {
     looked: core.hostLooked,
     pressed: core.pressed,
   });
+  const keeper = warm({
+    claude: program.file,
+    codex: second.file,
+    needs: work.needs,
+    works: signIns.works,
+  });
   const open = publicUrl ?? `http://127.0.0.1:${port}`;
   const doors = phones({ file: join(home, "phones.json"), url: open, github: Boolean(person) });
   const hub = { api: "https://api.github.com", wire: fetch };
@@ -358,6 +365,7 @@ await run(async ({ env, stdout, signal }) => {
       other,
       box,
       looker,
+      keeper,
       ...both,
       files,
       calls,

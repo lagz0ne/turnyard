@@ -74,8 +74,10 @@ const begin = async (change: (body: Buffer) => Buffer = (body) => body) => {
       find: () => scope.run(own.find),
       look: () => scope.run(own.look),
       load: () => scope.run(own.load),
+      file: () => scope.run(own.file),
       installCodex: () => scope.run(other.install),
       lookCodex: () => scope.run(other.look),
+      fileCodex: () => scope.run(other.file),
     };
   };
   return { open, asked, dir, registry };
@@ -105,6 +107,7 @@ test("setup gets the packages of our lock file once, and then the agent can star
   const { query, program = "" } = await started.load();
   expect(query).toBeTypeOf("function");
   expect(await readFile(program, "utf8")).toBe("the program");
+  expect(await started.file()).toBe(program);
   expect(await readdir(dir)).toEqual(["1.2.3"]);
   await registry.stop();
 });
@@ -144,12 +147,19 @@ test("our real lock file names each package for both processors", async () => {
 });
 
 test("setup gets Codex too, only when you ask for it", async () => {
-  const { open, asked, registry } = await begin();
-  const { installCodex, lookCodex } = await open();
+  const { open, asked, dir, registry } = await begin();
+  const { installCodex, lookCodex, fileCodex } = await open();
   await expect(lookCodex()).rejects.toThrow("Codex 1.2.3 is not here. Run: turnyard setup codex");
 
   expect(await installCodex()).toEqual({ kind: "new", version: "1.2.3" });
   expect(await installCodex()).toEqual({ kind: "there", version: "1.2.3" });
   expect(asked).toEqual(["/@openai/codex-linux-x64/-/codex-linux-x64-1.2.3.tgz"]);
+
+  // The real package has the program here.
+  const bin = "vendor/x86_64-unknown-linux-musl/bin";
+  const at = join(`${dir}-codex`, "1.2.3/node_modules/@openai/codex-linux-x64", bin);
+  await mkdir(at, { recursive: true });
+  await writeFile(join(at, "codex"), "");
+  expect(await fileCodex()).toBe(join(at, "codex"));
   await registry.stop();
 });

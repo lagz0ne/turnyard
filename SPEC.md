@@ -681,6 +681,7 @@ model
 - `turnyard login` keeps an API key, the token of `claude setup-token`, or the address and key of a proxy with the name of the account there. The files stay on this machine, readable only for the host program.
 - The container has no network at all. The gate is a socket file in it, and a small forwarder makes it an address.
 - A runner makes the container: `docker`, or `bwrap`, which starts one in milliseconds. Both use the image that Docker made, and both have the walls of section 13.
+- The host reads the programs of its agents each minute, so they stay in memory and a start does not wait for the disk.
 
 ```sh
 # the host does this, not you

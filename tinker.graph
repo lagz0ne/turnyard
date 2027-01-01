@@ -199,6 +199,7 @@ codexPlan.pass exits{value} faults{} reads{} writes{} calls{codexPlan.readPass,c
 codexPlan.readPass exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,node} tables{} tree{.catch if ??} own{1} depth{1} reach{0} weight{1}
 codexPlan.ready exits{value} faults{?} reads{} writes{} calls{slot:codexPlan.program} uses{} needs{await} tables{} tree{slot:codexPlan.program} own{0} depth{0} reach{1} weight{0}
 codexPlan.renew exits{value} faults{} reads{} writes{} calls{codex.connect,codexPlan.ready} uses{} needs{await,given,node} tables{} tree{codexPlan.ready codex.connect} own{0} depth{3} reach{5} weight{20}
+codexProgram.fileOf exits{value} faults{} reads{} writes{} calls{codexProgram.load} uses{} needs{await} tables{} tree{codexProgram.load} own{0} depth{1} reach{4} weight{1}
 codexProgram.install exits{new,source,there} faults{?} reads{} writes{} calls{codexProgram.parts,slot:codexProgram.get} uses{} needs{await} tables{} tree{if codexProgram.parts slot:codexProgram.get} own{1} depth{1} reach{3} weight{1}
 codexProgram.load exits{value} faults{?} reads{} writes{} calls{codexProgram.parts,slot:codexProgram.there} uses{} needs{await} tables{} tree{codexProgram.parts ?? ?? slot:codexProgram.there if} own{1} depth{1} reach{3} weight{1}
 codexProgram.look exits{value} faults{} reads{} writes{} calls{codexProgram.load} uses{} needs{await} tables{} tree{codexProgram.load} own{0} depth{1} reach{4} weight{1}
@@ -322,6 +323,7 @@ harness.why exits{value} faults{} reads{} writes{} calls{why.ownReason,why.place
 harness.wrongIn exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&& if || if} own{4} depth{1} reach{0} weight{4}
 host.past exits{value} faults{} reads{} writes{} calls{past.linesAfter,past.wordsOf} uses{} needs{await} tables{} tree{?:(past.linesAfter) past.linesAfter ?? .filter(||) .flatMap(||(past.wordsOf)) ?:} own{4} depth{2} reach{3} weight{15}
 host.run exits{value} faults{} reads{} writes{} calls{lease.open,run.saveAfter,run.whyOf,run.workWith} uses{} needs{await,given,log,obs} tables{} tree{lease.open run.workWith ?? if ?:(run.whyOf) run.saveAfter && if} own{4} depth{4} reach{20} weight{139}
+kit.fileOf exits{value} faults{} reads{} writes{} calls{kit.load} uses{} needs{await} tables{} tree{kit.load} own{0} depth{1} reach{5} weight{4}
 kit.find exits{value} faults{?} reads{} writes{} calls{kit.place,slot:kit.there} uses{} needs{await} tables{} tree{kit.place if slot:kit.there ?:} own{2} depth{1} reach{4} weight{3}
 kit.fromSource exits{value} faults{} reads{} writes{} calls{} uses{module:claude-agent-sdk} needs{await} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 kit.install exits{new,source,there} faults{?} reads{} writes{} calls{kit.parts,kit.place,slot:kit.get} uses{} needs{await,node} tables{} tree{kit.place if slot:kit.get kit.parts} own{1} depth{1} reach{4} weight{2}
@@ -459,6 +461,8 @@ told.turnOn exits{done,no} faults{decode,encode,failed,invalid,link,missing,refu
 told.worker exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given} tables{} tree{|| if} own{2} depth{1} reach{0} weight{2}
 traces.clean exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,clock,node} tables{} tree{for(&& if)} own{4} depth{2} reach{0} weight{4}
 traces.save exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,clock,node} tables{} tree{.map(if ?:(.map))} own{4} depth{3} reach{0} weight{4}
+warm.readAll exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given,node,signal} tables{} tree{fn} own{0} depth{1} reach{0} weight{0}
+warm.round exits{value} faults{?,?} reads{} writes{} calls{?,slot:warm.claude,slot:warm.codex,slot:warm.needs,slot:warm.works,warm.readAll} uses{} needs{await,signal} tables{} tree{slot:warm.works slot:warm.needs .filter for(|| if warm.readAll if)} own{6} depth{2} reach{3} weight{7}
 why.notYet exits{call,nothing,until} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&& if ?? if ??(.map(??))} own{3} depth{1} reach{0} weight{3}
 why.ownReason exits{call,nothing,runs,stopped,until,value,you} faults{} reads{} writes{} calls{thread.wantsHost,why.notYet} uses{} needs{} tables{} tree{if if if thread.wantsHost ?:(why.notYet)} own{4} depth{2} reach{3} weight{14}
 why.places exits{value} faults{} reads{} writes{} calls{} uses{?} needs{await,given} tables{} tree{.map .map(.map(??))} own{0} depth{2} reach{0} weight{0}
@@ -498,7 +502,7 @@ capsule claude exports{work=claude.work} governs{} config{box,kit,linger,model} 
 capsule cli exports{command=cli.command} governs{} config{by,key,stderr,stdout,terminal,url,wire} hooks{}
 capsule codex exports{work=codex.work} governs{} config{box,model,program} hooks{}
 capsule codexPlan exports{enter=codexPlan.enter,pass=codexPlan.pass} governs{} config{env,program} hooks{}
-capsule codexProgram exports{install=codexProgram.install,load=codexProgram.load,look=codexProgram.look} governs{} config{arch,dir,get,parts,source,there} hooks{}
+capsule codexProgram exports{file=codexProgram.fileOf,install=codexProgram.install,load=codexProgram.load,look=codexProgram.look} governs{} config{arch,dir,get,parts,source,there} hooks{}
 capsule desk exports{loadLines=desk.loadLines,loadRows=desk.loadRows,loadThreads=desk.loadThreads,send=desk.sendTask,signedIn=desk.signedIn,tell=desk.tellThread,want=desk.wantMessages} governs{} config{find,issues,known,live,projects,read,row,send,state,tell,usual,want,works} hooks{start}
 capsule docker exports{command=docker.command,end=docker.end,image=docker.image,once=docker.once,ready=docker.ready,start=docker.start,sweep=docker.sweep,version=docker.version} governs{} config{env,home} hooks{}
 capsule folders exports{git=folders.git,has=folders.has,newest=folders.newest,open=folders.open,store=folders.store} governs{} config{home,once,runner} hooks{}
@@ -507,7 +511,7 @@ capsule github exports{tasksApp=github.tasksApp} governs{} config{admit,api,file
 capsule hand exports{change=hand.change,clear=hand.clear,copy=hand.copy,drafts=hand.drafts,earlier=hand.earlier,edit=hand.edit,editing=hand.editing,look=hand.look,send=hand.send} governs{} config{paste,shelf} hooks{start}
 capsule harness exports{find=harness.find,follow=harness.follow,grow=harness.grow,hostLooked=harness.hostLooked,hostSays=harness.hostSays,hostStarts=harness.hostStarts,machines=harness.machines,next=harness.next,now=harness.now,press=harness.press,pressed=harness.pressed,read=harness.read,row=thread.rowOf,send=harness.send,state=harness.state,tell=harness.tell,wait=harness.wait,why=harness.why} governs{} config{acts,agent,hosts,limits,list,live,queue,rule,threads,timers} hooks{start}
 capsule host exports{} governs{} config{agents,bring,grow,listen,name,next,now,read,save,says,starts,wait} hooks{start}
-capsule kit exports{find=kit.find,install=kit.install,load=kit.load,look=kit.look} governs{} config{arch,dir,get,given,parts,there} hooks{}
+capsule kit exports{file=kit.fileOf,find=kit.find,install=kit.install,load=kit.load,look=kit.look} governs{} config{arch,dir,get,given,parts,there} hooks{}
 capsule lock exports{} governs{} config{file} hooks{start}
 capsule memory exports{limits=memory.limits,list=memory.list,live=memory.live,queue=memory.queue,threads=memory.threads,timers=memory.timers} governs{} config{yard} hooks{}
 capsule messages exports{here=messages.here,hush=messages.hush,key=messages.key,want=messages.want} governs{} config{file,find,live,phones,read,state,url,wire} hooks{start}
@@ -527,6 +531,7 @@ capsule script exports{work=script.work} governs{} config{pace} hooks{}
 capsule sqlite exports{limits=sqlite.limits,list=sqlite.list,queue=sqlite.queue,threads=sqlite.threads,timers=sqlite.timers} governs{} config{file} hooks{}
 capsule told exports{arrive=told.arrive,away=told.away,here=told.here,look=told.look,state=told.state,turnOff=told.turnOff,turnOn=told.turnOn} governs{} config{phone} hooks{}
 capsule traces exports{} governs{} config{dir} hooks{start}
+capsule warm exports{round=warm.round} governs{} config{claude,codex,needs,works} hooks{start}
 capsule wishes exports{listen=wishes.listen,tell=wishes.tell} governs{} config{} hooks{}
 hook api#start reads{} writes{} runs{?,api.allowed,api.match} wraps{} uses{}
 hook bridge#start reads{} writes{} runs{bridge.round,stores.openBell} wraps{} uses{}
@@ -540,6 +545,7 @@ hook messages#start reads{} writes{} runs{messages.round,stores.openBell} wraps{
 hook phones#start reads{} writes{} runs{phones.ask,phones.signIn,phones.ways} wraps{} uses{}
 hook probe#start reads{} writes{} runs{?,probe.look} wraps{} uses{}
 hook traces#start reads{} writes{} runs{traces.clean,traces.save} wraps{} uses{}
+hook warm#start reads{} writes{} runs{warm.round} wraps{} uses{}
 serve cmds/serve.ts#phone.here runs{messages.here} onStart{desk.signedIn} onSuccess{} onError{} onFinish{} retry{}
 serve cmds/serve.ts#phone.hush runs{messages.hush} onStart{desk.signedIn} onSuccess{} onError{} onFinish{} retry{}
 serve cmds/serve.ts#phone.key runs{messages.key} onStart{desk.signedIn} onSuccess{} onError{} onFinish{} retry{}
@@ -549,4 +555,4 @@ serve cmds/serve.ts#thread.tell runs{desk.tellThread} onStart{desk.signedIn} onS
 outside . files{1} lines{36}
 outside docs files{10} lines{699}
 outside model files{16} lines{1581}
-outside tests files{33} lines{5575}
+outside tests files{34} lines{5662}

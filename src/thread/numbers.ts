@@ -22,6 +22,8 @@ export const PLACES = 3;
 export const REPAIR = 5 * SECOND;
 /** How often a host looks at itself. */
 export const LOOK = 30 * 60 * SECOND;
+/** How often a host reads the programs of its agents, so that they stay in memory. */
+export const WARM = 60 * SECOND;
 /** A press waits this long for the hosts. */
 export const LOOKED = 15 * SECOND;
 /** A `take` waits this long for the save of a run that just ended. */

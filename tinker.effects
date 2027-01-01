@@ -214,6 +214,7 @@ codexPlan.pass value writes{}
 codexPlan.readPass value writes{}
 codexPlan.ready value writes{}
 codexPlan.renew value writes{}
+codexProgram.fileOf value writes{}
 codexProgram.install new writes{}
 codexProgram.install source writes{}
 codexProgram.install there writes{}
@@ -373,6 +374,7 @@ harness.wrongIn value writes{}
 host.past value writes{}
 host.run value writes{page.grows}
 host.run value writes{}
+kit.fileOf value writes{}
 kit.find value writes{}
 kit.fromSource value writes{}
 kit.install new writes{}
@@ -564,6 +566,8 @@ told.turnOn no writes{}
 told.worker value writes{}
 traces.clean value writes{}
 traces.save value writes{}
+warm.readAll value writes{}
+warm.round value writes{}
 why.notYet call writes{}
 why.notYet nothing writes{}
 why.notYet until writes{}
