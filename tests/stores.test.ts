@@ -501,8 +501,16 @@ test("a server opens files in its folder, or Postgres with the key that is there
   expect(await start(home, both)).toMatchObject({ key });
   expect(await readFile(join(home, "key"), "utf8")).toBe(key);
 
+  // With one seal for all servers, also the papers in Postgres are closed.
+  const sealed = { ...both, seal: "one seal for all of the servers" };
+  expect(await start(home, sealed)).toMatchObject({ key });
+  expect(await start(await makeHome(), sealed)).toMatchObject({ key });
+  const wrong = { ...both, seal: "another seal for one of the servers" };
+  await expect(start(await makeHome(), wrong)).rejects.toThrow("closed with another seal");
+  await expect(start(await makeHome(), both)).rejects.toThrow("Give this one the same");
+
   const files = await makeHome();
-  const other = await start(await makeHome(), { ...both, files });
+  const other = await start(await makeHome(), { ...sealed, files });
   expect(other).toMatchObject({ key });
   expect(other).toHaveProperty("objects");
   expect(other).toMatchObject({ place: { shares: true } });

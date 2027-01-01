@@ -34,6 +34,7 @@ import { enter } from "@/link/enter";
 import { hub, hubGit } from "@/link/hub";
 import { linkKeys } from "@/link/keys";
 import { numbers } from "@/numbers";
+import { seal } from "@/seal";
 import { memory } from "@/stores/memory";
 import { traces } from "@/traces";
 
@@ -105,8 +106,11 @@ export const makeShip = async (options: {
   });
   const plans = codexPlan({ program: second.load, env: { PATH: process.env.PATH } });
   const far = linkKeys({ url, key, wire });
+  const closer = seal({ secret: "a seal for the tests, long enough" });
   const signIns = accounts({
     dir: join(home, "accounts"),
+    close: closer.close,
+    open: closer.open,
     enter: plans.enter,
     pass: plans.pass,
     far: far.read,
@@ -248,7 +252,7 @@ export const makeShip = async (options: {
   });
 
   await signInAll(
-    await createScope({ capsules: [parts, second, plans, far, signIns] }).ready,
+    await createScope({ capsules: [parts, second, plans, far, closer, signIns] }).ready,
     signIns,
     secrets,
   );
@@ -269,6 +273,7 @@ export const makeShip = async (options: {
       second,
       plans,
       far,
+      closer,
       signIns,
       here,
       sends,

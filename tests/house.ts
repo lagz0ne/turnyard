@@ -54,6 +54,7 @@ import { pauses } from "@/pauses";
 import { records } from "@/records";
 import { acts } from "@/restore/acts";
 import { lastRestore } from "@/restore/last";
+import { seal } from "@/seal";
 import { memory } from "@/stores/memory";
 import { openStores } from "@/stores/open";
 import { papers } from "@/stores/papers";
@@ -132,6 +133,8 @@ const outsideOf = ({
 /** One server of more, on the same stores. */
 type Among = { name: string; postgres: string; nats: string; files?: string | undefined };
 
+const SEAL = "a seal for the tests, long enough";
+
 /** Its folder and its stores. A server that stops and starts again needs stores that stay. */
 const makeStores = async (kept?: string, among?: Among) => {
   if (among) {
@@ -140,12 +143,13 @@ const makeStores = async (kept?: string, among?: Among) => {
 
     const first = createScope();
     const s3 = { accessKeyId: "", secretAccessKey: "" };
-    const open = await first.run(openStores, { input: { home, ...at, s3 } });
+    const open = await first.run(openStores, { input: { home, ...at, s3, seal: SEAL } });
     await first.close();
     return { name, home, here: { live: open.live }, ...open };
   }
 
   const here = memory();
+  const closer = seal({ secret: SEAL });
   if (!kept) {
     const home = await mkdtemp(join(tmpdir(), "turnyard-house-"));
     const book = papers({ dir: home });
@@ -159,7 +163,8 @@ const makeStores = async (kept?: string, among?: Among) => {
       objects: undefined,
       notes: own.objects,
       place: undefined,
-      stores: [here, book, own],
+      seal: closer,
+      stores: [here, closer, book, own],
     };
   }
 
@@ -175,7 +180,8 @@ const makeStores = async (kept?: string, among?: Among) => {
     objects: undefined,
     notes: own.objects,
     place: undefined,
-    stores: [here, store, book, own],
+    seal: closer,
+    stores: [here, store, closer, book, own],
   };
 };
 
@@ -283,10 +289,11 @@ export const makeGuests = (all: Record<string, unknown> = {}) =>
 /** The door to the MCP servers of other people. */
 const makeOthers = (
   home: string,
+  closer: ReturnType<typeof seal>,
   used: ReturnType<typeof records>["use"],
   { servers = {}, far = fetch }: { servers?: Record<string, unknown>; far?: typeof fetch },
 ) => {
-  const sealed = keys({ dir: join(home, "servers") });
+  const sealed = keys({ dir: join(home, "servers"), close: closer.close, open: closer.open });
   const others = mediator({
     servers: serversShape.parse(servers),
     wire: far,
@@ -363,6 +370,7 @@ export const makeHouse = async (
     book,
     objects,
     place: seat,
+    seal: closer,
     stores,
     notes,
   } = await makeStores(options.home, options.among);
@@ -407,7 +415,13 @@ export const makeHouse = async (
     ...from,
   });
   const plans = codexPlan({ program: second.load, env: { ...machine, ...options.codex } });
-  const signIns = accounts({ dir: join(home, "accounts"), enter: plans.enter, pass: plans.pass });
+  const signIns = accounts({
+    dir: join(home, "accounts"),
+    close: closer.close,
+    open: closer.open,
+    enter: plans.enter,
+    pass: plans.pass,
+  });
   const written = records({ book });
   const crew = joins({
     book,
@@ -434,7 +448,7 @@ export const makeHouse = async (
     guests: mine.list,
     signIn: signIns.read,
   });
-  const { sealed, others } = makeOthers(home, written.use, options);
+  const { sealed, others } = makeOthers(home, closer, written.use, options);
   const diary = days({ book });
   const counts = numbers({ keep: diary.keep });
   const core = harness({
@@ -774,6 +788,7 @@ export const makeHouse = async (
     says: core.hostSays,
     grow: core.grow,
     worksOn: core.worksOn,
+    old: core.hostOld,
     looked: core.hostLooked,
     counted: counts.add,
     count: counts.count,
@@ -887,7 +902,7 @@ export const makeHouse = async (
   ];
   const secrets = { work: options.token ?? TOKEN, ...options.more };
   await signInAll(
-    await createScope({ capsules: [parts, second, plans, signIns] }).ready,
+    await createScope({ capsules: [parts, second, plans, closer, signIns] }).ready,
     signIns,
     secrets,
   );

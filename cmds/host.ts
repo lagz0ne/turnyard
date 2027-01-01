@@ -41,6 +41,8 @@ import { enter } from "@/link/enter";
 import { hub, hubGit } from "@/link/hub";
 import { linkKeys } from "@/link/keys";
 import { numbers } from "@/numbers";
+import { seal } from "@/seal";
+import { ownSeal } from "@/seal/own";
 import { lock } from "@/stores/lock";
 import { memory } from "@/stores/memory";
 import { traces } from "@/traces";
@@ -54,6 +56,7 @@ import { envShape, SOURCE } from "./env";
 await run(async ({ env, stdout, signal }) => {
   const {
     TURNYARD_HOME: home,
+    TURNYARD_SEAL: given,
     TURNYARD_PLACES: places,
     TURNYARD_CLAUDE_MODEL: model,
     TURNYARD_CODEX_MODEL: codexModel,
@@ -68,6 +71,9 @@ await run(async ({ env, stdout, signal }) => {
     DOCKER_HOST,
   } = envShape.parse(env);
   await mkdir(home, { recursive: true, mode: 0o700 });
+  const closer = seal({
+    secret: await createScope({ signal }).run(ownSeal, { input: { home, given } }),
+  });
   const way = enter({ file: join(home, "host.json"), wire: fetch });
   const server = await createScope({ signal, capsules: [way] }).run(way.read, { signal });
   if (!server) {
@@ -130,6 +136,8 @@ await run(async ({ env, stdout, signal }) => {
   const far = linkKeys({ url, key, wire: fetch });
   const signIns = accounts({
     dir: join(home, "accounts"),
+    close: closer.close,
+    open: closer.open,
     enter: plans.enter,
     pass: plans.pass,
     far: far.read,
@@ -303,6 +311,7 @@ await run(async ({ env, stdout, signal }) => {
       second,
       plans,
       far,
+      closer,
       signIns,
       here,
       sends,

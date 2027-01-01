@@ -16,6 +16,7 @@ import { linkGate } from "@/link/gate";
 import { joins } from "@/link/joins";
 import { linkKeys } from "@/link/keys";
 import { records } from "@/records";
+import { seal } from "@/seal";
 import { memory } from "@/stores/memory";
 import { papers } from "@/stores/papers";
 
@@ -53,13 +54,16 @@ const makeAccounts = (home: string, far?: ReturnType<typeof linkKeys>) => {
     },
   });
   const plans = codexPlan({ program: program.load, env: {} });
+  const closer = seal({ secret: "a seal for the tests, long enough" });
   const signIns = accounts({
     dir: join(home, "accounts"),
+    close: closer.close,
+    open: closer.open,
     enter: plans.enter,
     pass: plans.pass,
     far: far?.read,
   });
-  return { signIns, parts: [program, plans, signIns] };
+  return { signIns, parts: [program, plans, closer, signIns] };
 };
 
 /** A gate with its keys. `desk` is the machine that joined it. */

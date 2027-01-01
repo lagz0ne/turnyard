@@ -10,6 +10,7 @@ import { codexPlan } from "@/agents/codex/plan";
 import { accounts } from "@/host/accounts";
 import { payers, type Word } from "@/host/payers";
 import { projects, settingsShape } from "@/host/projects";
+import { seal } from "@/seal";
 
 import { makeRenewer, signIn } from "./chatgpt";
 import { makeGuests } from "./house";
@@ -43,7 +44,14 @@ const begin = async (
   });
   const work = projects({ all: settingsShape.parse({ projects: { shop } }).projects });
   const plans = codexPlan({ program: official.load, env });
-  const signIns = accounts({ dir: join(home, "accounts"), enter: plans.enter, pass: plans.pass });
+  const closer = seal({ secret: "a seal for the tests, long enough" });
+  const signIns = accounts({
+    dir: join(home, "accounts"),
+    close: closer.close,
+    open: closer.open,
+    enter: plans.enter,
+    pass: plans.pass,
+  });
   const mine = makeGuests({
     other: { command: ["sh"] },
     second: { command: ["sh"], calls: "codex" },
@@ -66,6 +74,7 @@ const begin = async (
       work,
       mine,
       plans,
+      closer,
       signIns,
       payer,
     ],

@@ -103,6 +103,7 @@ await run(async ({ env, stdout, signal }) => {
     OPENAI_BASE_URL: openai,
     CHATGPT_BASE_URL: chatgpt,
     TURNYARD_RUNNER: runs,
+    TURNYARD_SEAL: sealWord,
     OTEL_EXPORTER_OTLP_ENDPOINT: collectorUrl,
     OTEL_EXPORTER_OTLP_HEADERS: collectorHeaders,
     PATH,
@@ -112,10 +113,10 @@ await run(async ({ env, stdout, signal }) => {
   await mkdir(home, { recursive: true, mode: 0o700 });
   const s3 = { endpoint, region, accessKeyId, secretAccessKey };
   const opened = await createScope({ signal }).run(openStores, {
-    input: { home, postgres: postgresUrl, nats: natsUrl, files: shares, s3 },
+    input: { home, postgres: postgresUrl, nats: natsUrl, files: shares, s3, seal: sealWord },
     signal,
   });
-  const { key, store, book, live, objects, notes, place: seat, stores } = opened;
+  const { key, store, book, live, objects, notes, place: seat, seal, stores } = opened;
   const diary = days({ book });
   const counts = numbers({ keep: diary.keep });
   const collects = createScope({ signal }).run(collector, {
@@ -191,6 +192,8 @@ await run(async ({ env, stdout, signal }) => {
   const far = linkKeys({ url: gateUrl, key: pass, wire: fetch });
   const signIns = accounts({
     dir: join(home, "accounts"),
+    close: seal.close,
+    open: seal.open,
     enter: plans.enter,
     pass: plans.pass,
     far: far.read,
@@ -205,7 +208,7 @@ await run(async ({ env, stdout, signal }) => {
     guests: mine.list,
     signIn: signIns.read,
   });
-  const sealed = keys({ dir: join(home, "servers") });
+  const sealed = keys({ dir: join(home, "servers"), close: seal.close, open: seal.open });
   const others = mediator({
     servers: settings.data.servers,
     wire: fetch,
@@ -575,6 +578,7 @@ await run(async ({ env, stdout, signal }) => {
     says: core.hostSays,
     grow: core.grow,
     worksOn: core.worksOn,
+    old: core.hostOld,
     looked: core.hostLooked,
     counted: counts.add,
     count: counts.count,

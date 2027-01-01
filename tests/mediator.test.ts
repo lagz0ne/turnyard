@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from "vite-plus/test";
 
 import { keys } from "@/mediator/keys";
 import { serversShape } from "@/mediator/shapes";
+import { seal } from "@/seal";
 
 import { begin as beginClaude, closeAll, closers, type Options, slow } from "./coder";
 import { makeCodexModel } from "./codex-model";
@@ -33,8 +34,9 @@ const beginCodex = async (options: Options) => {
 
 /** Keeps the key as `turnyard login` does it, while the server runs. */
 const signIn = async (home: string, key: string, name = "tracker") => {
-  const sealed = keys({ dir: join(home, "servers") });
-  const capsules = [exits({ file: process.env.TINKER_EXITS }), sealed];
+  const closer = seal({ secret: "a seal for the tests, long enough" });
+  const sealed = keys({ dir: join(home, "servers"), close: closer.close, open: closer.open });
+  const capsules = [exits({ file: process.env.TINKER_EXITS }), closer, sealed];
   const scope = await createScope({ capsules }).ready;
 
   const saved = await scope.run(sealed.save, { input: { name, key } });

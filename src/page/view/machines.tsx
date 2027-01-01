@@ -43,17 +43,24 @@ function Facts({ facts }: { facts: Host["facts"] }) {
   );
 }
 
+/** What it does now, in some words. */
+function State({ host: { off, old, paused, most, has } }: { host: Host }) {
+  const busy = paused ? "paused" : `${has.length} of ${most} busy`;
+  const away = old ? "too old" : "off";
+  return <span className={off || paused ? "bad" : undefined}>{off ? away : busy}</span>;
+}
+
 function Machine({ host }: { host: Host }) {
-  const { name, off, paused, most, has, looked, facts } = host;
+  const { name, old, paused, looked, facts } = host;
   const missing = facts.filter(({ ok }) => !ok);
-  const state = paused ? "paused" : `${has.length} of ${most} busy`;
   return (
     <section aria-label={name}>
       <div className="switch">
         <b>{name}</b>
-        <span className={off || paused ? "bad" : undefined}>{off ? "off" : state}</span>
+        <State host={host} />
         <Switch kind="machine" name={name} paused={paused} />
       </div>
+      {old ? <small>Update Turnyard on this machine. Until then it gets no work.</small> : null}
       {missing.length ? <Facts facts={missing} /> : null}
       {looked === undefined ? null : (
         <details>

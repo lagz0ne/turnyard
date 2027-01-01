@@ -226,7 +226,7 @@ export const whyNotOn = operation({
 });
 
 /** Each machine with its places. `off`: the server did not hear it for the time of a lease. One that
- * is off and did not join is gone: you removed it. */
+ * is off and did not join is gone: you removed it. `old`: it comes, and its Turnyard is too old. */
 export const places = operation({
   label: "harness.places",
   depends: {
@@ -249,8 +249,11 @@ export const places = operation({
           id,
           title: rows.get(id) ?? "",
         }));
-        const off = heard === undefined || heard + LEASE <= clock.currentTimeMillis();
-        return { name, most, has, off, heard, paused: machines.includes(name) };
+
+        const since = clock.currentTimeMillis() - LEASE;
+        const off = heard === undefined || heard <= since;
+        const old = off && (crew.olds.get(name) ?? since) > since;
+        return { name, most, has, off, old, heard, paused: machines.includes(name) };
       }),
     );
     return all.filter(({ name, off }) => !off || mine.includes(name));
@@ -258,6 +261,16 @@ export const places = operation({
 });
 
 type Places = Awaited<ReturnType<typeof places.run>>;
+
+/** It does not hear this machine, or cannot understand it. */
+const awayAt = operation({
+  label: "harness.awayAt",
+  input: z.object({ place: z.optional(z.custom<Places[number]>()) }),
+  run: (_, { input: { place } }) => {
+    if (place?.old) return "old";
+    return !place || place.off ? "off" : undefined;
+  },
+});
 
 /** What stops a thread on one machine. `cannot`: it has no account for this agent. `paused`: you paused
  * this machine. `unpaid`: you paused the account that would pay. */
@@ -271,13 +284,15 @@ const stateAt = operation({
     only: z.boolean(),
     pauses: z.custom<Pauses>(),
   }),
-  depends: { canPay, unpaid },
+  depends: { awayAt, canPay, unpaid },
   run: (
-    { canPay, unpaid },
+    { awayAt, canPay, unpaid },
     { input: { thread, place, host, only, pauses } },
-  ): "ready" | "off" | "cannot" | "paused" | "unpaid" => {
-    if (!place || place.off) return "off";
-    if (place.paused) return "paused";
+  ): "ready" | "off" | "old" | "cannot" | "paused" | "unpaid" => {
+    const away = awayAt.run({ input: { place } });
+    if (away) return away;
+
+    if (place?.paused) return "paused";
     if (unpaid.run({ input: { host, thread, pauses } }) !== undefined) return "unpaid";
     if (only) return "ready";
     return canPay.run({ input: { host, thread, account: thread.account } }) ? "ready" : "cannot";

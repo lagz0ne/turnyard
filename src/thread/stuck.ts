@@ -17,8 +17,12 @@ const MOST = 100;
 export type Stuck = {
   /** Machines with a free place, and the work that they could take. The oldest comes first. */
   readonly still: readonly { readonly host: string; readonly threads: readonly Post[] }[];
-  /** Machines that are off, and the threads that need one of them. */
-  readonly off: readonly { readonly host: string; readonly threads: readonly string[] }[];
+  /** Machines that are off or too old, and the threads that need one of them. */
+  readonly off: readonly {
+    readonly host: string;
+    readonly old: boolean;
+    readonly threads: readonly string[];
+  }[];
   /** Steps that the other stores did not hear about. */
   readonly posts: readonly Post[];
 };
@@ -66,13 +70,16 @@ export const stuck = operation({
       if (free) still.set(free.name, [...(still.get(free.name) ?? []), { id, rev }]);
       if (ready.length) continue;
 
-      for (const { name } of hosts.filter(({ state }) => state === "off")) {
+      for (const { name } of hosts.filter(({ state }) => state === "off" || state === "old")) {
         off.set(name, [...(off.get(name) ?? []), id]);
       }
     }
     return {
       still: [...still].map(([host, threads]) => ({ host, threads })),
-      off: [...off].map(([host, threads]) => ({ host, threads })),
+      off: [...off].map(([host, threads]) => {
+        const old = all.some((one) => one.name === host && one.old);
+        return { host, old, threads };
+      }),
       posts: await threads.outbox(MOST),
     };
   },

@@ -592,7 +592,7 @@ const showPlaces = operation({
       name: z.string(),
       most: z.number(),
       has: z.readonly(z.array(z.object({ id: z.string(), title: z.string() }))),
-      state: z.enum(["ready", "off", "cannot", "out", "paused", "unpaid"]),
+      state: z.enum(["ready", "off", "old", "cannot", "out", "paused", "unpaid"]),
       account: z.optional(z.string()),
     }),
   }),
@@ -609,6 +609,7 @@ const showPlaces = operation({
       ];
     }
     if (state === "off") return [`  ${name}: it is off. Nobody heard it for some minutes.`];
+    if (state === "old") return [`  ${name}: its Turnyard is too old. Update it there.`];
     if (state === "cannot") return [`  ${name}: it has no account for this agent.`];
     if (state === "out") return [`  ${name}: it has the files, and the project does not name it.`];
     return [
@@ -679,6 +680,7 @@ const hostShape = z.object({
   most: z.number(),
   has: z.array(z.object({ id: z.string(), title: z.string() })),
   off: z.boolean(),
+  old: z._default(z.boolean(), false),
   paused: z._default(z.boolean(), false),
   heard: z.optional(z.number()),
   looked: z.optional(z.number()),
@@ -692,12 +694,14 @@ const showHost = operation({
   label: "cli.showHost",
   input: z.object({ now: z.number(), host: hostShape }),
   run: (_, { input: { now, host } }) => {
-    const { name, most, has, off, paused, looked, facts = [] } = host;
+    const { name, most, has, off, old, paused, looked, facts = [] } = host;
+    const out = old ? "its Turnyard is too old. Update it there" : "it is off";
+
     const width = Math.max(0, ...facts.map((fact) => fact.name.length));
     const age = Math.round((now - (looked ?? now)) / 1000);
     const ago = age < 120 ? `${age} seconds` : `${Math.round(age / 60)} minutes`;
     return [
-      `${name}: ${off ? "it is off" : `${has.length} of ${most} places taken`}`,
+      `${name}: ${off ? out : `${has.length} of ${most} places taken`}`,
       ...(paused ? [`  You paused it. It takes no new work: turnyard resume --on ${name}`] : []),
       ...has.map(({ id, title }) => `    ${id}  ${title}`),
       looked === undefined ? "  It did not look yet." : `  ${ago} ago:`,

@@ -16,6 +16,7 @@ import { gate } from "@/host/gate";
 import { models } from "@/host/models";
 import type { Word } from "@/host/payers";
 import type { Caller } from "@/host/wishes";
+import { seal } from "@/seal";
 import { memory } from "@/stores/memory";
 
 import { makeRenewer, signIn } from "./chatgpt";
@@ -61,7 +62,14 @@ const begin = async (
     },
   });
   const plans = codexPlan({ program: official.load, env: plan });
-  const signIns = accounts({ dir: join(home, "accounts"), enter: plans.enter, pass: plans.pass });
+  const closer = seal({ secret: "a seal for the tests, long enough" });
+  const signIns = accounts({
+    dir: join(home, "accounts"),
+    close: closer.close,
+    open: closer.open,
+    enter: plans.enter,
+    pass: plans.pass,
+  });
   /** What the gate heard about each account. */
   const news: [string, Word][] = [];
   const broken = capsule({
@@ -115,6 +123,7 @@ const begin = async (
       exits({ file: process.env.TINKER_EXITS }),
       official,
       plans,
+      closer,
       signIns,
       broken,
       stores,

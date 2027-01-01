@@ -373,9 +373,10 @@ const seeYard = operation({
     const accounts = new Set(Object.values(projects).flatMap(({ accounts }) => accounts));
     return {
       paused: isPaused("all", ""),
-      hosts: hosts.map(({ name, off, paused, most, has, looked, facts = [] }) => ({
+      hosts: hosts.map(({ name, off, old, paused, most, has, looked, facts = [] }) => ({
         name,
         off,
+        old,
         paused,
         most,
         has,

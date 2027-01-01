@@ -71,16 +71,17 @@ const goneHost = operation({
   label: "alarms.goneHost",
   input: z.custom<Stuck["off"][number]>(),
   depends: { many },
-  run: ({ many }, { input: { host, threads } }): Found => {
+  run: ({ many }, { input: { host, old, threads } }): Found => {
+    const todo = old ? "Update Turnyard there" : "Start Turnyard there again";
     const wait = many.run({
       input: { n: threads.length, one: "thread waits", more: "threads wait" },
     });
     return {
       id: `off ${host}`,
-      key: `off ${host}`,
+      key: `${old ? "old" : "off"} ${host}`,
       after: 0,
-      title: `"${host}" is off`,
-      text: `${wait} for it. Start Turnyard there again, or choose another machine for the work.`,
+      title: `"${host}" is ${old ? "too old" : "off"}`,
+      text: `${wait} for it. ${todo}, or choose another machine for the work.`,
       threads: [...threads],
     };
   },

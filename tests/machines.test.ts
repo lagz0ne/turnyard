@@ -400,12 +400,31 @@ describe("a call to the server", () => {
     const ask = { places: 1, offers: [], has: [] };
     expect(await call("next", ask, { authorization: "Bearer no" })).toMatchObject({ status: 401 });
     expect(await call("next", ask, { authorization: "" })).toMatchObject({ status: 401 });
-    expect(await call("next", ask, { [VERSION_HEADER]: "0" })).toMatchObject({ status: 426 });
+    expect(await call("next", ask, { [VERSION_HEADER]: "99" })).toMatchObject({
+      status: 426,
+      body: { why: expect.stringContaining("Update the server first") },
+    });
+    expect(await call("join", {}, { [VERSION_HEADER]: "0" })).toMatchObject({ status: 426 });
 
     expect(await call("other", {})).toMatchObject({ status: 404 });
     expect(await call("next", "{")).toMatchObject({ status: 400 });
     expect(await call("next", {})).toMatchObject({ status: 400 });
     expect(await call("%E0", {})).toMatchObject({ status: 400 });
+  });
+
+  test("one that is too old gets no work, and you see what to do", async () => {
+    const { house, call } = await makeCalls();
+    const ask = { places: 1, offers: [], has: [] };
+    const why = "Turnyard on this machine is too old for its server. Update it here.";
+    expect(await call("next", ask, { [VERSION_HEADER]: "4" })).toEqual({
+      status: 426,
+      body: { why },
+    });
+    expect((await house.line(["hosts"])).out).toContain("ship: its Turnyard is too old");
+
+    await house.line(["send", "b", "say Hello", "--on", "ship"]);
+    const said = (await house.line(["why", "b"])).out;
+    expect(said).toContain("ship: its Turnyard is too old. Update it there.");
   });
 
   test("a machine of the version before works on: it gets one thread, and its words grow", async () => {

@@ -19,8 +19,28 @@ const key = operation({
   },
 });
 
+/** All servers of one store have the same seal. Another one cannot open this paper. */
+const check = operation({
+  label: "agree.check",
+  depends: { changePaper },
+  run: async ({ changePaper }) => {
+    const empty = JSON.stringify([]);
+    await changePaper.run({ input: { name: "seal", change: (was) => was ?? empty } });
+  },
+});
+
+/** This server has no seal for all servers, and another one closed the papers with it. */
+const mustBeOpen = operation({
+  label: "agree.mustBeOpen",
+  depends: { book: bookSlot.required },
+  run: async ({ book }) => {
+    if ((await book.read("seal")) === undefined) return;
+    throw new Error("The other servers have a seal. Give this one the same TURNYARD_SEAL.");
+  },
+});
+
 export const agree = capsule({
   label: "agree",
   config: { book: bookSlot.required },
-  exports: { key },
+  exports: { key, check, mustBeOpen },
 });

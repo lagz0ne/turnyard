@@ -4,6 +4,10 @@ import { join } from "node:path";
 import { createScope, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { seal } from "@/seal";
+import { sealedBook } from "@/seal/book";
+import { ownSeal } from "@/seal/own";
+
 import { agree } from "./agree";
 import { bucket, type Bucket } from "./bucket";
 import { memory } from "./memory";
@@ -55,18 +59,31 @@ export const openStores = operation({
     /** A folder that all servers see, or `s3://bucket`. */
     files: z.optional(z.string()),
     s3: z.custom<Omit<Bucket, "bucket">>(),
+    /** The same one for all servers of a Postgres. None: each folder has its own. */
+    seal: z.optional(z.string()),
   }),
-  depends: { ownWord, openFiles },
-  run: async ({ ownWord, openFiles }, { input, signal }) => {
-    const { home, files: at, s3 } = input;
+  depends: { ownWord, ownSeal, openFiles },
+  run: async ({ ownWord, ownSeal, openFiles }, { input, signal }) => {
+    const { home, files: at, s3, seal: given } = input;
+    const secret = await ownSeal.run({ input: { home, given } });
+    const closer = seal({ secret });
+    const { close, open } = closer;
+
     const { objects, notes, files } = openFiles.run({ input: { home, at, s3 } });
     const keyFile = join(home, "key");
     const mine = await ownWord.run({ input: { file: keyFile } });
+
     const line = input.nats === undefined ? memory() : nats({ url: input.nats });
     const { live } = line;
     if (input.postgres === undefined) {
       const store = sqlite({ file: join(home, "turnyard.db") });
-      const paper = papers({ dir: home });
+      const own = papers({ dir: home });
+      const paper = sealedBook({ book: own.book, close, open });
+      const asks = agree({ book: paper.book });
+
+      const scope = createScope({ signal, capsules: [own, closer, paper, asks] });
+      await scope.run(asks.check);
+      await scope.close();
       return {
         key: mine,
         store,
@@ -75,15 +92,20 @@ export const openStores = operation({
         objects,
         notes,
         place: undefined,
-        stores: [store, paper, line, ...files],
+        seal: closer,
+        stores: [store, closer, own, paper, line, ...files],
       };
     }
 
     const store = postgres({ url: input.postgres });
-    const { book } = store;
+    // Another server with its own file could not read them. So they are closed only with a seal that you
+    // gave to each server.
+    const paper = sealedBook({ book: store.book, close, open });
+    const { book } = given === undefined ? store : paper;
     const asks = agree({ book });
-    const scope = createScope({ signal, capsules: [store, asks] });
+    const scope = createScope({ signal, capsules: [store, closer, paper, asks] });
     await scope.run(store.prepare);
+    await scope.run(given === undefined ? asks.mustBeOpen : asks.check);
 
     const folder = await ownWord.run({ input: { file: join(home, "folder") } });
     const key = await scope.run(asks.key, { input: { mine } });
@@ -91,6 +113,7 @@ export const openStores = operation({
     await writeFile(keyFile, key, { mode: 0o600 });
     await scope.close();
     const place = { folder, shares: objects !== undefined && input.nats !== undefined };
-    return { key, store, book, live, objects, notes, place, stores: [store, line, ...files] };
+    const stores = [store, closer, paper, line, ...files];
+    return { key, store, book, live, objects, notes, place, seal: closer, stores };
   },
 });

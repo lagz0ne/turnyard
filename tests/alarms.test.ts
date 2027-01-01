@@ -153,6 +153,7 @@ const makeCore = async () => {
         for (let i = 0; i < 30; i += 1) await new Promise((go) => setImmediate(go));
       }
     },
+    old: (host: string) => scope.run(core.hostOld, { input: { host } }),
     alarms: () => scope.run(wrong.all),
     pause: (name: string) =>
       scope.run(held.turn, { input: { kind: "machine", name, by: "you", on: true } }),
@@ -201,6 +202,24 @@ describe("an alarm", () => {
     there.add("ship");
     await pass(30);
     expect(await alarms()).toEqual([]);
+  });
+
+  test("says it when that machine came with a Turnyard that is too old", async () => {
+    const { there, send, old, pass, alarms } = await makeCore();
+    there.add("box");
+    await send("a", { on: "ship" });
+    await old("ship");
+    await pass(65);
+
+    await old("ship");
+    await old("ship");
+    expect(await alarms()).toMatchObject([
+      {
+        title: '"ship" is too old',
+        text: "1 thread waits for it. Update Turnyard there, or choose another machine for the work.",
+        threads: ["a"],
+      },
+    ]);
   });
 
   test("says for a day that the data is from a backup", async () => {

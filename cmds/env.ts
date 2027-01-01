@@ -17,6 +17,9 @@ const fields = z.object({
   TURNYARD_PORT: z._default(z.coerce.number(), 4717),
   /** The store for the threads: `postgres://name:password@host/database`. None: a file in the folder. */
   TURNYARD_POSTGRES: z.optional(z.url({ protocol: /^postgres(ql)?$/ })),
+  /** Closes the sign-ins on disk. None: the file `seal` in the folder. Many servers need the same one,
+   * and then it also closes what Postgres has: `openssl rand -base64 32`. */
+  TURNYARD_SEAL: z.optional(z.string().check(z.minLength(32))),
   /** Carries what agents do now between servers: `nats://host:4222`. None: this server only. */
   TURNYARD_NATS: z.optional(z.url({ protocol: /^(nats|tls)$/ })),
   /** The name of this server, when there is more than one. In a project it is the name of a machine. */

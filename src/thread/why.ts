@@ -34,7 +34,7 @@ export type Why = {
           readonly has: readonly { readonly id: string; readonly title: string }[];
           /** `cannot`: it has no account for this agent. `out`: the project does not name it.
            * `paused`: you paused it. `unpaid`: you paused `account`. */
-          readonly state: "ready" | "off" | "cannot" | "out" | "paused" | "unpaid";
+          readonly state: "ready" | "off" | "old" | "cannot" | "out" | "paused" | "unpaid";
           readonly account?: string | undefined;
         }[];
       };

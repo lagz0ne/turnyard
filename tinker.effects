@@ -49,7 +49,9 @@ acts.drop value writes{}
 acts.note value writes{}
 acts.sweep value writes{}
 agents.lastThought value writes{}
+agree.check value writes{}
 agree.key value writes{}
+agree.mustBeOpen value writes{}
 alarms.all value writes{}
 alarms.broken value writes{}
 alarms.goneHost value writes{}
@@ -498,6 +500,7 @@ harness.after value writes{page.grows}
 harness.after value writes{}
 harness.agentsOf value writes{}
 harness.atLane value writes{}
+harness.awayAt value writes{}
 harness.beginOf no writes{}
 harness.beginOf start writes{}
 harness.callOutside value writes{}
@@ -522,6 +525,7 @@ harness.handOver value writes{}
 harness.heardHost value writes{}
 harness.heardLook value writes{}
 harness.heardOf value writes{}
+harness.heardOld value writes{}
 harness.hostSays no writes{}
 harness.hostSays same writes{}
 harness.hostSays step writes{page.grows}
@@ -672,6 +676,7 @@ link.has value writes{}
 link.maySee value writes{}
 link.newWords value writes{}
 link.no value writes{}
+link.refuse value writes{}
 link.seen value writes{}
 link.settingsOf value writes{}
 link.talks value writes{}
@@ -763,6 +768,7 @@ models.send value writes{}
 models.signed value writes{}
 models.withEnd value writes{}
 nats.keep value writes{page.alarms,page.grows,page.paused,page.starts}
+nats.keep value writes{page.alarms,page.paused,page.starts}
 nats.keep value writes{page.grows}
 nats.keep value writes{}
 nats.listen value writes{}
@@ -959,6 +965,11 @@ script.doneBefore value writes{}
 script.play value writes{}
 script.steps value writes{}
 script.work value writes{}
+seal.close value writes{}
+seal.open value writes{}
+seal.own value writes{}
+seal.readClosed value writes{}
+seal.writeClosed value writes{}
 seat.act value writes{hand.drafts,hand.editing,seat.menu,seat.round}
 seat.act value writes{hand.drafts,seat.menu}
 seat.act value writes{seat.menu,seat.way}

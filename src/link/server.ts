@@ -74,6 +74,9 @@ const lookedSlot = tag<Op<Promise<void>, { host: string; facts: Fact[]; press: n
   label: "link.looked",
 });
 
+/** A machine came with a Turnyard that is too old. */
+const oldSlot = tag<Op<Promise<void>, { host: string }>>({ label: "link.old" });
+
 const countedSlot = tag<Op<Promise<void>, { sums: Sums }>>({ label: "link.counted" });
 
 const pressedSlot = tag<
@@ -446,6 +449,21 @@ const talks = operation({
     name === "git" || version === VERSION || version === BEFORE,
 });
 
+/** The answer to a machine that speaks another version. The server says to you when one is too old. */
+const refuse = operation({
+  label: "link.refuse",
+  input: z.object({ host: z.optional(z.string()), version: z.nullable(z.string()) }),
+  depends: { old: oldSlot.required, no },
+  run: async ({ old, no }, { input: { host, version } }) => {
+    const isOld = Number(version) < Number(BEFORE);
+    if (isOld && host !== undefined) await old.run({ input: { host } });
+    const why = isOld
+      ? "Turnyard on this machine is too old for its server. Update it here."
+      : "The server has an older Turnyard than this machine. Update the server first.";
+    return no.run({ input: { status: 426, why } });
+  },
+});
+
 /** Git for one project. */
 const callGit = operation({
   label: "link.callGit",
@@ -495,6 +513,7 @@ export const linkServer = capsule({
     /** The threads that a machine works on. */
     worksOn: worksOnSlot.required,
     looked: lookedSlot.required,
+    old: oldSlot.required,
     /** The numbers of a machine, and one of ours about the line to it. */
     counted: countedSlot.required,
     count: countSlot.required,
@@ -517,14 +536,17 @@ export const linkServer = capsule({
         const say = (status: number, why: string) => scope.run(no, { input: { status, why } });
         const [name = "", project = "", ...rest] = parts;
         const header = request.headers.get("authorization");
-        if (!scope.run(talks, { input: { name, version: request.headers.get(VERSION_HEADER) } })) {
-          return say(426, "This machine and its server have different versions of Turnyard.");
+        const version = request.headers.get(VERSION_HEADER);
+        const isKnown = scope.run(talks, { input: { name, version } });
+        if (name === "join") {
+          if (!isKnown) return scope.run(refuse, { input: { version } });
+          return scope.run(callJoin, { input: { header } });
         }
-        if (name === "join") return scope.run(callJoin, { input: { header } });
 
         // Before anything of the body is read.
         const host = await scope.run(config.known, { input: { header } });
         if (host === undefined) return say(401, "The server does not know this machine.");
+        if (!isKnown) return scope.run(refuse, { input: { host, version } });
         if (name === "git") return scope.run(callGit, { input: { host, request, project, rest } });
 
         return scope.run(callWith, { input: { host, name, request, closing } });

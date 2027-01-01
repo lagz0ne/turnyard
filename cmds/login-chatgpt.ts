@@ -8,6 +8,8 @@ import { codexPlan } from "@/agents/codex/plan";
 import { codexProgram } from "@/agents/codex/program";
 import { npm } from "@/agents/npm";
 import { accounts } from "@/host/accounts";
+import { seal } from "@/seal";
+import { ownSeal } from "@/seal/own";
 
 import { envShape, SOURCE } from "./env";
 
@@ -22,7 +24,10 @@ const notes = {
 };
 
 await run(async ({ env, args, stdout, stderr, exit, signal }) => {
-  const { TURNYARD_HOME: home } = envShape.parse(env);
+  const { TURNYARD_HOME: home, TURNYARD_SEAL: given } = envShape.parse(env);
+  const closer = seal({
+    secret: await createScope({ signal }).run(ownSeal, { input: { home, given } }),
+  });
   const name = args.slice(1).find((one) => !one.startsWith("-")) ?? "";
   const parts = npm({ lock: packages, wire: fetch });
   const from = { parts: parts.find, get: parts.get, there: parts.isThere };
@@ -30,10 +35,12 @@ await run(async ({ env, args, stdout, stderr, exit, signal }) => {
   const plans = codexPlan({ program: program.load, env });
   const signIns = accounts({
     dir: join(home, "accounts"),
+    close: closer.close,
+    open: closer.open,
     enter: plans.enter,
     pass: plans.pass,
   });
-  const scope = createScope({ signal, capsules: [parts, program, plans, signIns] });
+  const scope = createScope({ signal, capsules: [closer, parts, program, plans, signIns] });
 
   const { kind } = await scope.run(signIns.enter, { input: { name }, signal });
   if (kind === "saved") stdout.write(`"${name}" is signed in on this machine.\n`);

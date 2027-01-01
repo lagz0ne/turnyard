@@ -717,12 +717,13 @@ model
 | Ready | If a place is free. | Goes on. |
 | Closing | No. | Goes on to its end. |
 | Offline | No. Nothing heard for 180 seconds. | Is frozen, until the link is back or you move the thread. |
-| Too old | No. The page says "update it". | Goes on. |
+| One version behind | If a place is free. | Goes on. |
+| Too old | No. The page says "update it". | Is frozen, until you update the host or move the thread. |
 | Removed | Never. | Is lost. You can still read and move its threads. |
 
 - The host has its own key, and the server keeps only the hash. A project names its hosts in `machines`, and a host sees only its projects.
 - The host gets the settings of its projects from our server, and their code too. So it needs no sign-in for Git. It never gets the address of a repository. A push goes out from the server.
-- The host and the server both say the version of their link. With two different ones, the host gets no work, and says so.
+- The host and the server both say the version of their link. The server knows its own version and the one before, so you update the servers first. An older host gets no work, and the page, the alarm and the host itself say so.
 - A new thread goes to a host with the project, the agent, the account and a free place. A branch goes to the host with the files of its origin. A child can go to each host of the project.
 - **Probe:** the sign of life comes with each beat. A look (version, sign-in, models, skills) comes at join, after an update, each 30 minutes, or when you press. Each line says that a part works, or what to do. It makes no model call and loads no settings of the project. A real try runs only when you press.
 
@@ -905,7 +906,7 @@ With many servers, a collector keeps all faults, all slow runs, and one of ten o
 
 - Sign-in of one person: a link from the machine, or GitHub for the one account in the settings, by its number. The app at GitHub belongs to that person. For a team, sign-in is OpenID Connect.
 - A pass is for one thread and one lease.
-- Keys are sealed on disk. Only the gate on the server and the mediator open them, in memory.
+- Keys are sealed on disk, with AES-256-GCM. Only the gate on the server and the mediator open them, in memory. The seal is a file of the folder, or the same words for all servers. A ChatGPT plan with no proxy is open in its own folder, because the official Codex renews it there.
 - Each runner gives the same walls: no network, no rights, no new rights, a filter for system calls, a limit on programs, and only its own folders. With `bwrap`, the files of the image are read-only.
 - With `bwrap`, an agent ends with the host program, because Linux kills it then.
 - The container reaches our server, the package servers that you list, and, with a plan, the gate on its host.

@@ -44,6 +44,8 @@ const wordShape = z.discriminatedUnion("kind", [
   }),
   /** You want it to look. */
   z.object({ kind: z.literal("press"), host: z.string(), press: z.number() }),
+  /** Its Turnyard is too old for the server. */
+  z.object({ kind: z.literal("old"), host: z.string() }),
   /** Another server wants to hear all of it. */
   z.object({ kind: z.literal("ask") }),
 ]);
@@ -66,6 +68,8 @@ export const crew = resource({
     hosts: new Map<string, Host>(),
     looks: new Map<string, Look>(),
     presses: new Map<string, number>(),
+    /** When a machine last came with a Turnyard that is too old. */
+    olds: new Map<string, number>(),
   }),
 });
 
@@ -109,6 +113,22 @@ export const heardOf = operation({
     const known = hosts.get(host);
     if (!known) return;
     await heardHost.run({ input: { host, places: known.places, offers: [...known.offers] } });
+  },
+});
+
+/** A machine came, and its Turnyard is too old. The server cannot understand more of it. */
+export const heardOld = operation({
+  label: "harness.heardOld",
+  input: z.object({ host: z.string() }),
+  depends: { crew, tell, live: liveSlot.required },
+  run: async ({ crew: { olds }, tell, live }, { input: { host }, clock }) => {
+    const now = clock.currentTimeMillis();
+    const was = olds.get(host);
+    if (was !== undefined && was + BEAT > now) return;
+
+    olds.set(host, now);
+    await tell.run({ input: { word: { kind: "old", host } } });
+    await live.say(TOPIC, "");
   },
 });
 
@@ -164,7 +184,7 @@ const learn = operation({
   label: "harness.learnCrew",
   input: z.object({ word: z.custom<Exclude<Word, { kind: "ask" }>>() }),
   depends: { crew },
-  run: ({ crew: { hosts, looks, presses } }, { input: { word }, clock }) => {
+  run: ({ crew: { hosts, looks, presses, olds } }, { input: { word }, clock }) => {
     const { host } = word;
     switch (word.kind) {
       case "host": {
@@ -178,6 +198,9 @@ const learn = operation({
         if ((looks.get(host)?.at ?? 0) <= at) looks.set(host, { at, facts, press });
         return;
       }
+      case "old":
+        olds.set(host, clock.currentTimeMillis());
+        return;
       case "press":
         presses.set(host, Math.max(presses.get(host) ?? 0, word.press));
     }

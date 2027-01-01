@@ -9,7 +9,7 @@ import { openBell } from "@/stores/bell";
 import { limitsSlot, listSlot, liveSlot, queueSlot, threadsSlot, timersSlot } from "@/stores/slots";
 
 import { type Acted, actSlot, calls, change, type Changed, noteSlot } from "./change";
-import { ear, heardHost, heardLook, heardOf, offerShape } from "./crew";
+import { ear, heardHost, heardLook, heardOf, heardOld, offerShape } from "./crew";
 import { gone, remove } from "./gone";
 import { ALL, grownShape, hintShape, tellAll } from "./hint";
 import {
@@ -821,6 +821,7 @@ export const harness = capsule({
     agents: agentsOf,
     starts: startsOf,
     hostLooked: heardLook,
+    hostOld: heardOld,
     pressed,
     machines,
     press,

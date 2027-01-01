@@ -134,6 +134,8 @@ const yardView = z.object({
     z.object({
       name: z.string(),
       off: z.boolean(),
+      /** Its Turnyard is too old for the server. */
+      old: z.boolean(),
       paused: pauses,
       most: z.number(),
       has: z.array(z.object({ id: z.string(), title: z.string() })),

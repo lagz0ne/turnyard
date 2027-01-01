@@ -1,11 +1,14 @@
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-// The sign-ins of this machine: one file for each account, that only you can read. Only the gate
-// reads them, and only for a call that it lets through. A ChatGPT plan is a folder: it has to renew,
+import { readClosed, writeClosed } from "@/seal/files";
+import { closeSlot, openSlot } from "@/seal/slots";
+
+// The sign-ins of this machine: one closed file for each account. Only the gate opens them, and only
+// for a call that it lets through. A ChatGPT plan is a folder: it has to renew,
 // and the official Codex does that in it.
 
 const dir = tag<string>({ label: "accounts.dir" });
@@ -127,15 +130,15 @@ const put = operation({
 const save = operation({
   label: "accounts.save",
   input: z.object({ name: z.string(), token: z.string(), proxy: proxyIn }),
-  depends: { dir: dir.required, fileOf, put },
-  run: async ({ dir, fileOf, put }, { input: { name, token, proxy }, random }) => {
+  depends: { dir: dir.required, fileOf, put, writeClosed },
+  run: async ({ dir, fileOf, put, writeClosed }, { input: { name, token, proxy }, random }) => {
     if (!nameShape.safeParse(name).success) return { kind: "bad name" } as const;
     const file = fileOf.run({ input: { token: token.trim(), proxy } });
     if (file === undefined) return { kind: "bad token" } as const;
 
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const half = join(dir, `.${random.uuid()}`);
-    await writeFile(half, file, { mode: 0o600 });
+    await writeClosed.run({ input: { path: half, name: `accounts/${name}`, text: file } });
     await put.run({ input: { half, name } });
     return { kind: "saved" } as const;
   },
@@ -164,9 +167,13 @@ const enter = operation({
 const readKey = operation({
   label: "accounts.readKey",
   input: z.object({ name: nameShape }),
-  depends: { dir: dir.required, far: farSlot.optional },
-  run: async ({ dir, far }, { input: { name } }): Promise<Exclude<SignIn, { kind: "chatgpt" }>> => {
-    const file = await readFile(join(dir, name), "utf8").catch(() => undefined);
+  depends: { dir: dir.required, far: farSlot.optional, readClosed },
+  run: async (
+    { dir, far, readClosed },
+    { input: { name } },
+  ): Promise<Exclude<SignIn, { kind: "chatgpt" }>> => {
+    const path = join(dir, name);
+    const file = await readClosed.run({ input: { path, name: `accounts/${name}` } });
     if (file === undefined) {
       const there = far.present ? await far.value.run({ input: { name } }) : undefined;
       if (there) return there;
@@ -217,6 +224,8 @@ export const accounts = capsule({
   label: "accounts",
   config: {
     dir: dir.required,
+    close: closeSlot.required,
+    open: openSlot.required,
     // How a ChatGPT plan signs in, and how it gets a pass.
     enter: planSlots.enter.required,
     pass: planSlots.pass.required,

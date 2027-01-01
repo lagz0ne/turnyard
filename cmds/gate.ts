@@ -28,6 +28,7 @@ await run(async ({ env, stdout, signal }) => {
     TURNYARD_PORT: port,
     TURNYARD_POSTGRES: postgresUrl,
     TURNYARD_NAME: name,
+    TURNYARD_SEAL: sealWord,
     ANTHROPIC_BASE_URL: anthropic,
     OPENAI_BASE_URL: openai,
     CHATGPT_BASE_URL: chatgpt,
@@ -44,8 +45,8 @@ await run(async ({ env, stdout, signal }) => {
   if (!settings.success) throw new Error(`turnyard.json: ${z.prettifyError(settings.error)}`);
 
   const s3 = { endpoint: undefined, region: undefined, accessKeyId: "", secretAccessKey: "" };
-  const { store, book, stores } = await createScope({ signal }).run(openStores, {
-    input: { home, postgres: postgresUrl, s3 },
+  const { store, book, seal, stores } = await createScope({ signal }).run(openStores, {
+    input: { home, postgres: postgresUrl, s3, seal: sealWord },
     signal,
   });
   const work = projects({ all: settings.data.projects });
@@ -55,6 +56,8 @@ await run(async ({ env, stdout, signal }) => {
   const plans = codexPlan({ program: program.load, env });
   const signIns = accounts({
     dir: join(home, "accounts"),
+    close: seal.close,
+    open: seal.open,
     enter: plans.enter,
     pass: plans.pass,
   });

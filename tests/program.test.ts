@@ -3,8 +3,11 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { createScope } from "@tinkered/core";
 import { afterEach, expect, test } from "vite-plus/test";
 import { z } from "zod/mini";
+
+import { seal } from "@/seal";
 
 import { makeModel } from "./model";
 
@@ -24,6 +27,17 @@ const freePort = () =>
       server.close(() => resolve(port));
     });
   });
+
+/** A sign-in of this folder, opened with its seal. */
+const opened = async (home: string, name: string, folder = "accounts") => {
+  const secret = (await readFile(join(home, "seal"), "utf8")).trim();
+  const text = await readFile(join(home, folder, name), "utf8");
+  const mine = seal({ secret });
+
+  const scope = createScope({ capsules: [mine] });
+  closers.push(() => scope.close());
+  return scope.run(mine.open, { input: { name: `${folder}/${name}`, text } });
+};
 
 const program = async (more: Record<string, string> = {}) => {
   const home = await mkdtemp(join(tmpdir(), "turnyard-"));
@@ -137,7 +151,8 @@ test("login keeps a token that only you can read", async () => {
   expect(saved).toEqual({ code: 0, note: "", out: '"work" is signed in on this machine.\n' });
 
   const file = join(home, "accounts", "work");
-  expect(await readFile(file, "utf8")).toBe("sk-ant-oat01-false");
+  expect(await readFile(file, "utf8")).toMatch(/^sealed1 [\w-]+$/);
+  expect(await opened(home, "work")).toBe("sk-ant-oat01-false");
   expect((await stat(file)).mode & 0o777).toBe(0o600);
 
   const other = await callWith("my words", "login", "work");
@@ -150,14 +165,14 @@ test("login keeps a token that only you can read", async () => {
 
   const proxy = ["--proxy", "http://127.0.0.1:8317"];
   expect((await callWith("door-key", "login", "mine", ...proxy, "--as", "work")).code).toBe(0);
-  expect(await readFile(join(home, "accounts", "mine"), "utf8")).toBe(
+  expect(await opened(home, "mine")).toBe(
     '{"url":"http://127.0.0.1:8317","key":"door-key","as":"work","agent":"claude"}',
   );
   expect(await callWith("door-key", "login", "mine", "--proxy", "here")).toMatchObject({
     code: 2,
     note: "This is no address of a proxy, no name, no agent or no key of it.\n",
   });
-  expect(await readFile(file, "utf8")).toBe("sk-ant-oat01-false");
+  expect(await opened(home, "work")).toBe("sk-ant-oat01-false");
 
   // The key for an MCP server lies in another place, so no model call can use it.
   expect(await callWith("tracker-key\n", "login", "tracker", "--server")).toMatchObject({
@@ -165,7 +180,7 @@ test("login keeps a token that only you can read", async () => {
     out: "Your agents can use tracker with it, as turnyard.json allows.\n",
   });
   const sealed = join(home, "servers", "tracker");
-  expect(await readFile(sealed, "utf8")).toBe("tracker-key");
+  expect(await opened(home, "tracker", "servers")).toBe("tracker-key");
   expect((await stat(sealed)).mode & 0o777).toBe(0o600);
   expect(await callWith("two words", "login", "tracker", "--server")).toMatchObject({
     code: 2,

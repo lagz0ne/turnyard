@@ -9,6 +9,8 @@ import { codexPlan } from "@/agents/codex/plan";
 import { codexProgram } from "@/agents/codex/program";
 import { npm } from "@/agents/npm";
 import { accounts } from "@/host/accounts";
+import { seal } from "@/seal";
+import { ownSeal } from "@/seal/own";
 import { paste } from "@/surfaces/paste";
 
 import { envShape, SOURCE } from "./env";
@@ -27,17 +29,22 @@ await run(async ({ env, args, stdout, stderr, exit, signal }) => {
   const [, name = ""] = positionals;
   const { proxy: url, as, agent } = values;
   const proxy = url === undefined ? undefined : { url, as, agent };
-  const { TURNYARD_HOME: home } = envShape.parse(env);
+  const { TURNYARD_HOME: home, TURNYARD_SEAL: given } = envShape.parse(env);
+  const closer = seal({
+    secret: await createScope({ signal }).run(ownSeal, { input: { home, given } }),
+  });
   const parts = npm({ lock: packages, wire: fetch });
   const from = { parts: parts.find, get: parts.get, there: parts.isThere };
   const program = codexProgram({ dir: join(home, "codex"), source: SOURCE, ...from });
   const plans = codexPlan({ program: program.load, env });
   const signIns = accounts({
     dir: join(home, "accounts"),
+    close: closer.close,
+    open: closer.open,
     enter: plans.enter,
     pass: plans.pass,
   });
-  const scope = createScope({ signal, capsules: [parts, program, plans, signIns, paste] });
+  const scope = createScope({ signal, capsules: [closer, parts, program, plans, signIns, paste] });
 
   const what = proxy
     ? "the key of your proxy"

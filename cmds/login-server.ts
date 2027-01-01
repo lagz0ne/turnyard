@@ -4,6 +4,8 @@ import { run } from "@tinkered/bun";
 import { createScope } from "@tinkered/core";
 
 import { keys } from "@/mediator/keys";
+import { seal } from "@/seal";
+import { ownSeal } from "@/seal/own";
 import { paste } from "@/surfaces/paste";
 
 import { envShape } from "./env";
@@ -17,10 +19,13 @@ const notes = {
 };
 
 await run(async ({ env, args, stdout, stderr, exit, signal }) => {
-  const { TURNYARD_HOME: home } = envShape.parse(env);
+  const { TURNYARD_HOME: home, TURNYARD_SEAL: given } = envShape.parse(env);
+  const closer = seal({
+    secret: await createScope({ signal }).run(ownSeal, { input: { home, given } }),
+  });
   const name = args.slice(1).find((one) => !one.startsWith("-")) ?? "";
-  const sealed = keys({ dir: join(home, "servers") });
-  const scope = createScope({ signal, capsules: [sealed, paste] });
+  const sealed = keys({ dir: join(home, "servers"), close: closer.close, open: closer.open });
+  const scope = createScope({ signal, capsules: [closer, sealed, paste] });
 
   const what = `the key that ${name} gave you`;
   const keyboard = process.stdin.isTTY;

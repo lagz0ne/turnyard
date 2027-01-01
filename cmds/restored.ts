@@ -24,6 +24,7 @@ await run(async ({ env, stdout, exit, signal }) => {
       postgres: given.TURNYARD_POSTGRES,
       nats: given.TURNYARD_NATS,
       files: given.TURNYARD_FILES,
+      seal: given.TURNYARD_SEAL,
       s3: {
         endpoint: given.S3_ENDPOINT,
         region: given.S3_REGION,

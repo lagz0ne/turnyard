@@ -626,6 +626,7 @@ On the page, it is behind the three dots at the top of a thread.
 | `TURNYARD_HOME`                                                        | The folder for all data.                                                                 | `~/.turnyard`        |
 | `TURNYARD_POSTGRES`                                                    | The store for the threads: `postgres://name:password@host/database`.                     | a file in the folder |
 | `TURNYARD_NATS`                                                        | Carries the growing text to other servers: `nats://host:4222`.                           | only this server     |
+| `TURNYARD_SEAL`                                                        | Closes the sign-ins on disk. All servers of one database need the same one.              | the file `seal`      |
 | `TURNYARD_NAME`                                                        | The name of this server, when there are more.                                            | `here`               |
 | `TURNYARD_GATE`                                                        | The address of the gate, when it runs alone.                                             | each server has one  |
 | `TURNYARD_FILES`                                                       | Where servers share the saved work: a folder, or `s3://bucket`.                          | only this server     |
@@ -673,7 +674,9 @@ sqlite3 ~/.turnyard/turnyard.db \
   ".backup turnyard.bak"
 ```
 
-Copy `turnyard.json`, `accounts/` and the saved work too. The accounts are secret.
+Copy `turnyard.json`, `accounts/`, `servers/` and the saved work too.
+
+**The seal.** Your sign-ins are closed on disk, and so are the lists of phones, machines and keys. The file `seal` in the folder opens them. Keep a copy of it in another place than the backup, such as your password manager: who has both can read the keys, and without the seal nobody can. If it is lost, remove `accounts/` and `servers/`, and sign in again.
 
 To bring it back, stop each server, and put the backup in the place of the database. With the one file, also remove `turnyard.db-wal` and `turnyard.db-shm`. Then, before you start a server, run this once:
 
@@ -699,6 +702,9 @@ export TURNYARD_POSTGRES=\
 postgres://turnyard:…@db/turnyard
 export TURNYARD_NATS=nats://nats:4222
 export TURNYARD_FILES=s3://turnyard
+# the words of the file `seal`
+# of your first server
+export TURNYARD_SEAL=…
 # on the second one
 export TURNYARD_NAME=two
 turnyard serve
@@ -729,7 +735,7 @@ https://gate.example.com
 - You can start more than one, with the same keys, behind one address. `/gate/health` says that one is there. A limit of an account counts for all of them together.
 - If a gate stops in the middle of an answer, the agent asks again. Nothing of the task is lost.
 
-**An update with no stop:** put the new program on each server, and start them again one after the other. A server that stops closes its links at once, and the pages and the machines go to another one. An agent on a machine that joined works on. An agent on the server itself goes on when that server is back.
+**An update with no stop:** put the new program on each server, and start them again one after the other. A server that stops closes its links at once, and the pages and the machines go to another one. An agent on a machine that joined works on. Then put the new program on each machine. A machine that is one version of the link behind still works. An older one gets no work, and the page and `turnyard hosts` say that it is too old. An agent on the server itself goes on when that server is back.
 
 ## When something is wrong
 
