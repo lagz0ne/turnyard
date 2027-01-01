@@ -197,29 +197,28 @@ export type Block =
   | { readonly kind: "steps"; readonly n: number; readonly steps: readonly Did[] }
   | { readonly kind: "line"; readonly n: number; readonly line: LineView };
 
-/** The block of one line. The result of a task is often its last text, which is there already. */
-const blockOf = operation({
-  label: "hand.blockOf",
+/** Was this said just before? The result of a task often is. */
+const isSaid = operation({
+  label: "hand.isSaid",
   input: z.object({ before: z.optional(z.custom<Block>()), line: z.custom<LineView>() }),
-  run: (_, { input: { before, line } }): Extract<Block, { kind: "line" }> => {
-    const { n, body } = line;
-    if (body.kind !== "close" || before?.kind !== "line") return { kind: "line", n, line };
-
-    const last = before.line.body;
-    const again = last.kind === "text" && last.text === body.text;
-    return { kind: "line", n, line: again ? { ...line, body: { ...body, text: "" } } : line };
+  run: (_, { input: { before, line } }) => {
+    if (before?.kind !== "line" || before.line.body.kind !== "text") return false;
+    return line.body.kind === "close" && line.body.text === before.line.body.text;
   },
 });
 
-/** Puts the next line behind the blocks. */
+/** Puts the next line behind the blocks. Steps in a row are one block, and a result shows once. */
 const join = operation({
   label: "hand.join",
   input: z.object({ all: z.custom<readonly Block[]>(), line: z.custom<LineView>() }),
-  depends: { blockOf },
-  run: ({ blockOf }, { input: { all, line } }): Block[] => {
+  depends: { isSaid },
+  run: ({ isSaid }, { input: { all, line } }): Block[] => {
     const before = all.at(-1);
     const { n, body } = line;
-    if (body.kind !== "did") return [...all, blockOf.run({ input: { before, line } })];
+    if (body.kind !== "did") {
+      const rest = isSaid.run({ input: { before, line } }) ? all.slice(0, -1) : all;
+      return [...rest, { kind: "line", n, line }];
+    }
 
     const step = { n, ...body };
     return before?.kind === "steps"

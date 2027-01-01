@@ -152,13 +152,13 @@ gate.refuse exits{value} faults{} reads{} writes{} calls{} uses{} needs{node} ta
 gate.sendOn exits{value} faults{?} reads{} writes{} calls{gate.refuse,gate.signed,slot:gate.signIn} uses{} needs{await,given,node} tables{} tree{for(&& if) slot:gate.signIn gate.signed if(gate.refuse) .once .filter .filter if else} own{7} depth{3} reach{4} weight{18}
 gate.signed exits{value} faults{} reads{} writes{} calls{gate.nameAccount} uses{} needs{} tables{} tree{switch(case case case(?:(gate.nameAccount)))} own{3} depth{3} reach{1} weight{8}
 gate.tunnel exits{value} faults{} reads{} writes{} calls{gate.grantOf} uses{} needs{node} tables{} tree{.on gate.grantOf ??(??) ?: if connect .on .on} own{2} depth{1} reach{1} weight{3}
-hand.blockOf exits{line} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{|| if && ?:} own{4} depth{1} reach{0} weight{4}
 hand.change exits{value} faults{} reads{hand.drafts.of} writes{hand.drafts.set} calls{hand.keep} uses{} needs{} tables{} tree{?? hand.keep} own{0} depth{0} reach{1} weight{0}
 hand.clear exits{value} faults{} reads{} writes{hand.drafts.delete} calls{hand.keep} uses{} needs{} tables{} tree{hand.keep} own{0} depth{0} reach{1} weight{0}
 hand.copy exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 hand.earlier exits{value} faults{} reads{hand.depth.of} writes{hand.depth.set} calls{} uses{} needs{} tables{} tree{??} own{0} depth{0} reach{0} weight{0}
 hand.edit exits{value} faults{} reads{} writes{hand.editing.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
-hand.join exits{value} faults{} reads{} writes{} calls{hand.blockOf} uses{} needs{} tables{} tree{if(hand.blockOf) ?:} own{2} depth{2} reach{1} weight{9}
+hand.isSaid exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{|| if &&} own{3} depth{1} reach{0} weight{3}
+hand.join exits{value} faults{} reads{} writes{} calls{hand.isSaid} uses{} needs{} tables{} tree{if(hand.isSaid ?:) ?:} own{4} depth{2} reach{1} weight{9}
 hand.keep exits{value} faults{} reads{hand.drafts.get,hand.seen.get} writes{} calls{} uses{} needs{page} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 hand.look exits{value} faults{} reads{page.rows.where} writes{hand.seen.update} calls{hand.keep} uses{} needs{} tables{} tree{.find if .update hand.keep} own{1} depth{1} reach{1} weight{1}
 hand.nameOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{??} own{0} depth{0} reach{0} weight{0}
@@ -364,4 +364,4 @@ serve cmds/serve.ts#thread.tell runs{desk.tellThread} onStart{desk.signedIn} onS
 outside . files{1} lines{36}
 outside docs files{10} lines{699}
 outside model files{16} lines{1581}
-outside tests files{22} lines{3509}
+outside tests files{22} lines{3514}

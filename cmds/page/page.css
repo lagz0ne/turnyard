@@ -249,6 +249,11 @@ main {
   display: grid;
   gap: 6px;
 }
+.close footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
 .grows {
   border-left: 2px solid var(--red);
   padding-left: 10px;
@@ -337,6 +342,9 @@ summary span {
   gap: 5px;
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+.steps small {
+  white-space: pre-wrap;
 }
 
 .ask,

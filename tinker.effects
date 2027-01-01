@@ -164,12 +164,12 @@ gate.refuse value writes{}
 gate.sendOn value writes{}
 gate.signed value writes{}
 gate.tunnel value writes{}
-hand.blockOf line writes{}
 hand.change value writes{hand.drafts}
 hand.clear value writes{hand.drafts}
 hand.copy value writes{}
 hand.earlier value writes{hand.depth}
 hand.edit value writes{hand.editing}
+hand.isSaid value writes{}
 hand.join value writes{}
 hand.keep value writes{}
 hand.look value writes{hand.seen}

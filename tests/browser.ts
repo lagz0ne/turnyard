@@ -97,7 +97,10 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   await look(page, "done");
   await page.getByRole("button", { name: "Copy" }).first().click();
   await shows("Copied");
-  must((await page.evaluate(() => navigator.clipboard.readText())) === "Painted", "the copy");
+  must(
+    (await page.evaluate(() => navigator.clipboard.readText())) === 'Done, with "blue".',
+    "the copy",
+  );
 
   // The server dies while you write. Your words stay, and count once.
   await page.getByLabel("The next task").fill("ask And the name?; say Named; wait 60s; say Late");

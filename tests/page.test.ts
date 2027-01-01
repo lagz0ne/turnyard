@@ -300,8 +300,10 @@ test("steps in a row are one block, and a result that was just said shows once",
   await write(phone, "a", "wait 0.001s; wait 0.001s; say Done.; wait 0.001s; say Bye");
   await expect.poll(() => thread.lines().at(-1)).toBe("close");
   expect(thread.lines()).toEqual(["task", "run", "2 steps", "text", "1 steps", "text", "close"]);
+  expect(thread.texts()).toEqual(["Done.", "Bye"]);
   expect(thread.ends()).toEqual(["Done."]);
 
   await write(phone, "a", "say Done.");
-  await expect.poll(thread.ends).toEqual(["Done.", ""]);
+  await expect.poll(thread.ends).toEqual(["Done.", "Done."]);
+  expect(thread.texts()).toEqual(["Done.", "Bye"]);
 });

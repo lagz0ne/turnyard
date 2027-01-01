@@ -60,7 +60,6 @@ function Line({ line: { at, body } }: { line: LineView }) {
       return (
         <div className="text">
           <Words text={body.text} />
-          <Copy text={body.text} />
         </div>
       );
     case "did":
@@ -112,9 +111,12 @@ function Line({ line: { at, body } }: { line: LineView }) {
       return (
         <div className="close">
           {body.text ? <Words text={body.text} /> : null}
-          <small>
-            {ENDS[body.end]} · <Time at={at} />
-          </small>
+          <footer>
+            <small>
+              {ENDS[body.end]} · <Time at={at} />
+            </small>
+            {body.text ? <Copy text={body.text} /> : null}
+          </footer>
         </div>
       );
   }
