@@ -1,20 +1,20 @@
 {
 const list=[
-['Project chat',[['You write in one place','One thread, with a skill'],['It gives the work to others','list, read, send'],['It remembers','Notes in a file of the project'],['It asks you','A question, as in each thread']],`you    Search is slow
+['Project chat',[['You write in one place','One thread, with a text of ours'],['It gives the work to others','list, read, send'],['It remembers','Notes in a file of its folder'],['It asks you','A question, as in each thread']],`you    Search is slow
 chat   list({ project: "shop" })
        send({ thread: "search",
          id: "chat-1",
          text: "Search is slow" })`],
-['Mission',[['A goal, and "done when"','A file in the project'],['A leg of the road','A task in its own thread'],['One leg waits for another','It sends the next task later'],['Proof of the end','A task for a command']],`mission({
-  goal: "Search under 100 ms",
-  check: "bun run bench:search",
-  road: [
-    { id: "index",
-      text: "Add an index" },
-    { id: "use", text: "Use it",
-      after: ["index"] },
-  ],
-})`],
+['Mission',[['A goal, and "done when"','A file in its folder'],['A leg of the road','A task in its own thread'],['One leg waits for another','It sends the next task later'],['Proof of the end','It runs a command']],`turnyard send fast-search \\
+  --way mission \\
+  "Search under 100 ms"
+
+MISSION.md
+Done when  bun run bench:search
+Road
+1 index    done
+2 use it   fast-search.2
+3 clean    waits for 2`],
 ['Board',[['A card','A thread'],['A column','What the thread does now: list'],['A new card','send'],['Move a card up','move']],`Waits      Runs       Needs you
 menu       search     shop-1
 docs                  Which index?`]];

@@ -45,6 +45,18 @@ test("a task that asks: send, answer, list, why, read", async () => {
   expect((await line(["list", "--project", "other"])).out).toBe("No threads yet.\n");
 });
 
+test("the agent of a thread can work in a certain way", async () => {
+  const { line } = await house();
+  await line(["send", "chat", "say Hello", "--way", "project-chat", "--wait"]);
+  const { out } = await line(["read", "chat"]);
+  expect(out).toContain('(Read "project-chat" first, with the tool "way" of turnyard,');
+  expect((await line(["list"])).out).toMatch(/chat +say Hello\n/);
+
+  const wrong = await line(["send", "b", "say Hello", "--way", "sprint"]);
+  expect(wrong.code).not.toBe(0);
+  expect(wrong.note).toContain("project-chat");
+});
+
 test("a list that waits: edit, move, drop, stop, go", async () => {
   const { line } = await house();
   const id = (name: string) => ["--id", name];

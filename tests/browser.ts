@@ -232,6 +232,9 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
     .getByLabel("What do you want done?")
     .fill("ask Which color? | red | blue; say Painted");
   await page.getByLabel("Project").selectOption("shop · script");
+  await page.getByLabel("How it works").selectOption("Mission");
+  await look(page, "way");
+  await page.getByLabel("How it works").selectOption("One task");
   await page.getByRole("button", { name: "Tasks from GitHub issues" }).waitFor();
   await look(page, "new");
   await press("Start");

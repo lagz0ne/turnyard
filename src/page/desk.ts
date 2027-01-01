@@ -16,6 +16,7 @@ import { ALL, type Hint, hintShape } from "@/thread/hint";
 import type { Said as Told } from "@/thread/said";
 import type { Line, Thread } from "@/thread/shapes";
 import { childrenOf, goesTo } from "@/thread/view";
+import { inWay } from "@/ways";
 
 import {
   api,
@@ -198,9 +199,11 @@ const said = operation({
 const send = operation({
   label: "desk.sendTask",
   input: api["thread.send"].input,
-  depends: { send: sendSlot.required, viewer: viewer.required, said },
-  run: async ({ send, viewer, said }, { input }) =>
-    said.run({ input: await send.run({ input: { ...input, by: viewer.name } }) }),
+  depends: { send: sendSlot.required, viewer: viewer.required, said, inWay },
+  run: async ({ send, viewer, said, inWay }, { input: { way, ...task } }) => {
+    const text = inWay.run({ input: { text: task.text, way } });
+    return said.run({ input: await send.run({ input: { ...task, text, by: viewer.name } }) });
+  },
 });
 
 const tell = operation({

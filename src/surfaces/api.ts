@@ -10,6 +10,7 @@ import type { Machines } from "@/thread/looks";
 import { type Said, saidShape } from "@/thread/said";
 import type { Line, Thread } from "@/thread/shapes";
 import type { Why } from "@/thread/why";
+import { inWay, wayShape } from "@/ways";
 
 // The calls over HTTP. Each other surface can use them: the command line does.
 
@@ -118,13 +119,15 @@ const sentShape = z.object({
   agent: z.optional(z.string()),
   /** The machine for a new thread. */
   on: z.optional(z.string()),
+  /** How the agent of a new thread works. */
+  way: z.optional(wayShape),
 });
 
 const send = operation({
   label: "api.sendTask",
   input: asked,
-  depends: { send: sendSlot.required, changed, no },
-  run: async ({ send, changed, no }, { input: { at, body, request }, random }) => {
+  depends: { send: sendSlot.required, inWay, changed, no },
+  run: async ({ send, inWay, changed, no }, { input: { at, body, request }, random }) => {
     const sent = sentShape.safeParse(body);
     if (!sent.success) return no.run({ input: { status: 400, why: z.prettifyError(sent.error) } });
     if (!sent.data.text && sent.data.take === undefined) {
@@ -133,7 +136,9 @@ const send = operation({
 
     // The same key twice is one task. So a caller can repeat a call that got no answer.
     const id = request.headers.get("idempotency-key") || random.uuid();
-    const got = await send.run({ input: { ...sent.data, thread: at.thread ?? "", id } });
+    const { way, ...task } = sent.data;
+    const text = task.text && inWay.run({ input: { text: task.text, way } });
+    const got = await send.run({ input: { ...task, text, thread: at.thread ?? "", id } });
     return changed.run({ input: { got, task: id } });
   },
 });

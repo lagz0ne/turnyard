@@ -5,6 +5,7 @@ import { rowShape } from "@/stores/slots";
 import { mailboxShape } from "@/surfaces/mailbox";
 import { tapShape } from "@/thread/said";
 import { lineShape, questionShape, taskShape } from "@/thread/shapes";
+import { wayShape } from "@/ways";
 
 // What a page can read, and what it can ask. Both sides import this.
 //
@@ -116,6 +117,7 @@ export const api = rpc({
       how: z.enum(["next", "now"]),
       project: z.optional(z.string()),
       agent: z.optional(z.string()),
+      way: z.optional(wayShape),
     }),
     output: said,
   },

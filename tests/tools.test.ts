@@ -127,7 +127,12 @@ test("an agent finds the tool, with the agents that it can name", async () => {
   expect(await ask("server/discover")).toMatchObject({ error: { code: -32601 } });
 
   const { result } = await ask("tools/list");
-  expect(result.tools).toMatchObject([{ name: "send" }, { name: "list" }, { name: "read" }]);
+  expect(result.tools).toMatchObject([
+    { name: "send" },
+    { name: "list" },
+    { name: "read" },
+    { name: "way" },
+  ]);
   expect(JSON.stringify(result)).toContain('"enum":["claude","codex"]');
 });
 
@@ -188,11 +193,28 @@ test("when you must answer first, the call stays open until its container ends",
   expect(calls).toMatchObject([{ input: "2 tasks" }]);
 });
 
+test("an agent reads how to work in a certain way", async () => {
+  const { use } = await begin();
+  const chat = await use("way", { name: "project-chat" });
+  expect(chat).toMatchObject({
+    isError: false,
+    content: [{ text: expect.stringMatching(/NOTES.md/) }],
+  });
+  const mission = await use("way", { name: "mission" });
+  expect(mission).toMatchObject({
+    isError: false,
+    content: [{ text: expect.stringMatching(/MISSION.md/) }],
+  });
+
+  const wrong = await use("way", { name: "sprint" });
+  expect(wrong).toMatchObject({ isError: true });
+});
+
 test("only an agent with no question of its own gets a tool for it", async () => {
   const { ask, say, use, hears } = await begin();
   const names = async () =>
     (await ask("tools/list")).result.tools.map(({ name }: { name: string }) => name);
-  expect(await names()).toEqual(["send", "list", "read"]);
+  expect(await names()).toEqual(["send", "list", "read", "way"]);
   const none = await use("ask", { question: "Which?" });
   expect(none).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/own/) }] });
 
@@ -200,7 +222,7 @@ test("only an agent with no question of its own gets a tool for it", async () =>
   const { asked, deaf } = hears("a");
   // The run before this one ends late.
   first.deaf();
-  expect(await names()).toEqual(["send", "list", "read", "ask"]);
+  expect(await names()).toEqual(["send", "list", "read", "way", "ask"]);
   const gone = new AbortController();
   const waits = say(
     {
@@ -216,5 +238,5 @@ test("only an agent with no question of its own gets a tool for it", async () =>
   await expect(waits).rejects.toThrow();
 
   deaf();
-  expect(await names()).toEqual(["send", "list", "read"]);
+  expect(await names()).toEqual(["send", "list", "read", "way"]);
 });

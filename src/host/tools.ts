@@ -7,6 +7,8 @@ import { z } from "zod/mini";
 import type { Row } from "@/stores/slots";
 import { CHILDREN } from "@/thread/numbers";
 import { type Call, type Line, type Share, shareShape, type Thread } from "@/thread/shapes";
+import { wayShape } from "@/ways";
+import { texts } from "@/ways/texts";
 
 import { wordsOf } from "./past";
 import type { AsksPerson, Caller, Told } from "./wishes";
@@ -128,6 +130,19 @@ const ask = {
   },
 };
 
+const about = wayShape.options.map((name) => `"${name}": ${texts[name].about}`).join("; ");
+
+const way = {
+  name: "way",
+  description: `How to work in a certain way. Read it when a task names one, and not else. ${about}.`,
+  inputSchema: {
+    type: "object",
+    properties: { name: { type: "string", enum: wayShape.options } },
+    required: ["name"],
+    additionalProperties: false,
+  },
+};
+
 const callShape = z.discriminatedUnion("name", [
   z.object({
     name: z.literal("send"),
@@ -139,6 +154,7 @@ const callShape = z.discriminatedUnion("name", [
     arguments: z.object({ question: z.string(), choices: z._default(z.array(z.string()), []) }),
   }),
   z.object({ name: z.literal("read"), arguments: z.object({ thread: z.string() }) }),
+  z.object({ name: z.literal("way"), arguments: z.object({ name: wayShape }) }),
 ]);
 
 type Result = { readonly content: { type: "text"; text: string }[]; readonly isError: boolean };
@@ -281,6 +297,10 @@ const callTool = operation({
         return deps.callList.run({ input: { thread } });
       case "read":
         return deps.callRead.run({ input: { id: call.data.arguments.thread, thread } });
+      case "way": {
+        const { text } = texts[call.data.arguments.name];
+        return deps.resultOf.run({ input: { text, good: true } });
+      }
       case "ask":
         return deps.callAsk.run({ input: { ...call.data.arguments, thread } });
     }
@@ -318,7 +338,7 @@ const reply = operation({
         const known = await agents.run({ input: { project: thread.project } });
         const send = describeSend.run({ input: { agents: known } });
         const more = asks.run({ input: { thread: thread.id } }) ? [ask] : [];
-        return { result: { tools: [send, list, read, ...more] } };
+        return { result: { tools: [send, list, read, way, ...more] } };
       }
       case "tools/call": {
         const result = await callTool.run({ input: { params, thread } });

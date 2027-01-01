@@ -222,6 +222,22 @@ turnyard send shop --wait \
 - "Stop all" on the page, or `turnyard stop shop --all`, stops them too. Then no result comes back.
 - A thread has at most 8 open ones, and they go at most 3 deep.
 
+**Two ways of working.** A thread can be more than one task. Pick it on the page when you start, or name it:
+
+```sh
+turnyard send shop-chat \
+  --way project-chat "Search is slow"
+
+turnyard send fast-search \
+  --way mission \
+  "Search needs less than 100 ms"
+```
+
+- **Project chat:** you write in one place. It gives the work to other threads, tells you what came of it, and keeps what you decided in `NOTES.md`.
+- **Mission:** one goal. Its agent writes the goal, the road and a command that proves the end in `MISSION.md`. Other threads do the legs, and it checks each one.
+- Both are usual threads: the agent reads a text of ours first, and then uses `send`, `list` and `read`. So you can stop them, move them, or ask them in between.
+- Each time that they give work away, they ask you. Set `"children": "yes"` in the project to allow it always. A Git push still asks.
+
 Does something not work? This looks at the machine, and says what to do. It makes no model call:
 
 ```sh

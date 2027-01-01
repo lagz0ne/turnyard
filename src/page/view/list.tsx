@@ -4,6 +4,7 @@ import { useData, useRun } from "@tinkered/react";
 import { board, type RowView } from "@/page/contract";
 import { groups, hand } from "@/page/hand";
 import { told } from "@/page/told";
+import { wayShape } from "@/ways";
 
 import { Go, Logo, Time, Why, Write } from "./parts";
 
@@ -36,9 +37,12 @@ export function Start() {
       className="write"
       onSubmit={async (event) => {
         event.preventDefault();
-        const picked = Number(new FormData(event.currentTarget).get("start"));
+        const picked = new FormData(event.currentTarget);
+        const start = ways[Number(picked.get("start"))]?.start;
+        const way = wayShape.safeParse(picked.get("way")).data;
+
         const got = await send
-          .runAsync({ input: { for: "", start: ways[picked]?.start } })
+          .runAsync({ input: { for: "", start: start && { ...start, way } } })
           .catch(() => undefined);
         if (got?.kind !== "done" || !got.thread) return;
         await go({ to: "/t/$thread", params: { thread: got.thread } });
@@ -47,17 +51,24 @@ export function Start() {
       <Why said={send.data} error={send.error} />
       <Write to="" label="What do you want done?" busy={send.isPending}>
         <div className="row">
-          {ways.length > 1 ? (
-            <select name="start" aria-label="Project and agent">
-              {ways.map(({ name }, i) => (
-                <option key={name} value={i}>
-                  {name}
-                </option>
-              ))}
+          <span className="picks">
+            <select name="way" aria-label="How it works">
+              <option value="">One task</option>
+              <option value="project-chat">Project chat</option>
+              <option value="mission">Mission</option>
             </select>
-          ) : (
-            <span>{ways[0]?.name}</span>
-          )}
+            {ways.length > 1 ? (
+              <select name="start" aria-label="Project and agent">
+                {ways.map(({ name }, i) => (
+                  <option key={name} value={i}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span>{ways[0]?.name}</span>
+            )}
+          </span>
           <Go name="Start" disabled={send.isPending} />
         </div>
       </Write>

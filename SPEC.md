@@ -354,7 +354,6 @@ src/
 model/       the model, the proofs
 docs/page/   the page of this spec
 prompts/     for each agent
-skills/      ours
 SPEC.md
 ```
 
@@ -379,8 +378,8 @@ It runs on Tinker (Core, React, Bun) and TanStack Router.
 
 <!-- figure: ways -->
 
-- It is a program, or a thread with a skill.
-- Its plan and its notes are files in the project. What happened is in the threads.
+- It is a program, or a thread whose agent reads a text of ours first.
+- Its plan and its notes are files in its folder. What happened is in the threads.
 - When it stops, it reads the threads again and goes on. The same task id counts once.
 - It can send and read. It can never say yes for you.
 
@@ -476,7 +475,7 @@ part({
 - **You can bring your own agent,** when it speaks ACP. You name its program in `turnyard.json`.
 - ACP is strict: only the stable parts, and no special code for one agent. When an agent cannot do a part that we need, its run says which one.
 
-**Our tools for the agent:** `ask` you, do it `later`, `give` you a file, `list` and `read` other threads, `take` its files, `send` tasks to other threads.
+**Our tools for the agent:** `ask` you, do it `later`, `give` you a file, `list` and `read` other threads, `take` its files, `send` tasks to other threads, and read a `way` of working.
 
 <details><summary>Exact: the adapter</summary>
 
@@ -559,7 +558,8 @@ type Step =
 - Our prompts are files in Git: one shared text, and a small addition for each agent. The rules of a project stay in its `AGENTS.md`.
 - The provider's cache lives one hour where we can choose, because you often need more than five minutes for an answer.
 - A changed prompt runs first on 10 to 20 fixed tasks, and then only in new threads.
-- The project's skills come with its repository, and the agent can use them. It does not see the ones that come with the agent's program. Ours are `SKILL.md` folders on the host.
+- The project's skills come with its repository, and the agent can use them. It does not see the ones that come with the agent's program.
+- Our ways of working are texts in the server. A tool gives them, so each kind of agent can read them: `way({ name: "mission" })`.
 - When a provider is full, we wait as long as it says, or 10 seconds, then twice as long each time.
 
 </details>

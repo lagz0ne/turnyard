@@ -1,6 +1,8 @@
 import { capsule, data, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { wayShape } from "@/ways";
+
 import { api, board, type LineView, PAGE, type RowView, type Said } from "./contract";
 
 // What only this phone knows: words that are not sent yet, what you saw already, and how the parts
@@ -98,7 +100,9 @@ const send = operation({
   input: z.object({
     for: z.string(),
     /** For a new thread. */
-    start: z.optional(z.object({ project: z.string(), agent: z.string() })),
+    start: z.optional(
+      z.object({ project: z.string(), agent: z.string(), way: z.optional(wayShape) }),
+    ),
   }),
   depends: { drafts, change, clear, nameOf, call: api["thread.send"] },
   run: async (
