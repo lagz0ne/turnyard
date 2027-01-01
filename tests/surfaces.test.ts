@@ -72,7 +72,8 @@ test("a task is done only when its check passes", async () => {
 
   const quiet = await line(["send", "c", "--check", "ls"]);
   expect(quiet.code).not.toBe(0);
-});
+  // Each check is a container of its own.
+}, 60_000);
 
 test("a list that waits: edit, move, drop, stop, go", async () => {
   const { line } = await house();
