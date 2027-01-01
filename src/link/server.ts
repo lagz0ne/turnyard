@@ -496,6 +496,9 @@ const callJoin = operation({
   },
 });
 
+/** The saves of a machine come as one body. Nothing of it is read before the machine is known. */
+const LARGE = 4 * 1024 ** 3;
+
 export const linkServer = capsule({
   label: "link",
   config: {
@@ -553,6 +556,7 @@ export const linkServer = capsule({
       };
 
       return {
+        maxBody: LARGE,
         fetch: async (request, scope) => {
           const [, first, ...parts] = new URL(request.url).pathname.split("/");
           if (first !== "link") return undefined;

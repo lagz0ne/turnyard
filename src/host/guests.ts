@@ -1,6 +1,6 @@
 import { access, constants, realpath } from "node:fs/promises";
 
-import { capsule, operation, tag } from "@tinkered/core";
+import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { coders } from "./accounts";
@@ -9,7 +9,7 @@ import { coders } from "./accounts";
 // file `turnyard.json` of a machine names them, so a server cannot name a file of another machine.
 
 /** These names are ours. */
-const OURS = [...coders, "script", "command"];
+const OURS = [...coders, "loop", "script", "command"];
 
 export const guestShape = z.strictObject({
   /** Its program, a path or a name, and what it needs to speak ACP: `["opencode", "acp"]`. It must
@@ -36,7 +36,28 @@ export const guestsShape = z
     }),
   );
 
-const all = tag<Guests>({ label: "guests.all" });
+const yours = tag<Guests>({ label: "guests.yours" });
+
+/** Our own small agent: how it starts, and its model. None: it is not on this machine. */
+const own = tag<{ readonly command: string[] | undefined; readonly model: string }>({
+  label: "guests.own",
+});
+
+/** Our own agent comes in the same way as yours. */
+const all = resource({
+  label: "guests.all",
+  depends: { yours: yours.required, own: own.required },
+  factory: ({ yours, own: { command, model } }): Guests => {
+    if (!command) return yours;
+
+    const env = {
+      ANTHROPIC_BASE_URL: "{url}",
+      ANTHROPIC_AUTH_TOKEN: "{pass}",
+      TURNYARD_LOOP_MODEL: model,
+    };
+    return { ...yours, loop: { command, calls: "claude", env } };
+  },
+});
 
 /** Where a program is, by its name. Only a start file knows the paths. */
 const which = tag<(name: string) => string | null>({ label: "guests.which" });
@@ -45,7 +66,7 @@ const which = tag<(name: string) => string | null>({ label: "guests.which" });
 const find = operation({
   label: "guests.find",
   input: z.object({ name: z.string() }),
-  depends: { all: all.required },
+  depends: { all },
   run: ({ all }, { input: { name } }) => (Object.hasOwn(all, name) ? all[name] : undefined),
 });
 
@@ -73,7 +94,7 @@ const load = operation({
 /** Each of your agents, with the file of its program. No file: it is not here. */
 const list = operation({
   label: "guests.list",
-  depends: { all: all.required, load },
+  depends: { all, load },
   run: ({ all, load }) =>
     Promise.all(
       Object.keys(all).map(async (name) => {
@@ -85,6 +106,6 @@ const list = operation({
 
 export const guests = capsule({
   label: "guests",
-  config: { all: all.required, which: which.required },
+  config: { all: yours.required, own: own.required, which: which.required },
   exports: { find, load, list },
 });

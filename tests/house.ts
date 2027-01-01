@@ -283,8 +283,12 @@ export const makeRunner = (
 };
 
 /** The agents that you bring to a machine. */
-export const makeGuests = (all: Record<string, unknown> = {}) =>
-  guests({ all: guestsShape.parse(all), which: (name) => Bun.which(name) });
+export const makeGuests = (all: Record<string, unknown> = {}, loop?: string) =>
+  guests({
+    all: guestsShape.parse(all),
+    own: { command: loop ? [loop] : undefined, model: "claude-opus-5-6" },
+    which: (name) => Bun.which(name),
+  });
 
 /** The door to the MCP servers of other people. */
 const makeOthers = (
@@ -343,6 +347,8 @@ export const makeHouse = async (
     codex?: Record<string, string>;
     /** The agents that you bring, as in `turnyard.json`. */
     guests?: Record<string, unknown>;
+    /** The file of our own small agent. */
+    loop?: string;
     github?: Github;
     /** The Slack to ask. */
     chat?: Chat;
@@ -376,7 +382,7 @@ export const makeHouse = async (
   } = await makeStores(options.home, options.among);
   const outside = push({ file: join(home, "pushes.jsonl") });
   const player = script({ pace: options.pace ?? 0 });
-  const mine = makeGuests(options.guests);
+  const mine = makeGuests(options.guests, options.loop);
   const work = projects({ all: { home: projectOf(options) } });
   /** The machine of the server has the name "box" here. */
   const allowed = operation({

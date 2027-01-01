@@ -87,6 +87,9 @@ const callIn = z.object({
   until: z.instanceof(AbortSignal),
 });
 
+/** A long conversation with its pictures. The providers take less than this. */
+const LARGE = 64 * 1024 * 1024;
+
 /** What the model answers, its head first. */
 const answerOf = operation({
   label: "linkGate.answerOf",
@@ -182,6 +185,7 @@ export const linkGate = capsule({
       };
 
       return {
+        maxBody: LARGE,
         fetch: async (request, scope) => {
           const { pathname, search } = new URL(request.url);
           if (!pathname.startsWith("/gate/")) return undefined;

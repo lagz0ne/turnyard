@@ -11,6 +11,16 @@ export const SOURCE = Bun.isStandaloneExecutable
   ? undefined
   : fileURLToPath(new URL("../node_modules", import.meta.url));
 
+/** Our own small agent is this same program, as a file for Linux alone. So it is not there on a Mac, and
+ * not when this runs from the source. */
+export const LOOP =
+  Bun.isStandaloneExecutable && process.platform === "linux"
+    ? [process.execPath, "loop"]
+    : undefined;
+
+/** The agents that come with Turnyard here. */
+export const AGENTS = ["claude", "codex", ...(LOOP ? ["loop"] : []), "script", "command"];
+
 const fields = z.object({
   /** The folder with the data and the key. */
   TURNYARD_HOME: z._default(z.string(), join(homedir(), ".turnyard")),
@@ -43,13 +53,15 @@ const fields = z.object({
   TURNYARD_GITHUB: z.optional(z.string().check(z.regex(/^[a-z\d](-?[a-z\d])*$/i))),
   /** How many agents can work at the same time. */
   TURNYARD_PLACES: z._default(z.coerce.number(), PLACES),
-  /** The agent of a thread, when the task does not name one: `claude`, `codex`, `script`, or one of
+  /** The agent of a thread, when the task does not name one: `claude`, `codex`, `loop`, `script`, or one of
    * yours in `turnyard.json`. */
   TURNYARD_AGENT: z._default(z.string(), "script"),
   /** The model of Claude Code. */
   TURNYARD_CLAUDE_MODEL: z.optional(z.string()),
   /** The model of Codex. */
   TURNYARD_CODEX_MODEL: z.optional(z.string()),
+  /** The model of our own agent, `loop`. */
+  TURNYARD_LOOP_MODEL: z._default(z.string(), "claude-opus-5-6"),
   /** The server that the commands call, when it is not on this machine, and its key. */
   TURNYARD_URL: z.optional(z.string()),
   TURNYARD_KEY: z.optional(z.string()),

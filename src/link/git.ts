@@ -133,17 +133,18 @@ const startGit = operation({
   },
 });
 
-/** Gives Git what came with the call. */
+/** Gives Git all that came with the call. An answer before the end of it would cut it off, and Git says
+ * only some words before it has all. */
 const feed = operation({
   label: "link.git.feed",
   input: z.object({ request: z.instanceof(Request), into: z.instanceof(Writable) }),
-  run: (_, { input: { request, into } }) => {
+  run: async (_, { input: { request, into } }) => {
     if (!request.body) return void into.end();
 
     const body = Readable.from(request.body);
     const zipped = request.headers.get("content-encoding") === "gzip";
-    // Git can answer before it read all. Then it closes its side.
-    void pipeline(zipped ? body.pipe(createGunzip()) : body, into).catch(() => undefined);
+    // Git can say no before it read all. Then it closes its side.
+    await pipeline(zipped ? body.pipe(createGunzip()) : body, into).catch(() => undefined);
   },
 });
 
@@ -221,7 +222,7 @@ const serve = operation({
       },
     });
     if (!stdin || !stdout) return undefined;
-    feed.run({ input: { request, into: stdin } });
+    await feed.run({ input: { request, into: stdin } });
     // A save counts when each server can read it.
     const last = async () => {
       const wrote = service === "git-receive-pack" && !first;

@@ -72,7 +72,7 @@ import { harness } from "@/thread/harness";
 import { traces } from "@/traces";
 import { collector } from "@/traces/collector";
 
-import { envShape, SOURCE } from "./env";
+import { AGENTS, envShape, LOOP, SOURCE } from "./env";
 import icon from "./page/icon.png" with { type: "file" };
 import index from "./page/index.html";
 import worker from "./page/worker.js" with { type: "text" };
@@ -99,6 +99,7 @@ await run(async ({ env, stdout, signal }) => {
     TURNYARD_AGENT: agent,
     TURNYARD_CLAUDE_MODEL: model,
     TURNYARD_CODEX_MODEL: codexModel,
+    TURNYARD_LOOP_MODEL: loopModel,
     ANTHROPIC_BASE_URL: anthropic,
     OPENAI_BASE_URL: openai,
     CHATGPT_BASE_URL: chatgpt,
@@ -136,9 +137,10 @@ await run(async ({ env, stdout, signal }) => {
 
   const mine = guests({
     all: settings.data.agents,
+    own: { command: LOOP, model: loopModel },
     which: (name) => Bun.which(name, { PATH }),
   });
-  const known = ["claude", "codex", "script", "command", ...Object.keys(settings.data.agents)];
+  const known = [...AGENTS, ...Object.keys(settings.data.agents)];
   const error = `TURNYARD_AGENT: there is no agent "${agent}". There is: ${known.join(", ")}.`;
   z.enum(known, { error }).parse(agent);
 

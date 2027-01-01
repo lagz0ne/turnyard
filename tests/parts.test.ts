@@ -286,6 +286,9 @@ test("a file comes from the save of its thread, and only for somebody who signed
   expect((await put("name=", "one", key)).status).toBe(400);
   expect((await put("name=a.txt", new Uint8Array(LARGEST + 1), key)).status).toBe(413);
 
+  // A picture of a phone has some megabytes.
+  const large = await put("name=a.jpg&project=shop", new Uint8Array(LARGEST), key);
+  expect(await large.json()).toMatchObject({ name: "a.jpg", size: LARGEST });
   const added = await put("name=a.txt&project=shop", "one", { cookie: "me" });
   expect(await added.json()).toEqual({
     name: "a.txt",

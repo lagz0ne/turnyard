@@ -48,7 +48,7 @@ import { memory } from "@/stores/memory";
 import { traces } from "@/traces";
 import { collector } from "@/traces/collector";
 
-import { envShape, SOURCE } from "./env";
+import { envShape, LOOP, SOURCE } from "./env";
 
 // `turnyard host`: this machine works for the server that it joined. It runs the agents and keeps
 // their folders and its own accounts. The queue, the threads and the settings are on the server.
@@ -60,6 +60,7 @@ await run(async ({ env, stdout, signal }) => {
     TURNYARD_PLACES: places,
     TURNYARD_CLAUDE_MODEL: model,
     TURNYARD_CODEX_MODEL: codexModel,
+    TURNYARD_LOOP_MODEL: loopModel,
     ANTHROPIC_BASE_URL: anthropic,
     OPENAI_BASE_URL: openai,
     CHATGPT_BASE_URL: chatgpt,
@@ -87,6 +88,7 @@ await run(async ({ env, stdout, signal }) => {
 
   const mine = guests({
     all: settings.data.agents,
+    own: { command: LOOP, model: loopModel },
     which: (name) => Bun.which(name, { PATH }),
   });
   const { url, name, key } = server;

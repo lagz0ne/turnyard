@@ -149,6 +149,8 @@ try {
   if (agent === "claude") {
     const other = await call("", "send", "b", "--agent", "codex", "--wait", words);
     must(other.out.includes("(codex ") && other.code === 0, "a task for Codex");
+    const own = await call("", "send", "c", "--agent", "loop", "--wait", words);
+    must(own.out.includes("(loop ") && own.code === 0, "a task for our own agent");
   }
   must((await readdir(home)).includes("turnyard.db"), "its data");
 

@@ -233,6 +233,7 @@ export const files = capsule({
     async start({ next }): Promise<Handler> {
       await next();
       return {
+        maxBody: LARGEST,
         fetch: (request, scope) =>
           new URL(request.url).pathname === "/files"
             ? scope.run(serve, { input: { request } })

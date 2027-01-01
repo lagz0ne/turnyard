@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readdir, readFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -225,4 +225,15 @@ test("an agent that you brought to one machine works there, and nowhere else", s
   expect(code).toBe(0);
   expect(out).toContain("on ship, work pays)");
   expect(out).toContain("Heard: say One");
+});
+
+test("large work of a machine comes to the server", slow, async () => {
+  const { house, on, folder } = await both();
+  const make = "run head -c 6000000 /dev/urandom > big.bin && sha256sum big.bin; say Bye";
+  const { out } = await on("ship", "a", make);
+  expect(out).toMatch(/\(saved [0-9a-f]{8}\)/);
+
+  await on("box", "b", "say Here");
+  expect((await house.line(["take", "a", "b", "--wait"])).out).toContain("Took 1 files from a.");
+  expect((await stat(join(folder("b"), "big.bin"))).size).toBe(6_000_000);
 });

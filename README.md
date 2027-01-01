@@ -241,6 +241,18 @@ turnyard send shop-4 \
 - Each machine has its own `turnyard.json` for this. `turnyard hosts --look` says if the program is there.
 - We test this with the real OpenCode and with a small agent of our own. Others can have faults that we did not see.
 
+**Our own small agent.** `loop` is in Turnyard itself, so there is nothing to get or to install:
+
+```sh
+turnyard send shop-5 \
+  --agent loop "Fix the slow search"
+```
+
+- It has a shell, a tool for files, and the tools of Turnyard. It reads `AGENTS.md`, `CLAUDE.md` and the skills of your project.
+- It costs less than a large agent for a small task, because its prompt is short. It has no subagents and no web search.
+- It needs an API key of Anthropic or a proxy, as each agent that you bring. `TURNYARD_LOOP_MODEL` is its model.
+- It runs on Linux. On a Mac, and when you run Turnyard from its source, it is not there.
+
 **Files, and a time.** The agent can read what you add, and the task starts when you say:
 
 ```sh
@@ -621,27 +633,28 @@ On the page, it is behind the three dots at the top of a thread.
 
 ## Settings
 
-| Name                                                                   | What                                                                                     | If you say nothing   |
-| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------- |
-| `TURNYARD_HOME`                                                        | The folder for all data.                                                                 | `~/.turnyard`        |
-| `TURNYARD_POSTGRES`                                                    | The store for the threads: `postgres://name:password@host/database`.                     | a file in the folder |
-| `TURNYARD_NATS`                                                        | Carries the growing text to other servers: `nats://host:4222`.                           | only this server     |
-| `TURNYARD_SEAL`                                                        | Closes the sign-ins on disk. All servers of one database need the same one.              | the file `seal`      |
-| `TURNYARD_NAME`                                                        | The name of this server, when there are more.                                            | `here`               |
-| `TURNYARD_GATE`                                                        | The address of the gate, when it runs alone.                                             | each server has one  |
-| `TURNYARD_FILES`                                                       | Where servers share the saved work: a folder, or `s3://bucket`.                          | only this server     |
-| `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | The bucket, and who you are there.                                                       | Amazon               |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`            | A collector for the traces: `http://host:4318`.                                          | only files           |
-| `TURNYARD_PORT`                                                        | The port, only on this machine.                                                          | 4717                 |
-| `TURNYARD_PUBLIC`                                                      | The address of the page, if you open it from another device.                             | only this machine    |
-| `TURNYARD_GITHUB`                                                      | The one GitHub account that can sign in to the page.                                     | only links           |
-| `TURNYARD_PLACES`                                                      | How many agents work at once.                                                            | 3                    |
-| `TURNYARD_AGENT`                                                       | The agent for a thread that names none: `claude`, `codex`, `command`, `script` or yours. | `script`             |
-| `TURNYARD_CLAUDE_MODEL`                                                | The model of Claude Code.                                                                | its own choice       |
-| `TURNYARD_CODEX_MODEL`                                                 | The model of Codex.                                                                      | its own choice       |
-| `TURNYARD_URL`, `TURNYARD_KEY`                                         | A server in another place, for the command line.                                         | this machine         |
+| Name                                                                   | What                                                                                             | If you say nothing   |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------------- |
+| `TURNYARD_HOME`                                                        | The folder for all data.                                                                         | `~/.turnyard`        |
+| `TURNYARD_POSTGRES`                                                    | The store for the threads: `postgres://name:password@host/database`.                             | a file in the folder |
+| `TURNYARD_NATS`                                                        | Carries the growing text to other servers: `nats://host:4222`.                                   | only this server     |
+| `TURNYARD_SEAL`                                                        | Closes the sign-ins on disk. All servers of one database need the same one.                      | the file `seal`      |
+| `TURNYARD_NAME`                                                        | The name of this server, when there are more.                                                    | `here`               |
+| `TURNYARD_GATE`                                                        | The address of the gate, when it runs alone.                                                     | each server has one  |
+| `TURNYARD_FILES`                                                       | Where servers share the saved work: a folder, or `s3://bucket`.                                  | only this server     |
+| `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | The bucket, and who you are there.                                                               | Amazon               |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`            | A collector for the traces: `http://host:4318`.                                                  | only files           |
+| `TURNYARD_PORT`                                                        | The port, only on this machine.                                                                  | 4717                 |
+| `TURNYARD_PUBLIC`                                                      | The address of the page, if you open it from another device.                                     | only this machine    |
+| `TURNYARD_GITHUB`                                                      | The one GitHub account that can sign in to the page.                                             | only links           |
+| `TURNYARD_PLACES`                                                      | How many agents work at once.                                                                    | 3                    |
+| `TURNYARD_AGENT`                                                       | The agent for a thread that names none: `claude`, `codex`, `loop`, `command`, `script` or yours. | `script`             |
+| `TURNYARD_CLAUDE_MODEL`                                                | The model of Claude Code.                                                                        | its own choice       |
+| `TURNYARD_CODEX_MODEL`                                                 | The model of Codex.                                                                              | its own choice       |
+| `TURNYARD_LOOP_MODEL`                                                  | The model of our own agent, `loop`.                                                              | `claude-opus-5-6`    |
+| `TURNYARD_URL`, `TURNYARD_KEY`                                         | A server in another place, for the command line.                                                 | this machine         |
 
-`turnyard host` uses `TURNYARD_HOME`, `TURNYARD_PLACES`, `TURNYARD_RUNNER`, the two models and the two names of the collector on its own machine. All else comes from the server.
+`turnyard host` uses `TURNYARD_HOME`, `TURNYARD_PLACES`, `TURNYARD_RUNNER`, the three models and the two names of the collector on its own machine. All else comes from the server.
 
 The server reads `turnyard.json` when it starts. It makes a key in `key`, in its folder. Each call needs it.
 
@@ -836,6 +849,7 @@ processors:
 - `src/host/`: runs an agent for a thread: its folder, its container, and the gate.
 - `src/link/`: how another machine joins, gets its work, and sends its files.
 - `src/agents/`: Claude Code, Codex, the agents that speak ACP, a plain command, and the script.
+- `src/loop/`: our own small agent. It speaks ACP, and runs in the container of its thread.
 - `image/`: what an agent finds in its container.
 - `src/page/`: the page: what it shows, and what it can do.
 - `src/parts/`: the choice and the form that an agent can draw, and their text for a place that cannot.
@@ -857,6 +871,20 @@ bun run build && bun run browser
 ```
 
 The tests stop the whole server at each call that it makes, in three ways. They also kill the real program in the middle of its work. The real Claude Code, Codex and OpenCode run in them too, with a model that plays a script, so they cost nothing and need no account. They need Docker and the image. `RUNNER=bwrap bun run test` runs the agents with bubblewrap.
+
+**A changed prompt** runs first on twelve fixed tasks: does the agent ask only when it must, follow the rules of the project, push only when you say so, and so on.
+
+```sh
+# a model plays a script: it costs nothing,
+# and tests only the judges
+bun run prompt agent=loop
+
+# a real model, with your accounts
+bun run prompt agent=claude \
+  from=$HOME/.turnyard account=work
+```
+
+Run it with the old program and with the new one, and compare. With a real model it costs as much as twelve small tasks. Nothing leaves the computer: a push waits for a yes that nobody gives.
 
 ## Licence
 

@@ -301,6 +301,20 @@ test("a gate that breaks in the middle breaks the answer too", async () => {
   await Promise.all([expect(words).rejects.toThrow(), close()]);
 });
 
+test("a long conversation goes through the gate of the server", async () => {
+  const { url: provider, got } = makeProvider(() => Response.json({}));
+  const { url, key } = await makeGate({ provider, keys: { work: WORK } });
+  const answer = await fetch(`${url}/gate/v1/messages`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${key}`, "x-turnyard-account": "work" },
+    body: JSON.stringify({ text: "a".repeat(8_000_000) }),
+  });
+
+  expect(answer.status).toBe(200);
+  await answer.bytes();
+  expect(got).toHaveLength(1);
+});
+
 test("nobody else gets in, and a machine gets only its accounts and only model calls", async () => {
   const { url: provider, got } = makeProvider(() => Response.json({}));
   const { url, key } = await makeGate({ provider, keys: { work: WORK, private: WORK } });

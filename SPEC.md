@@ -23,7 +23,7 @@ It is for one person with coding work first. A team can come later.
 
 | Ours | Claude Code | Codex | ACP agents | Our own loop |
 |---|---|---|---|---|
-| Thread | session | thread | session | our lines |
+| Thread | session | thread | session | session, one file |
 | Task | user message | input of `turn/start` | `session/prompt` | user message |
 | Turn | only ours | only ours | only ours | only ours |
 | Run | one `query()` | turn | prompt turn | one loop |
@@ -546,7 +546,7 @@ type Step =
 | Claude Code | Agent SDK | `systemPrompt.append` |
 | Codex | App Server | `developerInstructions`, after the user's own text |
 | Other agents | one shared ACP adapter | `systemPrompt`, or before the first task |
-| Our own loop | the model, through the gate | all of `system` |
+| Our own loop | the same ACP adapter; the program is `turnyard loop` | `systemPrompt`, behind its own short text |
 
 **Each adapter**
 
@@ -555,7 +555,7 @@ type Step =
 - passes the choices of a question on as they are, and gives back the exact one;
 - counts background work as part of the turn;
 - keeps the point after each task, if the agent can branch there;
-- never reads the agent's own history again. Our lines are the history. When our own loop gets too long, a summary is one more line.
+- never reads the agent's own history again. Our lines are the history.
 
 **ACP**
 
@@ -581,6 +581,17 @@ type Step =
 - `calls` says whose kind of model calls it makes, so the gate knows which account can pay.
 - `{url}` is the address of the gate, and `{pass}` is the pass of the run.
 - Each machine names its own agents. The server cannot name a program of another machine.
+
+**Our own loop,** `loop`
+
+- It is a small ACP agent in the same program file, so each machine on Linux has it. Nothing else in Turnyard knows it.
+- Loop: ask the model, do its calls one after the other, tell it what came of them, until it wants none.
+- Tools: one shell that stays, the file tool of Claude as its maker describes it, and our tools.
+- Its session is one file that only grows. The provider's cache and the thoughts of the model stay good.
+- `system` has its own short text, ours, `AGENTS.md` and `CLAUDE.md`, and the names of the project's skills.
+- When the session gets long, the provider makes a summary, and the thread shows a line.
+- A command has ten minutes. The model gets the first 8,000 and the last 16,000 bytes of its words.
+- It never takes another model by itself.
 
 **Prompts and skills**
 

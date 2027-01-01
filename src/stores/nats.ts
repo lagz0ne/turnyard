@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { connect, type NatsConnection, type Subscription } from "@nats-io/transport-node";
 import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
@@ -11,6 +13,10 @@ import type { Live } from "./slots";
 
 /** `nats://host:4222`, or `tls://`. It can have a name and a password, or a token, in front. */
 const url = tag<string>({ label: "nats.url" });
+
+/** A word of another server belongs to no work of this one: not to the run that made the line, and not
+ * to the one that listened first. */
+const outside = AsyncLocalStorage.snapshot();
 
 type Topic = { readonly hears: Set<(word: string) => void>; sub?: Subscription };
 
@@ -40,7 +46,7 @@ const listen = operation({
       callback: (error, message) => {
         if (error) return;
         const word = message.string();
-        for (const hear of topic.hears) hear(word);
+        for (const hear of topic.hears) outside(hear, word);
       },
     });
   },
@@ -89,7 +95,7 @@ const ring = operation({
   run: ({ topics, listen }) => {
     for (const [topic, { hears }] of topics) {
       listen.run({ input: { topic } });
-      for (const hear of hears) hear("");
+      for (const hear of hears) outside(hear, "");
     }
   },
 });

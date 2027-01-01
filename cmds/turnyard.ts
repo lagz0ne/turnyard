@@ -11,7 +11,7 @@ import { cli } from "@/surfaces/cli";
 import { envShape } from "./env";
 
 // The command. `serve` is the server, `app` is the terminal app, `join` and `host` make this a machine
-// of another server, `gate` is only the door to the models, `login` keeps a token here, `setup` gets what the agents need, `copy` brings the
+// of another server, `gate` is only the door to the models, `loop` is our own small agent, `login` keeps a token here, `setup` gets what the agents need, `copy` brings the
 // threads into Postgres, `restored` makes all fit after a backup came back, and each other one only calls the server.
 
 if (process.argv[2] === "serve") await import("./serve");
@@ -31,6 +31,7 @@ else if (process.argv[2] === "app") {
   }
 } else if (process.argv[2] === "host") await import("./host");
 else if (process.argv[2] === "gate") await import("./gate");
+else if (process.argv[2] === "loop") await import("./loop");
 else if (process.argv[2] === "--version") process.stdout.write(`${version}\n`);
 else {
   await run(async ({ env, args, stdout, stderr, exit, signal }) => {
