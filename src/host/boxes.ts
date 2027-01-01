@@ -36,6 +36,11 @@ const placeSlot = tag<
   >
 >({ label: "boxes.place" });
 
+/** The folder with the files that a person gave to this thread. */
+const givenSlot = tag<Operation.Handle<Promise<string>, { thread: string }>>({
+  label: "boxes.given",
+});
+
 /** The account of a run. */
 const pickSlot = tag<
   Operation.Handle<Promise<Picked>, { project: string; agent: string; choice?: string | undefined }>
@@ -73,14 +78,19 @@ const start = operation({
     name: z.string(),
     image: z.string(),
     place: z.custom<Place>(),
+    given: z.string(),
     program: z.custom<Program>(),
   }),
   depends: { door: door.required, launch: startSlot.required },
-  run: (deps, { input: { name, image, place, program } }): ChildProcessWithoutNullStreams => {
+  run: (
+    deps,
+    { input: { name, image, place, given, program } },
+  ): ChildProcessWithoutNullStreams => {
     const { command, args, alone = false } = program;
     const mounts = [
       `${place.state}:/home/agent`,
       `${deps.door}:/gate:ro`,
+      `${given}:/given:ro`,
       alone ? `${command}:/opt/agent/${basename(command)}:ro` : `${dirname(command)}:/opt/agent:ro`,
       // Its Git reads the old objects from here, by the same path.
       ...place.reads.map((path) => `${path}:${path}:ro`),
@@ -175,6 +185,7 @@ const open = operation({
     ready: readySlot.required,
     project: projectSlot.required,
     place: placeSlot.required,
+    given: givenSlot.required,
     gate: gateSlot.required,
     pick: pickSlot.required,
     proxyEnv,
@@ -190,6 +201,7 @@ const open = operation({
     });
     await deps.ready.run({ input: { image } });
     const place = await deps.place.run({ input: { thread, repo, image, until } });
+    const given = await deps.given.run({ input: { thread: thread.id } });
     const {
       pass,
       kind,
@@ -221,7 +233,8 @@ const open = operation({
         ...deps.gitEnv.run({ input: { code: place.code, url, pass } }),
         ...deps.proxyEnv.run({ input: { pass } }),
       },
-      start: (program) => (child = deps.start.run({ input: { name, image, place, program } })),
+      start: (program) =>
+        (child = deps.start.run({ input: { name, image, place, given, program } })),
       end: () => {
         endPass();
         return (ending ??= child ? deps.end.run({ input: { name, child } }) : Promise.resolve());
@@ -302,6 +315,7 @@ export const boxes = capsule({
     project: projectSlot.required,
     /** The folder of a thread. */
     place: placeSlot.required,
+    given: givenSlot.required,
     /** Gives a pass. */
     gate: gateSlot.required,
     /** Picks the account. */

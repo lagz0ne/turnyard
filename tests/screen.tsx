@@ -51,7 +51,11 @@ export const makeScreen = async (at: {
       }),
       page.board({ read: ws.client }),
       page.api({ remote: ws.client }),
-      hand({ shelf, paste: { writeText: async (text) => void copied.push(text) } }),
+      hand({
+        shelf,
+        paste: { writeText: async (text) => void copied.push(text) },
+        wire: fetch,
+      }),
       told({ phone: {} }),
       seat,
       tab({ tell: (now) => void news.push(now) }),

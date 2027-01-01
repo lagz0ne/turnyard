@@ -28,6 +28,8 @@ export const CHECK = 10 * 60 * SECOND;
 export const RETRY = 10 * SECOND;
 /** The machine of the server. A thread from before machines had names is there. */
 export const HERE = "here";
+/** Text that grows comes as a whole again after this time, for a page that missed a piece. */
+export const WHOLE = 5 * SECOND;
 /** A host asks for work again after this time, and then it says what it can do. */
 export const ASK = 20 * SECOND;
 

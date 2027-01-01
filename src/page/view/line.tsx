@@ -4,10 +4,11 @@ import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { LineView } from "@/page/contract";
-import { type Block, blocks } from "@/page/hand";
+import { type Block, blocks, type Drawn } from "@/page/hand";
 import type { Tokens } from "@/thread/shapes";
 
-import { Copy, Time, Words } from "./parts";
+import { DrawnWords } from "./drawn";
+import { Copy, Kept, Time, Words } from "./parts";
 
 // How each kind of line looks.
 
@@ -103,13 +104,21 @@ function Run({ body }: { body: Ran }) {
 }
 
 /** The end of a task, with its result. */
-function End({ at, body: { end, text } }: { at: number; body: Ended }) {
+function End({
+  line: { at, thread },
+  body: { end, text },
+  drawn,
+}: {
+  line: LineView;
+  body: Ended;
+  drawn?: Drawn | undefined;
+}) {
   // It never began, so it is not the end of what you see above.
   if (end === "dropped") return <Note>A task that waited was dropped.</Note>;
 
   return (
     <div className="close">
-      {text ? <Words text={text} /> : null}
+      {drawn ? <DrawnWords thread={thread} drawn={drawn} /> : null}
       <footer>
         <small>
           {ENDS[end]} · <Time at={at} />
@@ -122,7 +131,13 @@ function End({ at, body: { end, text } }: { at: number; body: Ended }) {
 
 type Given = Extract<LineView["body"], { kind: "task" }>["task"];
 
-function Task({ task: { results, text, check, by, at } }: { task: Given }) {
+function Task({
+  task: { results, text, check, by, other, files = [], at },
+  thread,
+}: {
+  task: Given;
+  thread: string;
+}) {
   if (results) return <Note>The results of {results.join(", ")}</Note>;
   return (
     <div className="task">
@@ -132,26 +147,34 @@ function Task({ task: { results, text, check, by, at } }: { task: Given }) {
           Done when this passes: <code>{check.run}</code>
         </p>
       ) : null}
+      {files.length ? (
+        <p className="added">
+          {files.map(({ name, save }) => (
+            <Kept key={save} from={{ thread, save }} path={name}>
+              {name}
+            </Kept>
+          ))}
+        </p>
+      ) : null}
       <small>
-        {by} · <Time at={at} />
+        {other ? `The agent of ${by}` : by} · <Time at={at} />
       </small>
     </div>
   );
 }
 
-function Line({ line: { at, body } }: { line: LineView }) {
+function Line({ line, drawn }: { line: LineView; drawn?: Drawn | undefined }) {
+  const { at, thread, body } = line;
   switch (body.kind) {
     case "task":
-      return <Task task={body.task} />;
+      return <Task task={body.task} thread={thread} />;
     case "run":
       return <Run body={body} />;
     case "session":
       return null;
     case "text":
       return (
-        <div className="text">
-          <Words text={body.text} />
-        </div>
+        <div className="text">{drawn ? <DrawnWords thread={thread} drawn={drawn} /> : null}</div>
       );
     case "did":
       return <Steps steps={[{ n: 0, ...body }]} />;
@@ -233,7 +256,7 @@ function Line({ line: { at, body } }: { line: LineView }) {
         </p>
       );
     case "close":
-      return <End at={at} body={body} />;
+      return <End line={line} body={body} drawn={drawn} />;
   }
 }
 
@@ -246,7 +269,7 @@ export function Lines({ thread, page }: { thread: string; page: number }) {
         block.kind === "steps" ? (
           <Steps key={block.n} steps={block.steps} />
         ) : (
-          <Line key={block.n} line={block.line} />
+          <Line key={block.n} line={block.line} drawn={block.drawn} />
         ),
       )}
     </>

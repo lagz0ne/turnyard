@@ -1,3 +1,6 @@
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { afterEach, describe, expect, test } from "vite-plus/test";
@@ -295,6 +298,9 @@ describe("a call to the server", () => {
     await grow("a", "", "Reads b.txt");
     await grow("b", "Two ");
     await grow("a", "three ");
+    await scope.run(line.grow, {
+      input: { all: [{ thread: "a", text: "", whole: "One three " }] },
+    });
     await grow("a", "four");
 
     const word = { kind: "text", text: "One three four" } as const;
@@ -304,9 +310,13 @@ describe("a call to the server", () => {
     expect(await said).toEqual({ kind: "no", why: "Only a test." });
     await expect.poll(() => calls).toHaveLength(4);
 
-    expect(calls).toEqual([
+    // A later call also says how long the one before it took.
+    expect(calls).toMatchObject([
       { name: "grow", body: { all: [{ thread: "a", text: "One " }] } },
-      { name: "grow", body: { all: [{ thread: "a", text: "three four" }] } },
+      {
+        name: "grow",
+        body: { all: [{ thread: "a", text: "three four", whole: "One three four" }] },
+      },
       { name: "says", body: { thread: "a", says } },
       { name: "grow", body: { all: [{ thread: "b", text: "Two " }] } },
     ]);
@@ -337,6 +347,52 @@ describe("a call to the server", () => {
       kind: "no",
       why: "The server gave no answer. The call may have happened.",
     });
+  });
+
+  test("a file that you add comes to the machine, also for a task that it hears now", async () => {
+    const { house, join: joins, ship, send } = await makeYard();
+    const { home } = await joins("ship");
+    await ship({ home });
+    const path = join(house.home, "note.txt");
+    await writeFile(path, "uno");
+    await send("a", "say Hello", "--on", "ship", "--file", path);
+
+    const dir = join(home, "given", Buffer.from("a").toString("hex"));
+    const [save = ""] = (await readdir(dir)).filter((name) => !name.startsWith("."));
+    expect(await readFile(join(dir, save, "note.txt"), "utf8")).toBe("uno");
+
+    await house.line(["send", "a", "wait 2s; say Two"]);
+    await writeFile(path, "due");
+    await house.line(["send", "a", "say Three", "--now", "--file", path, "--wait"]);
+    await expect.poll(async () => (await readdir(dir)).length).toBe(2);
+  });
+
+  test("an agent there gives itself a task, only in a thread of that machine", async () => {
+    const { house, join, ship, send } = await makeYard();
+    const { home, kept } = await join("ship");
+    await ship({ home });
+    await send("here", "say Hello", "--on", "box");
+    await house.line(["send", "there", "wait 600s", "--on", "ship"]);
+    const state = async () => (await (await house.ask("GET", "/threads/there")).json()).thread;
+    await expect.poll(async () => (await state()).lease.host).toBe("ship");
+
+    const line = linkClient({
+      url: kept?.url ?? "",
+      key: kept?.key ?? "",
+      wire: fetch,
+      learn: projects({ all: {} }).learn,
+      tell: () => undefined,
+    });
+    const capsules = [exits({ file: process.env.TINKER_EXITS }), line];
+    const scope = await createScope({ capsules }).ready;
+    closers.push(() => scope.close());
+    const later = (thread: string) =>
+      scope.run(line.later, { input: { thread, id: "x", text: "Look again", minutes: 5 } });
+
+    expect(await later("here")).toBe("This machine does not work on this thread.");
+    expect(await later("there")).toBeUndefined();
+    const mine = { id: "x", by: "there", other: true, text: "Look again" };
+    await expect.poll(async () => (await state()).waiting).toMatchObject([mine]);
   });
 
   test("with no key, another version or wrong words gets a clear answer", async () => {

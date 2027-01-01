@@ -1,4 +1,4 @@
-import { readdir } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, test } from "vite-plus/test";
@@ -109,6 +109,33 @@ test("the Git command of a result brings the files in", slow, async () => {
   expect(command).toBeDefined();
   await send("a", `run ${command}; say In`);
   expect(await readdir(join(folder("a")))).toContain("one");
+});
+
+test("an agent takes the files of a thread that it did not start", slow, async () => {
+  const { model, folder, send } = await beginClaude({ repo: await makeRepo() });
+  await send("b", "run echo dos > two; say Uno");
+  await send("a", 'run touch mine; use take {"thread":"b"}; say Took');
+
+  const words = JSON.stringify(model.asked);
+  const [, command] = /`(git diff --binary \w+\.{3}\w+ \| git apply)`/.exec(words) ?? [];
+  expect(command).toBeDefined();
+  await send("a", `run ${command}; say In`);
+  expect(await readdir(folder("a"))).toEqual(expect.arrayContaining(["mine", "two"]));
+});
+
+test("an agent reads the file that you add, and cannot change it", slow, async () => {
+  const { house, model, folder, send } = await beginClaude();
+  const path = join(house.home, "my note.txt");
+  await writeFile(path, "uno");
+  const script = "run cat /given/*/*.txt > seen; run echo no > /given/new || touch kept; say Ok";
+  await send("a", script, "--file", path);
+
+  expect(JSON.stringify(model.asked)).toMatch(/The person added `\/given\/\w{12}\/my note.txt`/);
+  expect(await readFile(join(folder("a"), "seen"), "utf8")).toBe("uno");
+  expect(await readdir(folder("a"))).toContain("kept");
+
+  const none = await send("a", "say No", "--file", join(house.home, "none"));
+  expect(none.code).toBe(1);
 });
 
 test("its thread gets a clear no", slow, async () => {

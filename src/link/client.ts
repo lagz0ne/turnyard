@@ -15,6 +15,7 @@ import {
   type Call,
   doneAnswer,
   findAnswer,
+  laterAnswer,
   linesAnswer,
   LONG,
   nextAnswer,
@@ -200,8 +201,10 @@ const joinGrown = operation({
   input: z.object({ all: z.array(grownShape) }),
   run: (_, { input }) => {
     const one = new Map<string, Grown>();
-    for (const { thread, text, now } of input.all) {
-      one.set(thread, { thread, text: (one.get(thread)?.text ?? "") + text, now });
+    for (const { thread, text, whole, now } of input.all) {
+      const had = one.get(thread);
+      const all = whole ?? (had?.whole === undefined ? undefined : had.whole + text);
+      one.set(thread, { thread, text: (had?.text ?? "") + text, whole: all, now });
     }
     return [...one.values()];
   },
@@ -209,12 +212,12 @@ const joinGrown = operation({
 
 const sendGrown = operation({
   label: "linkClient.sendGrown",
-  input: z.object({ all: z.array(grownShape) }),
+  input: z.object({ all: z.array(grownShape), took: z.optional(z.number()) }),
   depends: { call, joinGrown },
-  run: async ({ call, joinGrown }, { input }) => {
-    const all = joinGrown.run({ input });
+  run: async ({ call, joinGrown }, { input: { all: pieces, took } }) => {
+    const all = joinGrown.run({ input: { all: pieces } });
     // It can get lost.
-    await call.settle({ input: { name: "grow", body: { all } } });
+    await call.settle({ input: { name: "grow", body: { all, took } } });
   },
 });
 
@@ -228,8 +231,16 @@ const growing = resource({
     let waiting: Grown[] = [];
     let sends: Promise<unknown> = Promise.resolve();
     let runs = false;
+    /** Since when the oldest piece waits, and how long the ones before it were on their way. */
+    let since = 0;
+    let took: number | undefined;
 
-    const send = (all: Grown[]) => (sends = sendGrown.settle({ input: { all } }));
+    const send = async (all: Grown[]) => {
+      const from = since;
+      sends = sendGrown.settle({ input: { all, took } });
+      await sends;
+      took = clock.currentTimeMillis() - from;
+    };
 
     const sendAll = async () => {
       runs = true;
@@ -242,6 +253,7 @@ const growing = resource({
 
     return {
       add: (all: Grown[]) => {
+        if (!waiting.length) since = clock.currentTimeMillis();
         waiting.push(...all);
         if (!runs) void sendAll();
       },
@@ -281,6 +293,16 @@ const looked = operation({
   depends: { call },
   run: async ({ call }, { input: { facts, press } }) => {
     doneAnswer.parse(await call.run({ input: { name: "looked", body: { facts, press } } }));
+  },
+});
+
+/** Gives the numbers of this machine to the server. */
+const counted = operation({
+  label: "linkClient.counted",
+  input: asks.counted,
+  depends: { call },
+  run: async ({ call }, { input }) => {
+    doneAnswer.parse(await call.run({ input: { name: "counted", body: input } }));
   },
 });
 
@@ -337,6 +359,14 @@ const offer = operation({
     offerAnswer.parse(await call.run({ input: { name: "offer", body: input } })).tools,
 });
 
+const later = operation({
+  label: "linkClient.later",
+  input: asks.later,
+  depends: { call },
+  run: async ({ call }, { input }) =>
+    laterAnswer.parse(await call.run({ input: { name: "later", body: input } })).why,
+});
+
 /** A tool of another server. The call is made there, so its sign-in never comes here. */
 const use = operation({
   label: "linkClient.use",
@@ -366,11 +396,13 @@ export const linkClient = capsule({
     says,
     grow,
     looked,
+    counted,
     pressed,
     state: stateOf,
     find,
     agents,
     offer,
+    later,
     use,
   },
 });

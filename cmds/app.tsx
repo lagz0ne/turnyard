@@ -58,6 +58,8 @@ await run(async ({ env, args, exit, signal }) => {
             writeFileSync(file, JSON.stringify(Object.fromEntries(words)), { mode: 0o600 });
           },
         },
+        // You add a file with `turnyard send --file`.
+        wire: fetch,
         paste: { writeText: async (text) => void renderer.copyToClipboardOSC52(text) },
       }),
       told({ phone: {} }),

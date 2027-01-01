@@ -2,13 +2,15 @@ import type { Handler } from "@tinkered/bun";
 import { capsule, operation, tag, type Operation, type Scope } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import type { Alarm } from "@/alarms/shape";
+import { DAYS, type Sums } from "@/numbers/shape";
 import type { Row } from "@/stores/slots";
 import type { Phone } from "@/surfaces/phones";
 import type { Changed } from "@/thread/change";
 import type { News } from "@/thread/harness";
 import type { Machines } from "@/thread/looks";
 import { type Said, saidShape } from "@/thread/said";
-import type { Line, Thread } from "@/thread/shapes";
+import { copiesShape, type Line, type Thread } from "@/thread/shapes";
 import type { Why } from "@/thread/why";
 import { inWay, wayShape } from "@/ways";
 
@@ -43,6 +45,10 @@ const stateSlot = tag<Op<Promise<Thread | undefined>, { thread: string }>>({ lab
 const findSlot = tag<Op<Promise<readonly Row[]>, { project?: string | undefined }>>({
   label: "api.find",
 });
+
+const alarmsSlot = tag<Op<Promise<readonly Alarm[]>, void>>({ label: "api.alarms" });
+
+const numbersSlot = tag<Op<Promise<Sums>, { days: number }>>({ label: "api.numbers" });
 
 const readSlot = tag<
   Op<Promise<readonly Line[]>, { thread: string; after: number; most?: number | undefined }>
@@ -117,6 +123,8 @@ const sentShape = z.object({
   how: z.optional(z.enum(["next", "now"])),
   /** Start it at this time, in milliseconds. */
   notBefore: z.optional(z.number()),
+  /** What `POST /files` gave. */
+  files: z.optional(copiesShape),
   project: z.optional(z.string()),
   agent: z.optional(z.string()),
   /** The machine for a new thread. */
@@ -221,10 +229,11 @@ const on = operation({
 const list = operation({
   label: "api.list",
   input: asked,
-  depends: { find: findSlot.required },
-  run: async ({ find }, { input: { url } }) => {
+  depends: { find: findSlot.required, alarms: alarmsSlot.required },
+  run: async ({ find, alarms }, { input: { url } }) => {
     const project = url.searchParams.get("project") ?? undefined;
-    return Response.json({ threads: await find.run({ input: { project } }) });
+    const threads = await find.run({ input: { project } });
+    return Response.json({ threads, alarms: await alarms.run() });
   },
 });
 
@@ -258,6 +267,20 @@ const hosts = operation({
   input: asked,
   depends: { hosts: hostsSlot.required },
   run: async ({ hosts }) => Response.json(await hosts.run()),
+});
+
+/** How well the last days went. */
+const numbers = operation({
+  label: "api.numbersOf",
+  input: asked,
+  depends: { last: numbersSlot.required, no },
+  run: async ({ last, no }, { input: { url } }) => {
+    const given = z
+      .object({ days: z.int().check(z.gte(1), z.lte(DAYS)) })
+      .safeParse({ days: Number(url.searchParams.get("days") ?? 1) });
+    if (!given.success) return no.run({ input: { status: 400, why: `1 to ${DAYS} days.` } });
+    return Response.json({ sums: await last.run({ input: given.data }) });
+  },
 });
 
 /** A code for a new machine. */
@@ -401,6 +424,7 @@ const routes: readonly (readonly [method: string, path: string, op: Route])[] = 
   ["POST", "/threads/:thread/use", use],
   ["POST", "/threads/:thread/on", on],
   ["POST", "/threads/:thread/go", go],
+  ["GET", "/numbers", numbers],
   ["GET", "/hosts", hosts],
   ["POST", "/hosts/look", look],
   ["POST", "/hosts", addHost],
@@ -454,6 +478,8 @@ export const api = capsule({
     tell: tellSlot.required,
     state: stateSlot.required,
     find: findSlot.required,
+    alarms: alarmsSlot.required,
+    numbers: numbersSlot.required,
     read: readSlot.required,
     follow: followSlot.required,
     why: whySlot.required,
@@ -465,6 +491,7 @@ export const api = capsule({
     phones: phonesSlot.required,
     forget: forgetSlot.required,
   },
+  exports: { allowed },
   hooks: {
     async start({ next, closing, log }): Promise<Handler> {
       await next();

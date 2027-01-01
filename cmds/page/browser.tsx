@@ -20,7 +20,11 @@ const scope = await createScope({
     }),
     page.board({ read: ws.client }),
     page.api({ remote: ws.client }),
-    hand({ shelf: localStorage, paste: navigator.clipboard }),
+    hand({
+      shelf: localStorage,
+      paste: navigator.clipboard,
+      wire: fetch,
+    }),
     told({
       phone: {
         workers: "serviceWorker" in navigator ? navigator.serviceWorker : undefined,

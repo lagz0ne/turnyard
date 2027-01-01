@@ -1,6 +1,7 @@
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { flat } from "@/parts";
 import { type Body, taskShape, type Tokens } from "@/thread/shapes";
 
 // What a line of a thread says as plain text. The command line and the terminal app both show this.
@@ -54,7 +55,8 @@ const taskOf = operation({
   input: z.object({ task: taskShape }),
   run: (_, { input: { task } }) => {
     if (task.results) return `> The results of ${task.results.join(", ")}`;
-    return `> ${task.text}${task.check ? `\n  done when this passes: ${task.check.run}` : ""}`;
+    const who = task.other ? `(the agent of ${task.by}) ` : "";
+    return `> ${who}${task.text}${task.check ? `\n  done when this passes: ${task.check.run}` : ""}`;
   },
 });
 
@@ -83,9 +85,9 @@ export const checkedOf = operation({
 export const lineText = operation({
   label: "lineText",
   input: z.object({ thread: z.string(), body: z.custom<Body>() }),
-  depends: { taskOf, tokensOf, startOf, runOf, movedOf, checkedOf },
+  depends: { taskOf, tokensOf, startOf, runOf, movedOf, checkedOf, flat },
   run: (deps, { input: { thread, body } }): string => {
-    const { taskOf, tokensOf, startOf, runOf, movedOf, checkedOf } = deps;
+    const { taskOf, tokensOf, startOf, runOf, movedOf, checkedOf, flat } = deps;
     switch (body.kind) {
       case "task":
         return taskOf.run({ input: { task: body.task } });
@@ -94,7 +96,7 @@ export const lineText = operation({
       case "session":
         return startOf.run({ input: { prompt: body.prompt } });
       case "text":
-        return body.text;
+        return flat.run({ input: { text: body.text } });
       case "did":
         return `  ${body.by ? `[${body.by}] ` : ""}${body.name} ${body.input}: ${body.end}`;
       case "work":
@@ -134,7 +136,7 @@ export const lineText = operation({
       case "fault":
         return `! ${body.why} (try ${body.tries})`;
       case "close":
-        return `- ${body.end}. ${body.text}`.trimEnd();
+        return `- ${body.end}. ${flat.run({ input: { text: body.text } })}`.trimEnd();
     }
   },
 });

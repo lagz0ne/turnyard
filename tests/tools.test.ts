@@ -5,17 +5,26 @@ import { capsule, createScope, operation } from "@tinkered/core";
 import { afterEach, expect, test } from "vite-plus/test";
 import { z } from "zod/mini";
 
-import { about } from "@/agents/words";
+import { about, noteOf } from "@/agents/words";
 import { newestOf, wordsOf } from "@/host/past";
 import { tools } from "@/host/tools";
 import { type Told, wishes } from "@/host/wishes";
 import { mediator } from "@/mediator";
 import { type Servers, serversShape } from "@/mediator/shapes";
+import { numbers } from "@/numbers";
+import type { Sums } from "@/numbers/shape";
 import { memory } from "@/stores/memory";
 import { harness } from "@/thread/harness";
 import type { Call, Rule, Task } from "@/thread/shapes";
 
 import { makeTracker } from "./tracker";
+
+/** Nobody reads the numbers of this test. */
+const unkept = operation({
+  label: "test.unkept",
+  input: z.object({ sums: z.custom<Sums>() }),
+  run: async () => undefined,
+});
 
 // Our own tools, as an agent calls them over HTTP.
 
@@ -72,6 +81,11 @@ const begin = async ({
         input: z.object({ name: z.string() }),
         run: async (): Promise<string | undefined> => undefined,
       }),
+      talk: operation({
+        label: "test.talk",
+        input: z.object({ project: z.string(), way: z.enum(["fetch", "push"]) }),
+        run: async () => undefined,
+      }),
       wish: operation({
         label: "test.wish",
         input: z.custom<{ thread: string; call: Call }>(),
@@ -83,6 +97,7 @@ const begin = async ({
     },
   });
   const store = memory();
+  const counts = numbers({ keep: unkept });
   const core = harness({
     threads: store.threads,
     queue: store.queue,
@@ -97,6 +112,7 @@ const begin = async ({
     rule: around.rule,
     choose: around.choose,
     server: "here",
+    count: counts.count,
   });
   const wanted = wishes();
   const others = mediator({ servers, wire: far, key: around.key });
@@ -108,6 +124,8 @@ const begin = async ({
     state: core.state,
     read: core.read,
     offer: others.offer,
+    later: core.later,
+    talk: around.talk,
     use: others.use,
   });
   const scope = await createScope({
@@ -148,7 +166,8 @@ const begin = async ({
     scope.run(others.act, {
       input: { id: "1", name, input: "", data, until: Date.now() + 9000 },
     });
-  return { put, use, calls, url, say, ask, send, hears, act };
+  const state = (thread: string) => scope.run(core.state, { input: { thread } });
+  return { put, state, use, calls, url, say, ask, send, hears, act };
 };
 
 test("an agent finds the tool, with the agents that it can name", async () => {
@@ -167,6 +186,8 @@ test("an agent finds the tool, with the agents that it can name", async () => {
     { name: "send" },
     { name: "list" },
     { name: "read" },
+    { name: "take" },
+    { name: "later" },
     { name: "way" },
   ]);
   expect(JSON.stringify(result)).toContain('"enum":["claude","codex"]');
@@ -218,6 +239,10 @@ test("it sees the threads of its own project, and no others", async () => {
     'There is no thread "secret" in this project.',
   );
   expect((await use("read", { thread: "none" })).isError).toBe(true);
+
+  const take = async (thread: string) => (await use("take", { thread })).content[0].text;
+  expect(await take("secret")).toBe('There is no thread "secret" in this project.');
+  expect(await take("b")).toBe('"b" has no save of its last files.');
   expect((await use("read", {})).isError).toBe(true);
 });
 
@@ -266,10 +291,13 @@ test("a thread that everybody can read sees no other one, and asks you more", as
   const names = nameShape.parse(result).tools.map(({ name }) => name);
   expect(names).toEqual(["send", "way", "tracker__find", "tracker__add"]);
   expect(JSON.stringify(result)).not.toContain("is there already");
-  for (const name of ["list", "read"]) {
-    expect(await use(name, { thread: "b" })).toEqual({
+  for (const name of ["list", "read", "take", "later"]) {
+    expect(await use(name, { thread: "b", text: "Look again", minutes: 5 })).toEqual({
       content: [
-        { type: "text", text: "Everybody can read this thread, so it does not see the others." },
+        {
+          type: "text",
+          text: "Everybody can read and write in this thread, so its agent cannot do this here.",
+        },
       ],
       isError: true,
     });
@@ -290,6 +318,20 @@ test("its agent hears of no other thread in our words too", async () => {
 
   expect(words({})).toContain('"list" and "read" show you the threads');
   expect(words({ outside: true })).not.toContain('"list"');
+});
+
+test("an agent hears who wrote a task that no person sent", () => {
+  const scope = createScope();
+  closers.push(() => scope.close());
+
+  const note = (task: Partial<Task>) =>
+    scope.run(noteOf, {
+      input: { task: { id: "1", by: "a", text: "x", how: "next", at: 0, ...task }, lines: [] },
+    });
+
+  expect(note({})).toBeUndefined();
+  expect(note({ other: true })).toContain('from the agent of the thread "a"');
+  expect(note({ other: true, notBefore: 9 })).toContain("You wrote this task yourself");
 });
 
 test("when you must answer first, the call stays open until its container ends", async () => {
@@ -321,7 +363,7 @@ test("only an agent with no question of its own gets a tool for it", async () =>
   const { ask, say, use, hears } = await begin();
   const names = async () =>
     (await ask("tools/list")).result.tools.map(({ name }: { name: string }) => name);
-  expect(await names()).toEqual(["send", "list", "read", "way"]);
+  expect(await names()).toEqual(["send", "list", "read", "take", "later", "way"]);
   const none = await use("ask", { question: "Which?" });
   expect(none).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/own/) }] });
 
@@ -329,7 +371,7 @@ test("only an agent with no question of its own gets a tool for it", async () =>
   const { asked, deaf } = hears("a");
   // The run before this one ends late.
   first.deaf();
-  expect(await names()).toEqual(["send", "list", "read", "way", "ask"]);
+  expect(await names()).toEqual(["send", "list", "read", "take", "later", "way", "ask"]);
   const gone = new AbortController();
   const waits = say(
     {
@@ -345,7 +387,7 @@ test("only an agent with no question of its own gets a tool for it", async () =>
   await expect(waits).rejects.toThrow();
 
   deaf();
-  expect(await names()).toEqual(["send", "list", "read", "way"]);
+  expect(await names()).toEqual(["send", "list", "read", "take", "later", "way"]);
 });
 
 test("the tools of other servers are in the list, as your rules say", async () => {
@@ -380,10 +422,10 @@ test("a server that is away at the start gives no tools, and ours stay", async (
   const tracker = makeTracker();
   tracker.state.trouble = "away";
   const { ask } = await begin({ servers: tracked, far: tracker.wire });
-  expect(nameShape.parse((await ask("tools/list")).result).tools).toHaveLength(4);
+  expect(nameShape.parse((await ask("tools/list")).result).tools).toHaveLength(6);
 
   tracker.state.trouble = "none";
-  expect(nameShape.parse((await ask("tools/list")).result).tools).toHaveLength(6);
+  expect(nameShape.parse((await ask("tools/list")).result).tools).toHaveLength(8);
 });
 
 test("an answer that gets lost: the agent hears that the call may have happened", async () => {
@@ -397,6 +439,28 @@ test("an answer that gets lost: the agent hears that the call may have happened"
     isError: true,
   });
   expect(tracker.issues).toContain("x");
+});
+
+test("an agent gives itself a task for later, in its own thread", async () => {
+  const { put, use, state } = await begin();
+  const plan = (minutes: number) => use("later", { text: "Look if the build is done", minutes });
+  expect(await plan(30)).toMatchObject({
+    content: [{ text: 'There is no thread "a".' }],
+    isError: true,
+  });
+
+  await put("a", "Start the build");
+  const before = Date.now();
+  expect(await plan(30)).toMatchObject({
+    content: [{ text: "It comes in 30 minutes. End your turn now." }],
+    isError: false,
+  });
+  expect(await plan(0)).toMatchObject({ isError: true });
+
+  const waiting = (await state("a"))?.waiting ?? [];
+  expect(waiting).toHaveLength(2);
+  expect(waiting[1]).toMatchObject({ by: "a", other: true, text: "Look if the build is done" });
+  expect((waiting[1]?.notBefore ?? 0) - before - 30 * 60_000).toBeLessThan(5000);
 });
 
 test("a call with a yes: the rule of that moment counts", async () => {

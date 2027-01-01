@@ -3,10 +3,11 @@ import { useData, useRun } from "@tinkered/react";
 import { ArrowLeft, ChevronRight, CircleQuestionMark, Square } from "lucide-react";
 
 import { api, board, type ThreadView } from "@/page/contract";
-import { groups, hand, pages } from "@/page/hand";
+import { groups, growing, hand, pages } from "@/page/hand";
 
+import { DrawnWords } from "./drawn";
 import { Lines, ToThread } from "./line";
-import { Go, Say, Why, Words, Write } from "./parts";
+import { Files, Go, Say, Time, When, Why, Words, Write } from "./parts";
 
 // One thread: its lines, what it asks you, what waits, and where you write.
 
@@ -116,6 +117,15 @@ function Waiting({ thread, tasks }: { thread: string; tasks: readonly Task[] }) 
             ) : (
               <>
                 <p>{task.text}</p>
+                {task.notBefore === undefined ? null : (
+                  <small>
+                    {task.other ? "The agent wants this at " : "Starts at "}
+                    <Time at={task.notBefore} whole />
+                  </small>
+                )}
+                {task.files ? (
+                  <small>With {task.files.map(({ name }) => name).join(", ")}</small>
+                ) : null}
                 <div className="row">
                   <button
                     className="quiet"
@@ -230,13 +240,39 @@ function Stop({ state: { id: thread, children } }: { state: ThreadView }) {
   );
 }
 
+/** What you can set for the next task: to tell it now, or who pays and where. */
+function Sets({ state }: { state: ThreadView }) {
+  const { id: thread } = state;
+  const change = useRun(hand.change);
+  const draft = useData(hand.drafts.of({ for: thread }));
+  if (state.state !== "runs") {
+    return (
+      <span className="picks">
+        <Pays state={state} />
+        <Place state={state} />
+      </span>
+    );
+  }
+
+  return (
+    <label>
+      <input
+        type="checkbox"
+        checked={draft?.how === "now"}
+        onChange={(event) =>
+          change.run({ input: { for: thread, how: event.target.checked ? "now" : "next" } })
+        }
+      />
+      Tell it now
+    </label>
+  );
+}
+
 function More({ state }: { state: ThreadView }) {
   const { id: thread } = state;
   const send = useRun(hand.send);
-  const change = useRun(hand.change);
   const draft = useData(hand.drafts.of({ for: thread }));
-  const runs = state.state === "runs";
-  const busy = runs || state.state === "waits";
+  const busy = state.state === "runs" || state.state === "waits";
 
   return (
     <form
@@ -249,23 +285,9 @@ function More({ state }: { state: ThreadView }) {
       <Why said={send.data} error={send.error} />
       <Write to={thread} label="The next task" busy={send.isPending}>
         <div className="row">
-          {runs ? (
-            <label>
-              <input
-                type="checkbox"
-                checked={draft?.how === "now"}
-                onChange={(event) =>
-                  change.run({ input: { for: thread, how: event.target.checked ? "now" : "next" } })
-                }
-              />
-              Tell it now
-            </label>
-          ) : (
-            <span className="picks">
-              <Pays state={state} />
-              <Place state={state} />
-            </span>
-          )}
+          <Sets state={state} />
+          <Files to={thread} />
+          {draft?.text && draft.how === "next" ? <When to={thread} /> : null}
           {busy && !draft?.text ? (
             <Stop state={state} />
           ) : (
@@ -279,13 +301,14 @@ function More({ state }: { state: ThreadView }) {
 
 /** What comes now: the words that grow, or what the agent does before them. */
 function Grows({ thread }: { thread: string }) {
-  const { text, now } = useData(board.grows.of({ thread })) ?? { text: "", now: "" };
+  const { drawn, now } = useData(growing({ thread }));
+  const text = drawn.pieces.length > 0;
   const runs = useData(board.threads.of({ id: thread }))?.state === "runs";
   return (
     <>
       {text ? (
         <div className="text grows">
-          <Words text={text} />
+          <DrawnWords thread={thread} drawn={drawn} />
         </div>
       ) : null}
       {runs && (now || !text) ? (

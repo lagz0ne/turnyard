@@ -1,12 +1,24 @@
+import { readFile } from "node:fs/promises";
+import { basename } from "node:path";
 import { parseArgs } from "node:util";
 
 import { capsule, operation, tag } from "@tinkered/core";
 import { renderUnicodeCompact } from "uqr";
 import { z } from "zod/mini";
 
+import { alarmShape } from "@/alarms/shape";
+import { sumsShape } from "@/numbers/shape";
+import { upTo } from "@/numbers/sums";
 import { rowShape } from "@/stores/slots";
 import { factShape } from "@/thread/crew";
-import { type Body, type Line, lineShape, type Thread, threadShape } from "@/thread/shapes";
+import {
+  type Body,
+  copyShape,
+  type Line,
+  lineShape,
+  type Thread,
+  threadShape,
+} from "@/thread/shapes";
 import { awaits } from "@/thread/view";
 import type { Why } from "@/thread/why";
 
@@ -27,6 +39,7 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
       --id <id>    the same id twice is one task
       --project <name>  --agent <name>  --on <machine>  for a new thread
       --way <way>  how its agent works: project-chat or mission
+      --file <path>  the agent can read this file; you can give more than one
       --check <command>  the task is done only when this passes; it must fail now
   turnyard take <from> <to> [<words>]  bring the work of one thread into another
       --wait
@@ -38,6 +51,7 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
       --wait
   turnyard list [--project <name>]     all threads: which one needs you?
   turnyard why <thread>                why does it wait?
+  turnyard numbers [--days 7]          how well did it go today, or in these days?
   turnyard hosts [--look]              what works on each machine, and what is missing?
       --look       look now, not at the last look
       --add <name>     a code for a new machine    --remove <name>  forget one
@@ -94,14 +108,16 @@ const call = operation({
     method: z.optional(z.string()),
     path: z.string(),
     body: z.optional(z.record(z.string(), z.unknown())),
+    bytes: z.optional(z.instanceof(Uint8Array<ArrayBuffer>)),
     headers: z.optional(z.record(z.string(), z.string())),
   }),
   depends: { wire: wire.required, url: url.required, key: key.required },
-  run: async ({ wire, url, key }, { input: { method = "GET", path, body, headers }, signal }) => {
+  run: async ({ wire, url, key }, { input, signal }) => {
+    const { method = "GET", path, body, bytes, headers } = input;
     const got = await wire(new URL(path, url), {
       method,
       headers: { ...headers, authorization: `Bearer ${key}` },
-      body: body ? JSON.stringify(body) : undefined,
+      body: body ? JSON.stringify(body) : bytes,
       signal,
     });
     if (got.ok) return got;
@@ -324,9 +340,11 @@ const timeOf = operation({
   },
 });
 
+const flagShape = z.union([z.string(), z.boolean(), z.array(z.string())]);
+
 type Words = {
   readonly args: readonly string[];
-  readonly flags: Readonly<Record<string, string | boolean | undefined>>;
+  readonly flags: Readonly<Record<string, string | boolean | string[] | undefined>>;
 };
 
 const words = z.custom<Words>();
@@ -360,6 +378,7 @@ const sendFlags = z.object({
   on: flag,
   way: flag,
   check: flag,
+  file: z._default(z.array(z.string()), []),
 });
 
 /** Waits for a task that is in the thread now. */
@@ -404,17 +423,43 @@ const sendTask = operation({
   },
 });
 
+/** Brings a file to the server. The task names it then. */
+const addFile = operation({
+  label: "cli.addFile",
+  input: z.object({ thread: z.string(), project: z.optional(z.string()), path: z.string() }),
+  depends: { call },
+  run: async ({ call }, { input: { thread, project, path } }) => {
+    const body = await readFile(path).catch(() => undefined);
+    if (!body) throw new Refused(`There is no file "${path}".`);
+
+    const about = new URLSearchParams({
+      thread,
+      name: basename(path),
+      ...(project && { project }),
+    });
+    const got = await call.run({
+      input: { method: "POST", path: `/files?${about}`, bytes: new Uint8Array(body) },
+    });
+    return copyShape.parse(await got.json());
+  },
+});
+
 const send = operation({
   label: "cli.send",
   input: words,
-  depends: { sendTask, timeOf },
-  run: ({ sendTask, timeOf }, { input: { args, flags } }) => {
+  depends: { sendTask, timeOf, addFile },
+  run: async ({ sendTask, timeOf, addFile }, { input: { args, flags } }) => {
     const [thread = "", ...text] = args;
-    const { at, project, agent, on, way, check } = sendFlags.parse(flags);
+    const { at, project, agent, on, way, check, file } = sendFlags.parse(flags);
 
     const how = flags.now ? "now" : "next";
     const notBefore = at === undefined ? undefined : timeOf.run({ input: { text: at } });
-    const body = { text: text.join(" "), how, notBefore, project, agent, on, way, check };
+    const files = [];
+    for (const path of file) {
+      files.push(await addFile.run({ input: { thread, project, path } }));
+    }
+    const said = { text: text.join(" "), how, notBefore, files: files.length ? files : undefined };
+    const body = { ...said, project, agent, on, way, check };
     return sendTask.run({ input: { thread, body, flags } });
   },
 });
@@ -495,6 +540,8 @@ const answer = operation({
   },
 });
 
+const listShape = z.object({ threads: z.array(rowShape), alarms: z.array(alarmShape) });
+
 const list = operation({
   label: "cli.list",
   input: words,
@@ -503,10 +550,15 @@ const list = operation({
     const project = z.optional(z.string()).parse(flags.project);
     const query = project === undefined ? "" : `?project=${encodeURIComponent(project)}`;
     const got = await call.run({ input: { path: `/threads${query}` } });
-    const { threads } = z.object({ threads: z.array(rowShape) }).parse(await got.json());
+    const { threads, alarms } = listShape.parse(await got.json());
     if (flags.json) {
-      print.run({ input: { text: JSON.stringify({ threads }) } });
+      print.run({ input: { text: JSON.stringify({ threads, alarms }) } });
       return 0;
+    }
+
+    for (const { title, text, threads } of alarms) {
+      const about = threads.length ? ` (${threads.join(", ")})` : "";
+      print.run({ input: { text: `! ${title}. ${text}${about}` } });
     }
 
     const width = Math.max(0, ...threads.map((row) => row.id.length));
@@ -848,6 +900,88 @@ const use = operation({
   },
 });
 
+const TIMES = [
+  ["start", "to start"],
+  ["first", "first word"],
+  ["save", "a save"],
+  ["take", "a take"],
+  ["delay", "text on its way"],
+] as const;
+
+const secondsOf = operation({
+  label: "cli.secondsOf",
+  input: z.object({ ms: z.number() }),
+  run: (_, { input: { ms } }) => `${(ms / 1000).toFixed(ms < 995 ? 2 : 1)} s`.padStart(9),
+});
+
+/** How long something takes: for half of them, and for almost all. */
+const showTimes = operation({
+  label: "cli.showTimes",
+  input: z.object({ sums: sumsShape }),
+  depends: { upTo, secondsOf },
+  run: ({ upTo, secondsOf }, { input: { sums } }) => {
+    const rows = TIMES.flatMap(([name, shown]) => {
+      const sum = sums[name];
+      if (!sum) return [];
+      const [half, most] = [50, 95].map((of100) =>
+        secondsOf.run({ input: { ms: upTo.run({ input: { sum, of100 } }) } }),
+      );
+      return [`${shown.padEnd(16)}${half}${most}`];
+    });
+    return rows.length
+      ? [`${"".padEnd(16)}${"half".padStart(9)}${"95%".padStart(9)}`, ...rows]
+      : [];
+  },
+});
+
+/** What the models read and wrote. */
+const showTokens = operation({
+  label: "cli.showTokens",
+  input: z.object({ sums: sumsShape }),
+  run: (_, { input: { sums } }) => {
+    const { read, cached, wrote } = sums;
+    if (!read?.all) return [];
+    const part = Math.round(((cached?.all ?? 0) * 100) / read.all);
+    const short = new Intl.NumberFormat("en", { notation: "compact" });
+    return [
+      `tokens: ${short.format(read.all)} read, ${part}% from the cache, ${short.format(wrote?.all ?? 0)} written`,
+    ];
+  },
+});
+
+const showRuns = operation({
+  label: "cli.showRuns",
+  input: z.object({ sums: sumsShape, days: z.string() }),
+  run: (_, { input: { sums, days } }) => {
+    const { n = 0, all = 0 } = sums.broke ?? {};
+    return `${days === "1" ? "Today" : `In ${days} days`}: ${n} runs, ${all} of them broke`;
+  },
+});
+
+/** Is the whole app well? */
+const numbers = operation({
+  label: "cli.numbers",
+  input: words,
+  depends: { call, print, showRuns, showTimes, showTokens },
+  run: async (deps, { input: { flags } }) => {
+    const { call, print, showRuns, showTimes, showTokens } = deps;
+    const days = z.optional(z.string()).parse(flags.days) ?? "1";
+    const got = await call.run({ input: { path: `/numbers?days=${encodeURIComponent(days)}` } });
+    const { sums } = z.object({ sums: sumsShape }).parse(await got.json());
+    if (flags.json) {
+      print.run({ input: { text: JSON.stringify({ sums }) } });
+      return 0;
+    }
+
+    const runs = showRuns.run({ input: { sums, days } });
+    const lost = sums.lost ? [`${sums.lost.all} trace records got lost`] : [];
+    const times = showTimes.run({ input: { sums } });
+    const text = [runs, ...times, ...showTokens.run({ input: { sums } }), ...lost].join("\n");
+    print.run({ input: { text } });
+    return 0;
+  },
+});
+
 const edit = operation({
   label: "cli.edit",
   input: words,
@@ -901,6 +1035,7 @@ const commands = {
       on: text,
       way: text,
       check: text,
+      file: { type: "string", multiple: true },
       json,
     },
   },
@@ -909,6 +1044,7 @@ const commands = {
   answer: { least: 2, options: { wait: yes, json } },
   list: { least: 0, options: { project: text, json } },
   why: { least: 1, options: { json } },
+  numbers: { least: 0, options: { days: text, json } },
   hosts: { least: 0, options: { look: yes, add: text, remove: text, json } },
   phone: { least: 1, options: { json } },
   phones: { least: 0, options: { forget: text, json } },
@@ -928,6 +1064,7 @@ const names = z.enum([
   "answer",
   "list",
   "why",
+  "numbers",
   "hosts",
   "phone",
   "phones",
@@ -953,7 +1090,7 @@ const parsed = operation({
     try {
       const got = parseArgs({ args, options, allowPositionals: true });
       if (got.positionals.length < least) return undefined;
-      const flags = z.record(z.string(), z.union([z.string(), z.boolean()])).parse(got.values);
+      const flags = z.record(z.string(), flagShape).parse(got.values);
       return { name: name.data, words: { args: got.positionals, flags } };
     } catch {
       // A flag that it does not know.
@@ -975,6 +1112,7 @@ const command = operation({
     answer,
     list,
     why,
+    numbers,
     hosts,
     phone,
     phones,

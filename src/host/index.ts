@@ -1,5 +1,6 @@
 import { capsule, tag, type Operation } from "@tinkered/core";
 
+import { countSlot } from "@/numbers/shape";
 import type { Offer } from "@/thread/crew";
 import type { Ask } from "@/thread/harness";
 import { ASK } from "@/thread/numbers";
@@ -7,7 +8,7 @@ import type { Thread } from "@/thread/shapes";
 
 import { agentSlot } from "./agent";
 import { readSlot, saysSlot, waitSlot } from "./lease";
-import { bringSlot, checkSlot, growSlot, listenSlot, runOnce, saveSlot } from "./run";
+import { bringSlot, checkSlot, giveSlot, growSlot, listenSlot, runOnce, saveSlot } from "./run";
 
 const name = tag<string>({ label: "host.name" });
 
@@ -35,6 +36,7 @@ export const host = capsule({
     /** What it does with the files of a thread. */
     save: saveSlot.required,
     bring: bringSlot.required,
+    give: giveSlot.required,
     /** Runs the check of a task. */
     check: checkSlot.required,
     /** What its containers want from the outside. */
@@ -45,6 +47,8 @@ export const host = capsule({
     read: readSlot.required,
     says: saysSlot.required,
     grow: growSlot.required,
+    /** Counts how well it goes. */
+    count: countSlot.required,
   },
   hooks: {
     async start({ config, next, settle, session, closing, clock, log, defer }) {

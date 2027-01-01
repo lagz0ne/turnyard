@@ -16,11 +16,13 @@ import { codexProgram } from "@/agents/codex/program";
 import { npm } from "@/agents/npm";
 import { push } from "@/agents/push";
 import { script } from "@/agents/script";
+import { alarms } from "@/alarms";
 import { host } from "@/host";
 import { accounts } from "@/host/accounts";
 import { bases } from "@/host/bases";
 import { boxes } from "@/host/boxes";
 import { bwrap } from "@/host/bwrap";
+import { copies } from "@/host/copies";
 import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
@@ -42,6 +44,8 @@ import { linkServer } from "@/link/server";
 import { mediator } from "@/mediator";
 import { keys } from "@/mediator/keys";
 import { serversShape } from "@/mediator/shapes";
+import { numbers } from "@/numbers";
+import { days } from "@/numbers/days";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
 import { memory } from "@/stores/memory";
@@ -52,6 +56,7 @@ import { sqlite } from "@/stores/sqlite";
 import { api } from "@/surfaces/api";
 import { bridge } from "@/surfaces/bridge";
 import { cli } from "@/surfaces/cli";
+import { files } from "@/surfaces/files";
 import { github } from "@/surfaces/github";
 import { messages } from "@/surfaces/messages";
 import { pageDoor } from "@/surfaces/page-door";
@@ -374,6 +379,8 @@ export const makeHouse = async (
     signIn: signIns.read,
   });
   const { sealed, others } = makeOthers(home, options);
+  const diary = days({ book });
+  const counts = numbers({ keep: diary.keep });
   const core = harness({
     threads: store.threads,
     queue: store.queue,
@@ -388,6 +395,7 @@ export const makeHouse = async (
     rule: work.rule,
     choose: payer.choose,
     server: name,
+    count: counts.count,
   });
   const own = tools({
     agents: core.agents,
@@ -397,6 +405,8 @@ export const makeHouse = async (
     state: core.state,
     read: core.read,
     offer: others.offer,
+    later: core.later,
+    talk: shared.talk,
     use: others.use,
   });
   const way = join(home, "gate");
@@ -438,6 +448,12 @@ export const makeHouse = async (
     save: safe.save,
     bring: safe.bring,
   });
+  const added = copies({
+    home,
+    project: work.find,
+    store: place.store,
+    talk: shared.talk,
+  });
   const inside = boxes({
     ready: runner.ready,
     start: runner.start,
@@ -445,6 +461,7 @@ export const makeHouse = async (
     door: way,
     project: work.find,
     place: between.open,
+    given: added.folderOf,
     gate: watched.open,
     pick: payer.pick,
     way: watched.openWay,
@@ -475,6 +492,7 @@ export const makeHouse = async (
     agents: [player.work, coder.work, other.work, third.work],
     save: between.save,
     bring: between.bring,
+    give: added.give,
     check: inside.check,
     listen: wanted.listen,
     next: core.next,
@@ -482,6 +500,7 @@ export const makeHouse = async (
     read: core.read,
     says: core.hostSays,
     grow: core.grow,
+    count: counts.count,
   });
   const looker = probe({
     name,
@@ -520,6 +539,13 @@ export const makeHouse = async (
       pace: 20,
     }),
   );
+  const wrong = alarms({
+    book,
+    live: here.live,
+    limits: store.limits,
+    server: name,
+    stuck: core.stuck,
+  });
   const ringer = messages({
     book,
     url: "https://turnyard.example",
@@ -529,6 +555,7 @@ export const makeHouse = async (
     read: core.read,
     live: here.live,
     phones: doors.list,
+    alarms: wrong.all,
     limits: store.limits,
     server: name,
   });
@@ -545,6 +572,7 @@ export const makeHouse = async (
     projects: { home: { accounts: ["work"], machines: options.machines ?? ["box"] } },
     usual,
     starts: core.starts,
+    alarms: wrong.all,
     issues: Boolean(options.github),
   });
   const socket = ws.server({
@@ -562,6 +590,7 @@ export const makeHouse = async (
       implement: {
         "thread.send": table.send,
         "thread.tell": table.tell,
+        "thread.pick": table.pick,
         "phone.here": ringer.here,
         "phone.key": ringer.key,
         "phone.want": table.want,
@@ -572,6 +601,9 @@ export const makeHouse = async (
     front,
     socket,
     table,
+    diary,
+    counts,
+    wrong,
     ringer,
     doors,
     ...people,
@@ -583,6 +615,8 @@ export const makeHouse = async (
     tell: core.tell,
     state: core.state,
     find: core.find,
+    alarms: wrong.all,
+    numbers: diary.last,
     read: core.read,
     follow: core.follow,
     why: core.why,
@@ -613,11 +647,14 @@ export const makeHouse = async (
     grow: core.grow,
     worksOn: core.worksOn,
     looked: core.hostLooked,
+    counted: counts.add,
+    count: counts.count,
     pressed: core.pressed,
     state: core.state,
     find: core.find,
     agents: core.agents,
     offer: others.offer,
+    later: core.later,
     use: others.use,
     git: gitDoor.serve,
   });
@@ -627,19 +664,30 @@ export const makeHouse = async (
     signIn: signIns.read,
     send: sends.send,
   });
+  const shown = files({
+    known: doors.known,
+    trusted: calls.allowed,
+    add: added.add,
+    state: core.state,
+    project: work.find,
+    store: place.store,
+    talk: shared.talk,
+  });
   const door = serve({
     port: 0,
     hostname: "127.0.0.1",
     websocket: front,
-    handlers: [doors, ...people, machines, keyGate, calls],
+    handlers: [doors, ...people, shown, machines, keyGate, calls],
     paths: [
       "/in",
+      "/files",
       "/github",
       "/github/*",
       "/link/*",
       "/gate/*",
       "/threads",
       "/threads/*",
+      "/numbers",
       "/hosts",
       "/hosts/*",
       "/phones",
@@ -664,6 +712,7 @@ export const makeHouse = async (
     fast,
     place,
     safe,
+    added,
     ground,
     shared,
     between,
@@ -675,6 +724,7 @@ export const makeHouse = async (
     payer,
     crew,
     gitDoor,
+    shown,
     machines,
     keyGate,
     own,
@@ -703,12 +753,14 @@ export const makeHouse = async (
   const scope = await createScope(clock ? { capsules, clock } : { capsules }).ready;
   const url = scope.resolve(serve.url).get()?.href ?? "";
   const does: string[] = [];
+  const wholes: string[] = [];
   scope.resolve(here.live).hear(ALL, (word) => {
     if (!word) return;
 
     const hint = hintShape.parse(JSON.parse(word));
     if (hint.kind !== "grows") return;
     does.push(...hint.all.flatMap(({ now }) => now ?? []));
+    wholes.push(...hint.all.flatMap(({ whole }) => whole ?? []));
   });
 
   /** What some agents write, in one message. */
@@ -768,6 +820,7 @@ export const makeHouse = async (
     url,
     /** All that the agents said they do. */
     does,
+    wholes,
     auth: { authorization: `Bearer ${KEY}` },
     home,
     /** All rows of the trace files. */

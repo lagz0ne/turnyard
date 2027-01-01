@@ -132,6 +132,76 @@ const payers = async (page: Page) => {
   await look(page, "machine");
 };
 
+const DRAWN = `The prices, and what I changed in [the code](src/price.ts:12):
+
+| Size | Price |
+|---|---|
+| S | 4 |
+
+\`\`\`diff
+@@ -1 +1 @@
+-const price = 3;
++const price = 4;
+\`\`\`
+
+![The prices](./charts/my%20prices.png)
+
+\`\`\`choice
+{"ask": "Which one next?", "of": ["Search", "Login"]}
+\`\`\`
+
+\`\`\`form
+{"ask": "A new shop", "fields": [{"name": "Name"}, {"name": "Size", "of": ["S", "M"]}, {"name": "Note", "maybe": true}]}
+\`\`\``;
+
+/** A picture of one point. */
+const DOT = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+/** A task for tomorrow, and how it waits. */
+const planned = async (page: Page) => {
+  await page.goto(`${url}/t/drawn`);
+  await page.getByLabel("The next task").fill("Look at the prices again");
+  await page.getByLabel("It starts at").fill("2099-01-02T09:30");
+  await page.getByLabel("Add files").setInputFiles([
+    { name: "a very long name of a picture from my phone.png", mimeType: "image/png", buffer: DOT },
+    { name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("uno") },
+  ]);
+
+  await look(page, "planned");
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.locator(".waiting summary").click();
+
+  await page.getByText("Starts at").waitFor();
+  await look(page, "planned-waits");
+};
+
+/** What an agent draws: you use each part once, and a picture comes from the save of the thread. */
+const drawn = async (page: Page, press: (name: string) => Promise<void>) => {
+  // The script says words back that it does not know.
+  await call("send", "drawn", DRAWN, "--wait");
+  await page.goto(`${url}/t/drawn`);
+  const picture = page.getByRole("img", { name: "The prices" }).first();
+  await picture.scrollIntoViewIfNeeded();
+  const src = await picture.getAttribute("src");
+  must(src === "/files?thread=drawn&path=charts%2Fmy+prices.png", `a picture at ${src}`);
+  const code = await page.getByRole("link", { name: "the code" }).getAttribute("href");
+  must(code === "/files?thread=drawn&path=src%2Fprice.ts", "the address of a file");
+  must((await page.locator(".change .more").innerText()).includes("price = 4"), "a code change");
+  await look(page, "drawn");
+
+  await page.getByLabel("Name").fill("Hải Đăng");
+  await page.getByRole("form", { name: "A new shop" }).getByLabel("Size").selectOption("M");
+  await page.getByRole("form").getByRole("button", { name: "Send" }).first().click();
+  await press("Login");
+  await page.locator(".part.used").nth(1).waitFor();
+  must((await page.locator(".part.used").count()) === 2, "each part is used");
+  await page.getByText("Size: M", { exact: false }).first().waitFor();
+  await look(page, "drawn-used");
+};
+
 /** A message comes to the real script of the page, and you tap it. */
 const messages = async (page: Page, press: (name: string) => Promise<void>) => {
   await press("Tell me on this phone");
@@ -259,6 +329,15 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   await kill();
   await shows("No connection. What you see can be old.");
   await look(page, "no-connection");
+  // Something was wrong before the stop: you still see it after the start.
+  const alarm = {
+    id: "off desk",
+    since: Date.now(),
+    title: 'The machine "desk" is away',
+    text: "It was last here at 10:12 AM. Its threads wait: start it, or move them to another machine.",
+    threads: ["paint-the-shop-1a2b", "later"],
+  };
+  await Bun.write(join(home, "alarms.json"), JSON.stringify({ alarms: [alarm] }));
   await again();
   await page.getByText("No connection").waitFor({ state: "detached", timeout: 40_000 });
   await press("Send");
@@ -297,6 +376,7 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   await page.getByLabel("All threads").click();
   await shows("Turnyard");
   await page.getByRole("region", { name: "rests" }).waitFor();
+  await page.getByRole("region", { name: 'The machine "desk" is away' }).waitFor();
   await look(page, "list");
   await messages(page, press);
 
@@ -308,6 +388,8 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   await page.setViewportSize({ width: 390, height: 780 });
   await payers(page);
   await family(page, press);
+  await drawn(page, press);
+  await planned(page);
 };
 
 if (pictures) await mkdir(pictures, { recursive: true });

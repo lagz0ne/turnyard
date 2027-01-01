@@ -94,6 +94,18 @@ test("a person changes the list while it waits", async () => {
   expect(waiting()).toEqual(["t3", "t2"]);
 });
 
+test("your stop counts more than what an agent plans itself", async () => {
+  const { say, send, state } = await makeThread();
+  send("t1");
+  say({ kind: "stop" });
+  const stopped = state()?.paused;
+  send("t2", { by: "a", other: true, notBefore: 9000 });
+  expect([stopped, state()?.paused]).toEqual([true, true]);
+
+  send("t3");
+  expect(state()?.paused).toBe(false);
+});
+
 test('"now" goes to the agent that works, and a dropped one gives it no words', async () => {
   const { say, send, take, write, waiting } = await makeThread();
   send("t1");

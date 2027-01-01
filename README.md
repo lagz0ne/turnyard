@@ -241,6 +241,17 @@ turnyard send shop-4 \
 - Each machine has its own `turnyard.json` for this. `turnyard hosts --look` says if the program is there.
 - We test this with the real OpenCode and with a small agent of our own. Others can have faults that we did not see.
 
+**Files, and a time.** The agent can read what you add, and the task starts when you say:
+
+```sh
+turnyard send shop --at 02:00 \
+  --file screen.png \
+  "Make the page look like this"
+```
+
+- A task has at most 10 files of 32 MB each. On the page, tap the paper clip and the clock.
+- An agent can also plan a task for itself, such as to look again in 30 minutes. It waits in the list of its thread, and you can change or drop it there.
+
 **A task with a check.** Say how you know that it is done, as a command:
 
 ```sh
@@ -433,8 +444,9 @@ Scan the picture with the camera. The link works once, in the next 10 minutes. T
 - **No connection?** The page says so. What you wrote stays, and it counts once, also when you send it two times.
 - **Lost the phone?** `turnyard phones` shows who is signed in, and `turnyard phones --forget <id>` signs it out.
 - On a wide screen, the list stays beside the thread.
+- An agent can draw in its words: a table, a picture or a file of its folder, a code change in color, a choice, and a form. What you pick or write there is its next task, and each one works once.
 - Words from an agent never run as code in the page, and it loads no picture from outside.
-- **It reaches you.** Tap "Tell me on this phone" in the list. Then your phone gets a message when a thread needs you, or when all its work is done. A tap opens the thread. What you see on an open page sends no message.
+- **It reaches you.** Tap "Tell me on this phone" in the list. Then your phone gets a message when a thread needs you, when all its work is done, or when [something is wrong](#when-something-is-wrong). A tap opens the thread. What you see on an open page sends no message.
 - **On an iPhone,** first add the page to your home screen, and open it from there. Safari gives messages only to such pages.
 - A message goes through Google, Apple or Mozilla, whoever made your browser. It is locked, and only your phone can read it.
 
@@ -586,6 +598,39 @@ https://gate.example.com
 
 **An update with no stop:** put the new program on each server, and start them again one after the other. A server that stops closes its links at once, and the pages and the machines go to another one. An agent on a machine that joined works on. An agent on the server itself goes on when that server is back.
 
+## When something is wrong
+
+Turnyard looks at itself each 30 seconds. When something is wrong, you see it above the list, on the page, in `turnyard list` and in `turnyard app`. Your phone gets it once.
+
+```text
+! "desk" is off. 2 threads wait for it. Start
+  Turnyard there again, or choose another
+  machine for the work. (shop-1, shop-2)
+```
+
+| What is wrong                                     | When it tells you                            |
+| ------------------------------------------------- | -------------------------------------------- |
+| A machine is off, and a thread needs it           | nobody heard it for 3 minutes                |
+| A machine has a free place, and takes no work     | after 60 seconds                             |
+| Half of the runs broke                            | in the last 10 minutes, with at least 4 runs |
+| The list and the queue do not hear about a change | after 60 seconds                             |
+
+It goes away by itself when all is well again. For one thread, `turnyard why shop-1` says what it waits for.
+
+**How well does it go?** `turnyard numbers` shows today, and `--days 7` the last week. They are kept for 90 days.
+
+```text
+Today: 42 runs, 1 of them broke
+                     half      95%
+to start           0.04 s   0.31 s
+first word          2.3 s    6.8 s
+a save             0.09 s   0.42 s
+tokens: 3.1M read, 94% from the cache,
+  52K written
+```
+
+The numbers are about all runs together. They never say which thread it was, and they never have your words.
+
 ## Traces
 
 Where the time went in a run is in `traces/`, in the folder, for 14 days. To see it all in one place, send it to a collector of [OpenTelemetry](https://opentelemetry.io/docs/collector/) too:
@@ -626,7 +671,9 @@ processors:
 - `src/agents/`: Claude Code, Codex, the agents that speak ACP, and the script.
 - `image/`: what an agent finds in its container.
 - `src/page/`: the page: what it shows, and what it can do.
+- `src/parts/`: the choice and the form that an agent can draw, and their text for a place that cannot.
 - `src/term/`: the terminal app. It uses the parts of the page, and draws them with [OpenTUI](https://opentui.com).
+- `src/alarms/`: looks if something is wrong, and tells you. `src/numbers/`: how well all runs go together.
 - `src/surfaces/`: the API, the command line, the messages to phones, the tasks from GitHub issues, and the sign-in of phones and with GitHub.
 - `cmds/`: the start files. Only they name an agent or a surface. `src/stores/open.ts` picks the stores.
 - `model/`: runs `decide` in each order of events, with proofs.

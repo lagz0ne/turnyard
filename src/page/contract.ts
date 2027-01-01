@@ -1,10 +1,11 @@
 import { data, remoteData, rpc } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import type { Alarm } from "@/alarms/shape";
 import { rowShape } from "@/stores/slots";
 import { mailboxShape } from "@/surfaces/mailbox";
 import { tapShape } from "@/thread/said";
-import { lineShape, questionShape, taskShape } from "@/thread/shapes";
+import { copiesShape, lineShape, questionShape, taskShape } from "@/thread/shapes";
 import { wayShape } from "@/ways";
 
 /** The command that proves a task. */
@@ -101,7 +102,10 @@ export const starts = data<readonly Start[]>({ label: "page.starts", initial: []
 /** This server can take tasks from the issues of your repositories. */
 export const issues = data<boolean>({ label: "page.issues", initial: false });
 
-export const board = remoteData({ rows, threads, lines, grows, starts, issues });
+/** What is wrong with Turnyard itself. */
+export const alarms = data<readonly Alarm[]>({ label: "page.alarms", initial: [] });
+
+export const board = remoteData({ rows, threads, lines, grows, starts, issues, alarms });
 
 const said = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("done") }),
@@ -109,6 +113,12 @@ const said = z.discriminatedUnion("kind", [
 ]);
 
 export type Said = z.infer<typeof said>;
+
+/** The task that a part makes. So each part makes one. */
+export const pickId = z.pipe(
+  z.object({ line: z.number(), at: z.number() }),
+  z.transform(({ line, at }) => `part ${line}.${at}`),
+);
 
 export const api = rpc({
   /** A task. The same id twice is one task, so a page can send it again. */
@@ -118,6 +128,9 @@ export const api = rpc({
       id: z.string().check(z.minLength(1)),
       text: z.string().check(z.trim(), z.minLength(1)),
       how: z.enum(["next", "now"]),
+      /** It starts at this time. */
+      notBefore: z.optional(z.number()),
+      files: z.optional(copiesShape),
       project: z.optional(z.string()),
       agent: z.optional(z.string()),
       way: z.optional(wayShape),
@@ -128,6 +141,17 @@ export const api = rpc({
   /** An answer, stop, go on, or a change of the tasks that wait. */
   "thread.tell": {
     input: z.object({ thread: z.string(), tap: tapShape }),
+    output: said,
+  },
+  /** What you picked or wrote in a part that an agent drew. It is the next task, once. */
+  "thread.pick": {
+    input: z.object({
+      thread: z.string(),
+      /** The line with the words, and the number of the part in them. */
+      line: z.number(),
+      at: z.number(),
+      values: z.array(z.string()),
+    }),
     output: said,
   },
   /** You are on this page, so your phone need not ring. `gone`: you put it away. */

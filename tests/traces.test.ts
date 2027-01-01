@@ -7,8 +7,10 @@ import { capsule, createScope, operation } from "@tinkered/core";
 import { afterEach, expect, test } from "vite-plus/test";
 import { z } from "zod/mini";
 
+import type { Name } from "@/numbers/shape";
 import { traces } from "@/traces";
 import { collector } from "@/traces/collector";
+import type { Row } from "@/traces/otlp";
 
 const closers: (() => Promise<unknown>)[] = [];
 
@@ -17,6 +19,8 @@ afterEach(async () => {
 });
 
 type Call = { path: string; key: string | null; body: string };
+
+const note: Row = { time: 1, level: 1, message: "slow", attributes: {}, span: undefined };
 
 /** A collector that can be away. */
 const makeCollector = () => {
@@ -70,7 +74,13 @@ const begin = async (url?: string) => {
   const seen = exits({ file: process.env.TINKER_EXITS });
   const before = createScope({ capsules: [seen] });
   const who = { version: "1.2.3", name: "two" };
-  const input = { url, headers: "x-key=a%20b, nothing", who, wire: far.wire };
+  const counted: unknown[] = [];
+  const count = operation({
+    label: "test.count",
+    input: z.custom<{ name: Name; value: number }>(),
+    run: (_, { input }) => void counted.push(input),
+  });
+  const input = { url, headers: "x-key=a%20b, nothing", who, wire: far.wire, count };
   const { add, parts } = await before.run(collector, { input });
   await before.close();
 
@@ -83,7 +93,7 @@ const begin = async (url?: string) => {
     work,
   ];
   const scope = await createScope({ capsules }).ready;
-  return { scope, far, dir, work };
+  return { scope, far, dir, work, add, counted };
 };
 
 const files = async (dir: string) =>
@@ -126,6 +136,16 @@ test("a collector that is away gets all of it later, once", { timeout: 20_000 },
   await expect.poll(() => far.calls.length, { timeout: 5000 }).toBe(2);
   await scope.close({ graceful: true });
   expect(far.calls).toHaveLength(2);
+});
+
+test("what the collector does not take for too long gets lost, and it is counted", async () => {
+  const { scope, far, add, counted } = await begin("http://collector:4318");
+  far.is.status = 503;
+  const rows = Array.from({ length: 20_003 }, () => note);
+  if (add) scope.run(add, { input: { rows } });
+  expect(counted).toEqual([{ name: "lost", value: 3 }]);
+
+  await scope.close({ graceful: true });
 });
 
 test("a collector gets a run as a whole, when it ends", { timeout: 20_000 }, async () => {

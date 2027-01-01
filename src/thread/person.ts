@@ -122,10 +122,10 @@ export const send = operation({
     const place = thread.waiting.filter((each) => each.how === "now").length;
     const waiting: Task[] =
       task.how === "now" ? thread.waiting.toSpliced(place, 0, task) : [...thread.waiting, task];
-    // Your stop counts more than the work of another thread.
+    // Your stop counts more than the work of another thread, and than what the agent plans itself.
     const next = order
       ? { ...thread, orders: [...withOrder.run({ input: { thread, order } })] }
-      : { ...thread, paused: false };
+      : { ...thread, paused: thread.paused && task.other === true };
     return step.run({
       input: { thread: { ...next, ...marks, waiting }, now, task: task.id },
     });

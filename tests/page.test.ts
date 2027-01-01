@@ -2,6 +2,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { makeTestClock } from "@tinkered/core/testing";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { page } from "@/page";
@@ -67,6 +68,10 @@ const openThread = ({ scope }: Phone, thread: string, at = 0) => {
     lines: () =>
       all().flatMap((block) =>
         block.kind === "steps" ? [`${block.steps.length} steps`] : [block.line.body.kind],
+      ),
+    tasks: () =>
+      all().flatMap(({ kind, ...of }) =>
+        kind === "line" && "line" in of && of.line.body.kind === "task" ? [of.line.body.task] : [],
       ),
     ends: () =>
       all().flatMap(({ kind, ...of }) =>
@@ -355,6 +360,47 @@ test("a new thread can start with each agent that its project has an account for
   expect(out).toContain("done when this passes: ls made");
 });
 
+test("a file that you add goes with the task, and you can open it again", async () => {
+  const { open, url, cookie } = await makeBoth();
+  const phone = await open();
+  const start = { project: "home", agent: "script" };
+  const files = ["note one.txt", "../no.txt", "two.txt"].map((name) => new File([name], name));
+  phone.scope.run(hand.attach, { input: { for: "", files } });
+  phone.scope.run(hand.detach, { input: { for: "", at: 1 } });
+  phone.scope.run(hand.change, { input: { for: "", text: "say Hello" } });
+  const got = await phone.scope.run(hand.send, { input: { for: "", start } });
+  expect(got).toMatchObject({ kind: "done" });
+  expect(phone.scope.resolve(hand.added).get()).toEqual([]);
+
+  const { thread = "" } = got;
+  const mine = openThread(phone, thread);
+  const given = () => mine.tasks()[0]?.files ?? [];
+  await expect.poll(() => given().map(({ name }) => name)).toEqual(["note one.txt", "two.txt"]);
+  const [{ save, name } = { save: "", name: "" }] = given();
+  const about = new URLSearchParams({ thread, save, path: name });
+  const back = await fetch(new URL(`/files?${about}`, url), { headers: { cookie } });
+  expect(await back.text()).toBe("note one.txt");
+});
+
+test("a task that you plan waits for its time, and the box is empty again", async () => {
+  const { open, line } = await makeBoth();
+  const phone = await open();
+  const when = "2099-01-02T09:30";
+  phone.scope.run(hand.change, { input: { for: "plan", text: "say Hello" } });
+  phone.scope.run(hand.change, { input: { for: "plan", when } });
+  const start = { project: "home", agent: "script" };
+  expect(await phone.scope.run(hand.send, { input: { for: "plan", start } })).toMatchObject({
+    kind: "done",
+  });
+  expect(phone.scope.resolve(hand.drafts).get()).toEqual([]);
+
+  const { thread } = JSON.parse((await line(["list", "--json"])).out).threads[0];
+  const mine = openThread(phone, thread ?? "plan");
+  await expect
+    .poll(() => mine.state()?.waiting)
+    .toMatchObject([{ text: "say Hello", notBefore: new Date(when).getTime() }]);
+});
+
 test("a phone changes the account of a thread, and hears why not", async () => {
   const { open, line } = await makeBoth({ token: TOKEN, more: { own: "sk-ant-api03-own" } });
   await line(["send", "a", "Look", "--agent", "claude", "--at", "2099-01-01T02:00:00"]);
@@ -454,4 +500,24 @@ test("two agents write at the same time, and each page shows its own text grow",
   await both("more", "too");
   await expect.poll(a.grows).toMatchObject({ text: "One more" });
   await expect.poll(b.grows).toMatchObject({ text: "Two too" });
+
+  // A piece got lost. The next whole text has it.
+  await grow([{ thread: "a", text: "now", whole: "One more here now" }]);
+  await expect.poll(a.grows).toMatchObject({ text: "One more here now" });
+});
+
+test("the whole text goes out again each 5 seconds while it grows", async () => {
+  const clock = makeTestClock({ now: Date.now() });
+  const { line, wholes } = await makeBoth({ pace: 2000, clock });
+  await line(["send", "a", "say one two three four five six seven"]);
+  await expect
+    .poll(async () => {
+      clock.setTime(clock.currentTimeMillis() + 2000);
+      return (await line(["read", "a"])).out;
+    })
+    .toContain("- done");
+
+  expect(wholes.length).toBeGreaterThan(0);
+  expect(wholes.length).toBeLessThan(4);
+  expect(wholes.every((text) => "one two three four five six seven".startsWith(text))).toBe(true);
 });

@@ -1,12 +1,14 @@
 import { operation, resource, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import type { Alarm } from "@/alarms/shape";
 import type { Row } from "@/stores/slots";
 import type { Body, Line, Thread } from "@/thread/shapes";
 import { awaits, orderOf } from "@/thread/view";
 
-// What is worth a message: a thread asks you something, or all its work is done. The work for
-// another thread is no news: that thread hears it, and tells you when all is done.
+// What is worth a message: a thread asks you something, all its work is done, or something is wrong
+// with Turnyard. The work for another thread is no news: that thread hears it, and tells you when
+// all is done.
 
 type Op<T, I> = Operation.Handle<T, I>;
 
@@ -22,17 +24,21 @@ export const readSlot = tag<
   Op<Promise<readonly Line[]>, { thread: string; after: number; most?: number | undefined }>
 >({ label: "messages.read" });
 
+export const alarmsSlot = tag<Op<Promise<readonly Alarm[]>, void>>({ label: "messages.alarms" });
+
 /** The line with the news is one of the last ones. */
 const LAST = 100;
 /** A message has room for about this many letters. */
 const LONG = 300;
 
 export type News = {
-  readonly thread: string;
+  /** You hear each news of one key once. For a thread it is its id. */
+  readonly key: string;
+  /** None: it is about all of them. */
+  readonly thread?: string;
   /** The number of its line, and its time. */
   readonly n: number;
   readonly at: number;
-  readonly kind: "asks" | "done";
   readonly title: string;
   readonly text: string;
 };
@@ -90,14 +96,15 @@ const newsIn = operation({
       return undefined;
     }
 
-    const of = {
+    const name = cut.run({ input: title });
+    return {
+      key: id,
       thread: id,
       n,
       at,
-      title: cut.run({ input: title }),
+      title: question ? name : `Done: ${name}`,
       text: cut.run({ input: text }),
     };
-    return { ...of, kind: question ? "asks" : "done" };
   },
 });
 
@@ -119,12 +126,30 @@ const newsOf = operation({
   },
 });
 
+/** What is wrong now. Each alarm comes once. */
+const alarmNews = operation({
+  label: "messages.alarmNews",
+  input: z.object({ told: z.record(z.string(), z.number()), since: z.number() }),
+  depends: { alarms: alarmsSlot.required },
+  run: async ({ alarms }, { input: { told, since: from } }): Promise<News[]> =>
+    (await alarms.run())
+      .map(({ id, since, title, text }) => ({
+        key: `alarm ${id}`,
+        n: since,
+        at: since,
+        title,
+        text,
+      }))
+      .filter(({ key, n }) => n > from && n > (told[key] ?? 0)),
+});
+
 /** All that you were not told, the oldest first. Nothing from before `since`. */
 export const findNews = operation({
   label: "messages.findNews",
   input: z.object({ told: z.record(z.string(), z.number()), since: z.number() }),
-  depends: { find: findSlot.required, looked, newsOf },
-  run: async ({ find, looked, newsOf }, { input: { told, since } }) => {
+  depends: { find: findSlot.required, looked, newsOf, alarmNews },
+  run: async ({ find, looked, newsOf, alarmNews }, { input }) => {
+    const { told, since } = input;
     const rows = (await find.run({ input: {} })).filter(
       ({ id, rev, at, state }) =>
         (state === "needs you" || state === "rests") && at > since && rev > (looked.get(id) ?? -1),
@@ -132,6 +157,7 @@ export const findNews = operation({
     const all = await Promise.all(
       rows.map((row) => newsOf.run({ input: { row, told: told[row.id] ?? 0 } })),
     );
-    return all.filter((one) => one !== undefined).toSorted((a, b) => a.at - b.at);
+    const news = [...all.filter((one) => one !== undefined), ...(await alarmNews.run({ input }))];
+    return news.toSorted((a, b) => a.at - b.at);
   },
 });

@@ -7,10 +7,19 @@ import { script } from "@/agents/script";
 import { host } from "@/host";
 import type { Job, Talk } from "@/host/agent";
 import { wishes } from "@/host/wishes";
+import { numbers } from "@/numbers";
+import type { Sums } from "@/numbers/shape";
 import { memory, type Yard } from "@/stores/memory";
 import type { Acted } from "@/thread/change";
 import { harness } from "@/thread/harness";
-import type { Effect, Joined, Rule, Saved, Thread } from "@/thread/shapes";
+import type { Effect, Joined, Rule, Saved, Task, Thread } from "@/thread/shapes";
+
+/** Nobody reads the numbers of this test. */
+const unkept = operation({
+  label: "test.unkept",
+  input: z.object({ sums: z.custom<Sums>() }),
+  run: async () => undefined,
+});
 
 // The whole server in memory, with its own time. Time jumps to the next moment that someone waits
 // for, so hours take no time. At one point the test can cut it: a store does not answer, its
@@ -186,12 +195,17 @@ export const makeWorld = async (
           return { passed: had >= Number.parseInt(run, 10), text: `${had} runs` };
         }),
     });
+    const give = operation({
+      label: "cut.give",
+      input: z.custom<{ thread: Thread; task: Task }>(),
+      run: async () => undefined,
+    });
     const offers = operation({
       label: "cut.offers",
       run: async () => [{ project: "home", agent: "script", accounts: ["own"] }],
     });
     const wanted = wishes();
-    const made = { offers, save, bring, check, agents: [counted], listen: wanted.listen };
+    const made = { offers, save, bring, give, check, agents: [counted], listen: wanted.listen };
     return { made, parts: [player, wanted] };
   };
 
@@ -227,8 +241,19 @@ export const makeWorld = async (
     });
 
     const { made, parts } = makeHands({ dead: false }, (call) => call());
-    const box = host({ name, places, ...made, next, wait, read, says, grow: live });
-    return createScope({ clock: time.clock, random, capsules: [box, ...parts] }).ready;
+    const counts = numbers({ keep: unkept });
+    const box = host({
+      name,
+      places,
+      ...made,
+      next,
+      wait,
+      read,
+      says,
+      grow: live,
+      count: counts.count,
+    });
+    return createScope({ clock: time.clock, random, capsules: [counts, box, ...parts] }).ready;
   };
 
   const start = async () => {
@@ -334,6 +359,7 @@ export const makeWorld = async (
       run: () => machines,
     });
     const joined = operation({ label: "cut.joined", run: async () => others });
+    const counts = numbers({ keep: unkept });
     const core = harness({
       threads,
       queue,
@@ -348,6 +374,7 @@ export const makeWorld = async (
       rule: ruled,
       choose,
       server: "here",
+      count: counts.count,
     });
     const { made, parts: own } = makeHands(life, through);
     const box = host({
@@ -359,8 +386,9 @@ export const makeWorld = async (
       read: core.read,
       says: core.hostSays,
       grow: core.grow,
+      count: counts.count,
     });
-    const parts = [store, core, box, ...own];
+    const parts = [store, counts, core, box, ...own];
     const scope = await createScope({
       clock: time.clock,
       random,

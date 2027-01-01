@@ -61,7 +61,8 @@ It is for one person with coding work first. A team can come later.
 
 - **Next** puts a task at the end of the list. **Now** gives it to the agent that works.
 - You can edit, move or remove a task that waits.
-- A task can wait for a time: "tomorrow at 9".
+- A task can wait for a time: "tomorrow at 9". You set it, or the agent gives itself a task for later. You see that one in the list, and can change or drop it.
+- You can add files and pictures to a task. The agent can read them, and not change them.
 - After five failed tries, the thread asks you: try again, or skip.
 - A task that waits says why.
 
@@ -74,20 +75,20 @@ It is for one person with coding work first. A team can come later.
 ```ts
 type Task = {
   id: string;    // from the surface
-  by: Speaker;   // who wrote it
+  by: string;    // who wrote it
+  other?: true;  // an agent did
   text: string;
-  with: Part[];
+  files?: Copy[]; // that you added
+  from?: Save;  // work to take first
   how: "next" | "now";
   notBefore?: number;
   check?: string; // it proves the work
 };
-type Part =
-  | { kind: "link";
-      name: string; uri: string }
-  | { kind: "copy";
-      name: string; file: string }
-  | { kind: "from"; thread: string;
-      to: number; files: boolean };
+type Copy = {
+  name: string;
+  save: string; // has this file only
+  size: number;
+};
 
 branch({
   thread: "shop-1", after: "t-2",
@@ -99,8 +100,8 @@ branch({
 - If the agent did not take "now" words before the turn ends, they are the next task.
 - An answer goes before the waiting tasks. A task for later does not block the ones behind it.
 - Over all threads, the one that waits longest gets the next free place.
-- After "stop", the thread waits for "go on" or for a new task.
-- A copy and the end of another thread are fixed when you send.
+- After "stop", the thread waits for "go on" or for a new task of yours. A task that its agent planned does not start it again.
+- A file that you add and the save of another thread are fixed when you send.
 - Claude Code and Codex branch their own session. Another agent gets the text of the thread.
 - A branch does not take back a push, and gives no result to the old thread.
 
@@ -231,7 +232,7 @@ take({ from: "shop-1a", to: "shop-1" })
 | Base | One for each set of packages, on the host. | Only the host program, once. |
 | Own layer | One for each thread, on a disk that lives longer than the container. | The agent. |
 | Saves | In the Git store of the host, and in the one of our server. | Only the host program. |
-| Copies that you add, and what `give` hands out | In the `files` slot, under their hash. | The server. |
+| Files that you add | Each in a small save of its own, so they go to each server and machine like all work. | The server. |
 
 ```ts
 type Folder = {
@@ -257,8 +258,8 @@ type Save = {
 - `take` brings files, not commits. The save has the commits of the agent as its parents.
 - The saves of a project have a Git store of their own. Other projects cannot read it.
 - When a save fails, the thread says so. Nobody can take from it, or branch at that task, until the next save.
-- A save happens after each run, and when the agent calls `send` or `give`. A thread that works can be taken from only at its last save.
-- `take` is a task. It works between two runs. During a run, only the agent itself can call it, as a tool.
+- A save happens after each run, and when the agent calls `send`. A thread that works can be taken from only at its last save.
+- `take` is a task. It works between two runs. During a run, only the agent itself writes in its folder: its tool `take` gets the save, and says with which Git command it comes in.
 - Files that Git ignores are not in a save. A project can name some that must come along. The page says what stayed behind.
 - A host that has no base makes one from Git and the lock file. If this is slow, another host packs its base into one read-only file, and the new host mounts that.
 - Hosts do not talk to each other. Git brings each save to our server, and from there to the host that needs it. It sends only what the other side does not have. The server takes only saves and the commits of a push from a host. Nothing that is there can change or go away.
@@ -374,7 +375,7 @@ It runs on Tinker (Core, React, Bun) and TanStack Router.
 <!-- figure: surfaces -->
 
 - **We tell you once, in the right place.** You look at the thread or the list: nothing. You are on another page of ours: we wait until you leave it. You are away: the phone.
-- **Two things are worth a message:** a thread asks you something, or all its work is done.
+- **Three things are worth a message:** a thread asks you something, all its work is done, or something is wrong with Turnyard itself.
 - **The first answer counts.** The buttons go away in the other places.
 - **Only you can say yes.** Other people in Slack or GitHub can give information.
 - **The list shows first what needs you,** then new results, then what runs, what waits, and the rest.
@@ -416,6 +417,7 @@ GET  /threads/shop-1/lines?after=12
 GET  /threads/shop-1/lines      (live)
      Last-Event-ID: 12
 POST /threads/shop-1/answers
+POST /files?thread=shop-1&name=a.png
 
 $ turnyard send shop-1 --wait \
     "Fix the slow search"
@@ -459,8 +461,12 @@ part({
 });
 ```
 
-- Each part has a text form, for a place that cannot draw it.
+- The words of an agent are Markdown. A table, a picture, a file and a code change are plain Markdown, so each agent can draw them. A choice and a form are a block of code with the name of the part, and JSON in it.
+- What you pick or write in a part is the next task. An agent that cannot go on without your answer uses `ask`.
+- Each part has a text form, for a place that cannot draw it. One that is not right shows as the code that it is.
 - A button works when the part is complete, and once. The server checks each tap.
+- A picture or a file is a path in the folder of the thread. It comes from the save at the end of that task, so it stays as it was. A picture from another server is only a link.
+- Only a picture or a text opens in the browser, and nothing in it can run. Each other file is saved on your phone. An SVG is text, because it can have code in it.
 - The feed turns lines into rows, the catalog knows the parts, and the painter draws. Each surface has its own painter.
 
 **Ways of working**
@@ -490,7 +496,7 @@ part({
 - **You can bring your own agent,** when it speaks ACP. You name its program in `turnyard.json`.
 - ACP is strict: only the stable parts, and no special code for one agent. When an agent cannot do a part that we need, its run says which one.
 
-**Our tools for the agent:** `ask` you, do it `later`, `give` you a file, `list` and `read` other threads, `take` its files, `send` tasks to other threads, and read a `way` of working.
+**Our tools for the agent:** `ask` you, do it `later`, `list` and `read` other threads, `take` its files, `send` tasks to other threads, and read a `way` of working.
 
 <details><summary>Exact: the adapter</summary>
 
@@ -824,7 +830,14 @@ It waits for a free place.
 
 - The lines say what happened. The trace says where the time went.
 - A trace never holds your words, your files or a key.
-- An alarm comes to you like a question: what is wrong, and what you can do.
+- An alarm comes to you like a question: what is wrong, and what you can do. It is above the list, and on your phone when you are away.
+
+```text
+$ turnyard list
+! "desk" is off. 2 threads wait for it. Start
+  Turnyard there again, or choose another
+  machine for the work. (shop-1, shop-2)
+```
 
 <details><summary>Exact: traces, numbers, alarms</summary>
 
@@ -844,10 +857,17 @@ It waits for a free place.
 | Number | Alarm |
 |---|---|
 | Tasks that could start and have no reason to wait | more than 0 for 60 seconds |
-| Runs that ended with a fault | half of them in 10 minutes |
+| Runs that ended with a fault | half of them in 10 minutes, and at least 4 runs |
 | Age of the oldest step in the outbox | 60 seconds |
-| Last beat of a host with work | 180 seconds |
+| Last beat of a host that a thread needs | 180 seconds |
 | Time to start, first word, tokens, part from the cache, delay of text, time of a save and a take, lost records | no alarm |
+
+- A number has the sum of a day, and how many values were about how large. So you see what half of them took, and what 95 of 100 took.
+- Time to start counts from the moment a task could start. The first word counts from there.
+- A machine gives its numbers to the server each minute. A stop that is hard loses that minute.
+- `turnyard numbers` shows today, and `--days 90` all of them.
+
+One server looks each 30 seconds, and keeps the alarms in the store for all servers. An alarm has one name until it is over, and your phone gets it once.
 
 ```ts
 traces({

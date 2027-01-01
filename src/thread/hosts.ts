@@ -224,13 +224,14 @@ export const places = operation({
   },
 });
 
-/** The machines that a thread waits for, each with what stops it there. */
-export const waitsFor = operation({
-  label: "harness.waitsFor",
-  input: z.object({ thread: z.custom<Thread>() }),
-  depends: { places, placesFor, goesTo, canPay },
-  run: async ({ places, placesFor, goesTo, canPay }, { input: { thread } }) => {
-    const all = await places.run();
+type Places = Awaited<ReturnType<typeof places.run>>;
+
+/** The same as `waitsFor`, when you know all machines already. */
+export const waitsAt = operation({
+  label: "harness.waitsAt",
+  input: z.object({ thread: z.custom<Thread>(), all: z.custom<Places>() }),
+  depends: { placesFor, goesTo, canPay },
+  run: ({ placesFor, goesTo, canPay }, { input: { thread, all } }) => {
     const names = placesFor.run({ input: { thread } });
     const place = goesTo.run({ input: { thread } });
     // Its files are on a machine that the project does not name any more.
@@ -248,4 +249,13 @@ export const waitsFor = operation({
       return { name, most, has, state };
     });
   },
+});
+
+/** The machines that a thread waits for, each with what stops it there. */
+export const waitsFor = operation({
+  label: "harness.waitsFor",
+  input: z.object({ thread: z.custom<Thread>() }),
+  depends: { places, waitsAt },
+  run: async ({ places, waitsAt }, { input: { thread } }) =>
+    waitsAt.run({ input: { thread, all: await places.run() } }),
 });

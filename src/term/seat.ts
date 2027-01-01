@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 import { api, board, type Start, type ThreadView } from "@/page/contract";
 import { blocks, hand, pages } from "@/page/hand";
 import { told } from "@/page/told";
+import { flat } from "@/parts";
 import { lineText } from "@/surfaces/line-text";
 import { type Tap, tapShape } from "@/thread/said";
 import type { Body } from "@/thread/shapes";
@@ -487,8 +488,8 @@ export type Row = {
 const rowOf = operation({
   label: "seat.rowOf",
   input: z.object({ thread: z.string(), n: z.number(), body: z.custom<Body>() }),
-  depends: { lineText },
-  run: ({ lineText }, { input: { thread, n, body } }): Row => {
+  depends: { lineText, flat },
+  run: ({ lineText, flat }, { input: { thread, n, body } }): Row => {
     const note = { n, look: "note", text: lineText.run({ input: { thread, body } }) } as const;
     switch (body.kind) {
       case "task":
@@ -498,9 +499,9 @@ const rowOf = operation({
       case "question":
         return { n, look: "words", text: body.question.ask };
       case "text":
-        return { n, look: "words", text: body.text };
+        return { n, look: "words", text: flat.run({ input: { text: body.text } }) };
       case "close":
-        return { n, look: "words", text: body.text, end: body.end };
+        return { n, look: "words", text: flat.run({ input: { text: body.text } }), end: body.end };
       case "fault":
       case "unsaved":
         return { ...note, look: "bad" };

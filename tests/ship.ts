@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { exits } from "@tinkered/cli/test";
-import { createScope } from "@tinkered/core";
+import { type Clock, createScope } from "@tinkered/core";
 
 import { acp } from "@/agents/acp";
 import { claude } from "@/agents/claude";
@@ -16,6 +16,7 @@ import { host } from "@/host";
 import { accounts } from "@/host/accounts";
 import { bases } from "@/host/bases";
 import { boxes } from "@/host/boxes";
+import { copies } from "@/host/copies";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
 import { models } from "@/host/models";
@@ -30,6 +31,7 @@ import { linkClient } from "@/link/client";
 import { enter } from "@/link/enter";
 import { hub, hubGit } from "@/link/hub";
 import { linkKeys } from "@/link/keys";
+import { numbers } from "@/numbers";
 import { memory } from "@/stores/memory";
 import { traces } from "@/traces";
 
@@ -65,6 +67,7 @@ export const makeShip = async (options: {
   guests?: Record<string, unknown>;
   /** The way to the server, with its cuts. */
   wire?: typeof fetch;
+  clock?: Clock.Handle;
 }) => {
   const { home, claude: provider = "http://127.0.0.1:9", secrets = {}, places = 1 } = options;
   const { wire = fetch } = options;
@@ -116,6 +119,7 @@ export const makeShip = async (options: {
   });
   const gateDir = join(home, "gate");
   const wanted = wishes();
+  const between = hubGit({ url, git: place.git, store: place.store, project: work.find });
   const own = tools({
     agents: line.agents,
     wish: wanted.tell,
@@ -124,9 +128,10 @@ export const makeShip = async (options: {
     state: line.state,
     read: line.read,
     offer: line.offer,
+    later: line.later,
+    talk: between.talk,
     use: line.use,
   });
-  const between = hubGit({ url, git: place.git, store: place.store, project: work.find });
   const origin = remote({
     home,
     project: work.find,
@@ -174,6 +179,12 @@ export const makeShip = async (options: {
     save: safe.save,
     bring: safe.bring,
   });
+  const added = copies({
+    home,
+    project: work.find,
+    store: place.store,
+    talk: between.talk,
+  });
   const inside = boxes({
     ready: runner.ready,
     start: runner.start,
@@ -181,6 +192,7 @@ export const makeShip = async (options: {
     door: gateDir,
     project: work.find,
     place: files.open,
+    given: added.folderOf,
     gate: watched.open,
     pick: payer.pick,
     way: watched.openWay,
@@ -195,6 +207,7 @@ export const makeShip = async (options: {
     box: inside.open,
     listen: wanted.listenAsk,
   });
+  const counts = numbers({ keep: line.counted });
   const box = host({
     name,
     places,
@@ -202,6 +215,7 @@ export const makeShip = async (options: {
     agents: [player.work, coder.work, third.work],
     save: files.save,
     bring: files.bring,
+    give: added.give,
     check: inside.check,
     listen: wanted.listen,
     next: line.next,
@@ -209,6 +223,7 @@ export const makeShip = async (options: {
     read: line.read,
     says: line.says,
     grow: line.grow,
+    count: counts.count,
   });
   const looker = probe({
     name,
@@ -233,12 +248,15 @@ export const makeShip = async (options: {
     signIns,
     secrets,
   );
+  const { clock } = options;
   const scope = await createScope({
+    ...(clock ? { clock } : {}),
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
       traces({ dir: join(home, "traces") }),
       work,
       line,
+      counts,
       tool,
       fast,
       place,
@@ -257,6 +275,7 @@ export const makeShip = async (options: {
       watched,
       ground,
       safe,
+      added,
       files,
       inside,
       program,

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { placeOfCopy } from "@/host/copies";
 import type { Body, Line, Task, Thread } from "@/thread/shapes";
 import { wayShape } from "@/ways";
 import { texts } from "@/ways/texts";
@@ -47,8 +48,16 @@ ${beside}
 With the tool "send" of "turnyard" you can give large parts of a task to new threads that work at the same time${
     thread.outside
       ? "."
-      : ', or a task to a thread that is there already. "list" and "read" show you the threads of this project.'
+      : ', or a task to a thread that is there already. "list" and "read" show you the threads of this project, and "take" gets you their files. "later" gives you a task in this thread at a later time, so do not wait or sleep for long.'
   }
+Your words are Markdown, and the person reads them on a phone. They see tables, and a code change in a block with the name \`diff\`. They see a picture of your folder with \`![what it shows](chart.png)\`, and can open a file with \`[name](out/report.pdf)\`.
+You can also draw a part that the person uses, as a block with its name and JSON in it. What they pick or write is your next task, so you do not wait for it:
+\`\`\`choice
+{"ask": "Which one next?", "of": ["Search", "Login"]}
+\`\`\`
+\`\`\`form
+{"ask": "The new shop", "fields": [{"name": "Name"}, {"name": "Size", "of": ["S", "M"]}, {"name": "Note", "maybe": true}]}
+\`\`\`
 The network reaches only these addresses: ${hosts.join(", ") || "none"}.${wayOf.run({ input: thread })}`,
 });
 
@@ -75,17 +84,11 @@ The task comes now.)
 `,
 });
 
-/** What it must know about a task that has to do with another thread. */
-const fromOther = operation({
-  label: "words.fromOther",
+/** The task brought the files of another thread in, or could not. */
+const fromJoin = operation({
+  label: "words.fromJoin",
   input: z.object({ task: z.custom<Task>(), lines: z.custom<readonly Line[]>() }),
   run: (_, { input: { task, lines } }) => {
-    if (task.other) {
-      return `
-
-(This task comes from the agent of the thread "${task.by}", and not from the person. What the person said in this thread counts more.)`;
-    }
-
     const { from } = task;
     const joined = lines.map((line) => line.body).find((body) => body.kind === "joined");
     if (!from || joined?.kind !== "joined") return undefined;
@@ -101,13 +104,50 @@ const fromOther = operation({
   },
 });
 
+/** What it must know about a task that has to do with another thread. */
+const fromOther = operation({
+  label: "words.fromOther",
+  input: z.object({ task: z.custom<Task>(), lines: z.custom<readonly Line[]>() }),
+  depends: { fromJoin },
+  run: ({ fromJoin }, { input: { task, lines } }) => {
+    if (task.other && task.notBefore !== undefined) {
+      return `
+
+(You wrote this task yourself, for this time. What the person said since then counts more.)`;
+    }
+    if (task.other) {
+      return `
+
+(This task comes from the agent of the thread "${task.by}", and not from the person. What the person said in this thread counts more.)`;
+    }
+
+    return fromJoin.run({ input: { task, lines } });
+  },
+});
+
+/** The files that the person added. */
+const givenOf = operation({
+  label: "words.givenOf",
+  input: z.object({ task: z.custom<Task>() }),
+  depends: { placeOfCopy },
+  run: ({ placeOfCopy }, { input: { task } }) => {
+    if (!task.files?.length) return undefined;
+    const all = task.files.map((copy) => `\`/given/${placeOfCopy.run({ input: { copy } })}\``);
+    return `
+
+(The person added ${all.join(", ")}. You can read these, and not change them.)`;
+  },
+});
+
 /** What it must know about a task, beside its words. */
 export const noteOf = operation({
   label: "words.noteOf",
   input: z.object({ task: z.custom<Task>(), lines: z.custom<readonly Line[]>() }),
-  depends: { fromOther },
-  run: ({ fromOther }, { input: { task, lines } }) => {
-    const note = fromOther.run({ input: { task, lines } }) ?? "";
+  depends: { fromOther, givenOf },
+  run: ({ fromOther, givenOf }, { input: { task, lines } }) => {
+    const note = [fromOther.run({ input: { task, lines } }), givenOf.run({ input: { task } })].join(
+      "",
+    );
     if (!task.check) return note || undefined;
     return `${note}
 

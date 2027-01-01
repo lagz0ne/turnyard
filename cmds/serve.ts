@@ -16,11 +16,13 @@ import { codexProgram } from "@/agents/codex/program";
 import { npm } from "@/agents/npm";
 import { push } from "@/agents/push";
 import { script } from "@/agents/script";
+import { alarms } from "@/alarms";
 import { host } from "@/host";
 import { accounts } from "@/host/accounts";
 import { bases } from "@/host/bases";
 import { boxes } from "@/host/boxes";
 import { bwrap } from "@/host/bwrap";
+import { copies } from "@/host/copies";
 import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
@@ -43,6 +45,8 @@ import { linkKeys } from "@/link/keys";
 import { linkServer } from "@/link/server";
 import { mediator } from "@/mediator";
 import { keys } from "@/mediator/keys";
+import { numbers } from "@/numbers";
+import { days } from "@/numbers/days";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
 import { lock } from "@/stores/lock";
@@ -50,6 +54,7 @@ import { openStores } from "@/stores/open";
 import { api } from "@/surfaces/api";
 import { assets } from "@/surfaces/assets";
 import { bridge } from "@/surfaces/bridge";
+import { files } from "@/surfaces/files";
 import { github } from "@/surfaces/github";
 import { messages } from "@/surfaces/messages";
 import { pageDoor } from "@/surfaces/page-door";
@@ -95,9 +100,6 @@ await run(async ({ env, stdout, signal }) => {
     HOME,
     DOCKER_HOST,
   } = envShape.parse(env);
-  const collects = createScope({ signal }).run(collector, {
-    input: { url: collectorUrl, headers: collectorHeaders, who: { version, name }, wire: fetch },
-  });
   await mkdir(home, { recursive: true, mode: 0o700 });
   const s3 = { endpoint, region, accessKeyId, secretAccessKey };
   const opened = await createScope({ signal }).run(openStores, {
@@ -105,6 +107,17 @@ await run(async ({ env, stdout, signal }) => {
     signal,
   });
   const { key, store, book, live, objects, place: seat, stores } = opened;
+  const diary = days({ book });
+  const counts = numbers({ keep: diary.keep });
+  const collects = createScope({ signal }).run(collector, {
+    input: {
+      url: collectorUrl,
+      headers: collectorHeaders,
+      who: { version, name },
+      wire: fetch,
+      count: counts.count,
+    },
+  });
   const outside = push({ file: join(home, "pushes.jsonl") });
   const player = script({ pace: 40 });
   const wrote = await readFile(join(home, "turnyard.json"), "utf8").catch(() => '{"projects":{}}');
@@ -192,6 +205,7 @@ await run(async ({ env, stdout, signal }) => {
     rule: work.rule,
     choose: payer.choose,
     server: name,
+    count: counts.count,
   });
   const own = tools({
     agents: core.agents,
@@ -201,6 +215,8 @@ await run(async ({ env, stdout, signal }) => {
     state: core.state,
     read: core.read,
     offer: others.offer,
+    later: core.later,
+    talk: shared.talk,
     use: others.use,
   });
   const way = join(home, "gate");
@@ -242,6 +258,12 @@ await run(async ({ env, stdout, signal }) => {
     save: safe.save,
     bring: safe.bring,
   });
+  const added = copies({
+    home,
+    project: work.find,
+    store: place.store,
+    talk: shared.talk,
+  });
   const inside = boxes({
     ready: runner.ready,
     start: runner.start,
@@ -249,6 +271,7 @@ await run(async ({ env, stdout, signal }) => {
     door: way,
     project: work.find,
     place: between.open,
+    given: added.folderOf,
     gate: watched.open,
     pick: payer.pick,
     way: watched.openWay,
@@ -279,6 +302,7 @@ await run(async ({ env, stdout, signal }) => {
     agents: [player.work, coder.work, other.work, third.work],
     save: between.save,
     bring: between.bring,
+    give: added.give,
     check: inside.check,
     listen: wanted.listen,
     next: core.next,
@@ -286,6 +310,7 @@ await run(async ({ env, stdout, signal }) => {
     read: core.read,
     says: core.hostSays,
     grow: core.grow,
+    count: counts.count,
   });
   const looker = probe({
     name,
@@ -349,6 +374,13 @@ await run(async ({ env, stdout, signal }) => {
       server: name,
     }),
   );
+  const wrong = alarms({
+    book,
+    live: live,
+    limits: store.limits,
+    server: name,
+    stuck: core.stuck,
+  });
   const ringer = messages({
     book,
     url: open,
@@ -358,6 +390,7 @@ await run(async ({ env, stdout, signal }) => {
     read: core.read,
     live,
     phones: doors.list,
+    alarms: wrong.all,
     limits: store.limits,
     server: name,
   });
@@ -374,6 +407,7 @@ await run(async ({ env, stdout, signal }) => {
     projects: settings.data.projects,
     usual: agent,
     starts: core.starts,
+    alarms: wrong.all,
     issues: Boolean(person),
   });
   const socket = ws.server({
@@ -392,6 +426,7 @@ await run(async ({ env, stdout, signal }) => {
       implement: {
         "thread.send": table.send,
         "thread.tell": table.tell,
+        "thread.pick": table.pick,
         "phone.here": ringer.here,
         "phone.key": ringer.key,
         "phone.want": table.want,
@@ -402,6 +437,9 @@ await run(async ({ env, stdout, signal }) => {
     front,
     socket,
     table,
+    diary,
+    counts,
+    wrong,
     ringer,
     doors,
     ...people,
@@ -413,6 +451,8 @@ await run(async ({ env, stdout, signal }) => {
     tell: core.tell,
     state: core.state,
     find: core.find,
+    alarms: wrong.all,
+    numbers: diary.last,
     read: core.read,
     follow: core.follow,
     why: core.why,
@@ -443,11 +483,14 @@ await run(async ({ env, stdout, signal }) => {
     grow: core.grow,
     worksOn: core.worksOn,
     looked: core.hostLooked,
+    counted: counts.add,
+    count: counts.count,
     pressed: core.pressed,
     state: core.state,
     find: core.find,
     agents: core.agents,
     offer: others.offer,
+    later: core.later,
     use: others.use,
     git: gitDoor.serve,
   });
@@ -458,7 +501,16 @@ await run(async ({ env, stdout, signal }) => {
     send: sends.send,
     alone: gateUrl,
   });
-  const files = assets({
+  const shown = files({
+    known: doors.known,
+    trusted: calls.allowed,
+    add: added.add,
+    state: core.state,
+    project: work.find,
+    store: place.store,
+    talk: shared.talk,
+  });
+  const fixed = assets({
     files: {
       "/sw.js": { type: "text/javascript", body: worker },
       "/icon.png": { type: "image/png", body: Bun.file(icon) },
@@ -469,17 +521,19 @@ await run(async ({ env, stdout, signal }) => {
     // Only this machine. A page or a phone comes in through your own proxy.
     hostname: "127.0.0.1",
     websocket: front,
-    handlers: [doors, ...people, files, machines, keyGate, calls],
+    handlers: [doors, ...people, fixed, shown, machines, keyGate, calls],
     pages: { "/*": index },
     paths: [
       "/in",
       "/sw.js",
       "/icon.png",
+      "/files",
       ...(person ? ["/github", "/github/*"] : []),
       "/threads",
       "/threads/*",
       "/link/*",
       "/gate/*",
+      "/numbers",
       "/hosts",
       "/hosts/*",
       "/phones",
@@ -505,6 +559,7 @@ await run(async ({ env, stdout, signal }) => {
       fast,
       place,
       safe,
+      added,
       ground,
       shared,
       between,
@@ -530,7 +585,8 @@ await run(async ({ env, stdout, signal }) => {
       looker,
       keeper,
       ...both,
-      files,
+      fixed,
+      shown,
       gitDoor,
       machines,
       keyGate,

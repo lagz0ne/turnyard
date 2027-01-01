@@ -72,7 +72,7 @@ const notYet = operation({
 });
 
 /** Why a thread waits, from its state alone. None: it could start now. */
-const ownReason = operation({
+export const ownReason = operation({
   label: "why.ownReason",
   input: z.object({ thread: z.custom<Thread>(), now: z.number() }),
   depends: { wantsHost, notYet },

@@ -53,6 +53,8 @@
   --mute: #646464;
   --line: #dedede;
   --red: #e4261c;
+  --more: #e3f1e4;
+  --less: #fbe5e3;
   --red-text: #c81e15;
   --pad: 16px;
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
@@ -345,6 +347,22 @@ main {
   background: var(--card);
 }
 
+.alarm {
+  padding: 10px var(--pad);
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid var(--red-text);
+}
+.alarm b {
+  color: var(--red-text);
+  font-weight: 560;
+}
+.alarm p:empty {
+  display: none;
+}
+.alarm a {
+  margin-right: 12px;
+  font: 450 11px/20px var(--mono);
+}
 .list ul {
   list-style: none;
   padding: 0;
@@ -557,6 +575,69 @@ main {
 }
 .wide {
   overflow-x: auto;
+}
+.change {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+.change span {
+  display: block;
+}
+.change .more {
+  background: var(--more);
+}
+.change .less {
+  background: var(--less);
+}
+.change .spot {
+  color: var(--mute);
+}
+.words img {
+  display: block;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.part {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  padding: 12px;
+  margin-block: 10px;
+}
+.part > p:first-child {
+  font-weight: 560;
+}
+.part label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.part :is(textarea, select) {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--ground);
+  padding: 8px 10px;
+}
+.part select {
+  margin: 0;
+  color: inherit;
+}
+.part > button {
+  justify-self: start;
+}
+.part.used {
+  gap: 4px;
+  background: none;
+}
+.used svg {
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
 }
 table {
   border-collapse: collapse;
@@ -776,7 +857,65 @@ textarea::placeholder {
   padding: 4px 0;
   font: 16px/1.4 var(--mono, ui-monospace, monospace);
 }
-.row input {
+.added {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  font-size: 13px;
+}
+.added button {
+  margin-left: -8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  max-width: 100%;
+}
+.added button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.when {
+  position: relative;
+  justify-content: center;
+  min-width: 32px;
+  margin-left: auto;
+  color: var(--mute);
+}
+.when svg {
+  width: 18px;
+  height: 18px;
+}
+.when input::file-selector-button {
+  display: none;
+}
+.when + .when {
+  margin-left: 0;
+}
+.when input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 16px;
+  opacity: 0;
+}
+.when:focus-within {
+  outline: 2px solid var(--fill);
+  border-radius: 16px;
+}
+.when input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}
+.row input[type="checkbox"] {
   width: 16px;
   height: 16px;
   accent-color: var(--fill);

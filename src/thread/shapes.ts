@@ -13,6 +13,19 @@ const proofShape = z.object({
 
 export type Proof = z.infer<typeof proofShape>;
 
+/** A file that a person added. */
+export const copyShape = z.object({
+  name: z.string().check(z.regex(/^[^/\\]{1,100}$/)),
+  /** The save that has it, and nothing else. */
+  save: z.string().check(z.regex(/^[0-9a-f]{40,64}$/)),
+  size: z.number(),
+});
+
+export type Copy = z.infer<typeof copyShape>;
+
+/** Files of one task. */
+export const copiesShape = z.array(copyShape).check(z.maxLength(10));
+
 export const taskShape = z.object({
   /** From the surface. The same id twice is one task. */
   id: z.string().check(z.minLength(1)),
@@ -24,8 +37,9 @@ export const taskShape = z.object({
   at: z.number(),
   /** It waits until this time. */
   notBefore: z.optional(z.number()),
-  /** The agent of another thread wrote it, and not a person. */
+  /** The agent of the thread `by` wrote it, and not a person. It can be the agent of this thread. */
   other: z.optional(z.boolean()),
+  files: z.optional(copiesShape),
   /** It has the results of these threads, and no words of a person. */
   results: z.optional(z.array(z.string())),
   /** It is done when this passes, and not before. */
@@ -42,6 +56,16 @@ export const taskShape = z.object({
 });
 
 export type Task = z.infer<typeof taskShape>;
+
+/** A task that an agent gives to itself, for a later time. */
+export const laterShape = z.object({
+  thread: z.string(),
+  id: z.string(),
+  text: z.string().check(z.trim(), z.minLength(1)),
+  minutes: z.number().check(z.minimum(1), z.maximum(60 * 24 * 90)),
+});
+
+export type Later = z.infer<typeof laterShape>;
 
 /** Work that an agent gives to other threads. */
 export const shareShape = z.object({

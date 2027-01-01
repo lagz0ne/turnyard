@@ -1,6 +1,8 @@
 import { capsule, LEVELS, type Observe, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { countSlot } from "@/numbers/shape";
+
 // Sends what the program did to a collector, in the words of OpenTelemetry: OTLP over HTTP, as JSON.
 // The files have it all already, and no work waits for this. So a collector that is away for long
 // misses the oldest rows.
@@ -141,9 +143,12 @@ const waiting = resource({ label: "otlp.waiting", factory: (): { rows: Row[] } =
 const add = operation({
   label: "otlp.add",
   input: z.object({ rows: z.custom<readonly Row[]>() }),
-  depends: { waiting },
-  run: ({ waiting }, { input: { rows } }) => {
-    waiting.rows = [...waiting.rows, ...rows].slice(-MOST);
+  depends: { waiting, count: countSlot.required },
+  run: ({ waiting, count }, { input: { rows } }) => {
+    const all = [...waiting.rows, ...rows];
+    waiting.rows = all.slice(-MOST);
+    const value = all.length - waiting.rows.length;
+    if (value) count.run({ input: { name: "lost", value } });
   },
 });
 
@@ -171,6 +176,7 @@ export const otlp = capsule({
     headers: headers.required,
     wire: wire.required,
     who: who.required,
+    count: countSlot.required,
   },
   exports: { add },
   hooks: {

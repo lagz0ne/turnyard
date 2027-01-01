@@ -25,16 +25,24 @@ acp.loadSession exits{value} faults{} reads{} writes{} calls{acp.commonOf,acp.he
 acp.markOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 acp.modelOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{@agentclientprotocol/sdk} tables{} tree{.find ?:} own{1} depth{1} reach{0} weight{1}
 acp.openSession exits{value} faults{} reads{} writes{} calls{acp.commonOf,acp.loadSession} uses{} needs{@agentclientprotocol/sdk,await,given} tables{} tree{acp.loadSession if acp.commonOf ??} own{1} depth{2} reach{4} weight{13}
-acp.play exits{value} faults{?} reads{} writes{} calls{acp.converse,acp.launch,acp.startTurn,missed.words,slot:acp.box,slot:acp.listen,slot:acp.load,words.about,words.nameOfWords} uses{} needs{await,given} tables{} tree{slot:acp.load slot:acp.box words.about slot:acp.listen fn acp.launch ?:(words.nameOfWords) ?: missed.words && if acp.startTurn acp.converse} own{4} depth{5} reach{41} weight{176}
+acp.play exits{value} faults{?} reads{} writes{} calls{acp.converse,acp.launch,acp.startTurn,missed.words,slot:acp.box,slot:acp.listen,slot:acp.load,words.about,words.nameOfWords} uses{} needs{await,given} tables{} tree{slot:acp.load slot:acp.box words.about slot:acp.listen fn acp.launch ?:(words.nameOfWords) ?: missed.words && if acp.startTurn acp.converse} own{4} depth{5} reach{44} weight{185}
 acp.release exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 acp.resultOf exits{value} faults{} reads{} writes{} calls{acp.textOf} uses{} needs{@agentclientprotocol/sdk} tables{} tree{.map(if(acp.textOf) if ?? .map .map ?:)} own{6} depth{3} reach{1} weight{11}
 acp.setModel exits{value} faults{} reads{} writes{} calls{acp.modelOf} uses{} needs{@agentclientprotocol/sdk,await,given} tables{} tree{acp.modelOf if(??) if if} own{3} depth{1} reach{1} weight{4}
 acp.startTurn exits{value} faults{} reads{} writes{} calls{acp.markOf,acp.whyOf} uses{} needs{@agentclientprotocol/sdk,given} tables{} tree{acp.markOf .map .then .then(if(acp.whyOf))} own{2} depth{3} reach{2} weight{7}
 acp.textOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{@agentclientprotocol/sdk} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 acp.whyOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{given} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
-acp.work exits{value} faults{?} reads{} writes{} calls{acp.play,slot:acp.find} uses{} needs{} tables{} tree{slot:acp.find ?:(acp.play)} own{1} depth{6} reach{43} weight{282}
+acp.work exits{value} faults{?} reads{} writes{} calls{acp.play,slot:acp.find} uses{} needs{} tables{} tree{slot:acp.find ?:(acp.play)} own{1} depth{6} reach{46} weight{296}
 agents.lastThought exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? ?:(||)} own{2} depth{1} reach{0} weight{2}
 agree.key exits{value} faults{} reads{} writes{} calls{stores.changePaper} uses{} needs{await} tables{} tree{stores.changePaper fn(??)} own{0} depth{2} reach{1} weight{4}
+alarms.all exits{value} faults{} reads{} writes{} calls{} uses{?} needs{await,given} tables{} tree{??(??)} own{0} depth{0} reach{0} weight{0}
+alarms.broken exits{value} faults{} reads{} writes{} calls{} uses{alarms.memory} needs{clock} tables{} tree{.filter .filter || if .map} own{2} depth{1} reach{0} weight{2}
+alarms.goneHost exits{value} faults{} reads{} writes{} calls{alarms.many} uses{} needs{} tables{} tree{alarms.many} own{0} depth{1} reach{1} weight{1}
+alarms.look exits{value} faults{?} reads{} writes{} calls{alarms.all,alarms.broken,alarms.goneHost,alarms.ripe,alarms.standing,alarms.untold,harness.tellAll,slot:alarms.stuck,stores.isAlone} uses{?} needs{await,given} tables{} tree{stores.isAlone if slot:alarms.stuck .map(alarms.goneHost) .map(alarms.standing) alarms.untold alarms.broken alarms.all alarms.ripe if if harness.tellAll} own{3} depth{2} reach{10} weight{16}
+alarms.many exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
+alarms.ripe exits{value} faults{} reads{} writes{} calls{} uses{alarms.memory} needs{clock} tables{} tree{.map for(if) for(if) .filter(??) .map .map(??(.find))} own{6} depth{2} reach{0} weight{6}
+alarms.standing exits{value} faults{} reads{} writes{} calls{alarms.many} uses{} needs{} tables{} tree{alarms.many .map} own{0} depth{1} reach{1} weight{1}
+alarms.untold exits{value} faults{} reads{} writes{} calls{} uses{alarms.memory} needs{clock} tables{} tree{.map .filter(??) .map(.map)} own{0} depth{2} reach{0} weight{0}
 api.addOneHost exits{value} faults{?} reads{} writes{} calls{api.no,slot:api.addHost} uses{} needs{await} tables{} tree{if(api.no) slot:api.addHost if(api.no)} own{2} depth{1} reach{2} weight{3}
 api.allowed exits{value} faults{} reads{} writes{} calls{} uses{} needs{bun,page} tables{} tree{??} own{0} depth{0} reach{0} weight{0}
 api.answer exits{value} faults{} reads{} writes{} calls{api.say} uses{} needs{} tables{} tree{api.say} own{0} depth{2} reach{4} weight{5}
@@ -46,10 +54,11 @@ api.go exits{value} faults{} reads{} writes{} calls{api.say} uses{} needs{} tabl
 api.hostList exits{value} faults{?} reads{} writes{} calls{slot:api.hosts} uses{} needs{await} tables{} tree{slot:api.hosts} own{0} depth{0} reach{1} weight{0}
 api.inviteOne exits{value} faults{?} reads{} writes{} calls{api.no,slot:api.invite} uses{} needs{await} tables{} tree{if(api.no) slot:api.invite} own{1} depth{1} reach{2} weight{2}
 api.lines exits{value} faults{?} reads{} writes{} calls{api.events,api.no,slot:api.read,slot:api.state} uses{} needs{await,page} tables{} tree{?? if(api.no) slot:api.state if(api.no) if(slot:api.read) api.events} own{3} depth{2} reach{5} weight{11}
-api.list exits{value} faults{?} reads{} writes{} calls{slot:api.find} uses{} needs{await} tables{} tree{?? slot:api.find} own{0} depth{0} reach{1} weight{0}
+api.list exits{value} faults{?} reads{} writes{} calls{slot:api.alarms,slot:api.find} uses{} needs{await} tables{} tree{?? slot:api.find slot:api.alarms} own{0} depth{0} reach{2} weight{0}
 api.look exits{value} faults{?} reads{} writes{} calls{slot:api.press} uses{} needs{await} tables{} tree{slot:api.press} own{0} depth{0} reach{1} weight{0}
 api.match exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{for(&&(.every(?:)) if .flatMap(?:(??)))} own{10} depth{3} reach{0} weight{10}
 api.no exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+api.numbersOf exits{value} faults{?} reads{} writes{} calls{api.no,slot:api.numbers} uses{} needs{await} tables{} tree{?? if(api.no) slot:api.numbers} own{1} depth{1} reach{2} weight{2}
 api.on exits{value} faults{} reads{} writes{} calls{api.say} uses{} needs{} tables{} tree{api.say} own{0} depth{2} reach{4} weight{5}
 api.patch exits{value} faults{} reads{} writes{} calls{api.say} uses{} needs{} tables{} tree{api.say ?:} own{1} depth{2} reach{4} weight{6}
 api.phoneList exits{value} faults{?} reads{} writes{} calls{slot:api.phones} uses{} needs{await} tables{} tree{slot:api.phones} own{0} depth{0} reach{1} weight{0}
@@ -68,7 +77,7 @@ bases.tidy exits{value} faults{} reads{} writes{} calls{bases.used} uses{} needs
 bases.used exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,node} tables{} tree{.catch .map(.catch) .map(??)} own{0} depth{2} reach{0} weight{0}
 boxes.check exits{value} faults{?} reads{} writes{} calls{boxes.proxyEnv,slot:boxes.once,slot:boxes.place,slot:boxes.project,slot:boxes.ready,slot:boxes.way} uses{} needs{await,given} tables{} tree{slot:boxes.project slot:boxes.ready slot:boxes.place slot:boxes.way slot:boxes.once .map boxes.proxyEnv ?:} own{1} depth{1} reach{6} weight{1}
 boxes.gitEnv exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if .flatMap} own{1} depth{1} reach{0} weight{1}
-boxes.open exits{key,plan} faults{?} reads{} writes{} calls{boxes.gitEnv,boxes.proxyEnv,boxes.start,slot:boxes.end,slot:boxes.gate,slot:boxes.pick,slot:boxes.place,slot:boxes.project,slot:boxes.ready} uses{} needs{await,given,random} tables{} tree{slot:boxes.project slot:boxes.pick slot:boxes.ready slot:boxes.place slot:boxes.gate fn(?:) boxes.gitEnv boxes.proxyEnv fn(boxes.start) fn(?:(slot:boxes.end))} own{4} depth{3} reach{10} weight{17}
+boxes.open exits{key,plan} faults{?} reads{} writes{} calls{boxes.gitEnv,boxes.proxyEnv,boxes.start,slot:boxes.end,slot:boxes.gate,slot:boxes.given,slot:boxes.pick,slot:boxes.place,slot:boxes.project,slot:boxes.ready} uses{} needs{await,given,random} tables{} tree{slot:boxes.project slot:boxes.pick slot:boxes.ready slot:boxes.place slot:boxes.given slot:boxes.gate fn(?:) boxes.gitEnv boxes.proxyEnv fn(boxes.start) fn(?:(slot:boxes.end))} own{4} depth{3} reach{11} weight{17}
 boxes.proxyEnv exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 boxes.start exits{value} faults{?} reads{} writes{} calls{slot:boxes.launch} uses{} needs{node} tables{} tree{?: .map for(&& if) slot:boxes.launch} own{5} depth{2} reach{1} weight{5}
 bridge.answer exits{value} faults{?} reads{} writes{} calls{slot:bridge.tell} uses{} needs{await} tables{} tree{|| if if ?? slot:bridge.tell ?:} own{4} depth{1} reach{1} weight{4}
@@ -79,11 +88,11 @@ bridge.calm exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables
 bridge.changeKept exits{value} faults{} reads{} writes{} calls{bridge.parse,stores.changePaper} uses{} needs{await,given} tables{} tree{stores.changePaper fn(bridge.parse)} own{0} depth{2} reach{2} weight{7}
 bridge.comment exits{value} faults{?} reads{} writes{} calls{bridge.call,bridge.commentsSince,slot:bridge.app} uses{} needs{await,signal} tables{} tree{bridge.commentsSince ??(slot:bridge.app) .find(&&) if bridge.call ?:} own{3} depth{2} reach{7} weight{23}
 bridge.commentsSince exits{value} faults{} reads{} writes{} calls{bridge.call} uses{} needs{await,signal} tables{} tree{for(bridge.call if if)} own{5} depth{2} reach{6} weight{38}
-bridge.endText exits{value} faults{} reads{} writes{} calls{bridge.calm} uses{} needs{} tables{} tree{if ||(bridge.calm)} own{2} depth{2} reach{1} weight{5}
+bridge.endText exits{value} faults{} reads{} writes{} calls{bridge.calm,parts.flat} uses{} needs{} tables{} tree{if ||(bridge.calm parts.flat)} own{2} depth{4} reach{5} weight{29}
 bridge.issueOf exits{value} faults{} reads{} writes{} calls{bridge.readKept} uses{} needs{await} tables{} tree{bridge.readKept ??} own{0} depth{1} reach{2} weight{1}
 bridge.keepIssue exits{value} faults{} reads{} writes{} calls{bridge.changeKept} uses{} needs{} tables{} tree{bridge.changeKept fn} own{0} depth{2} reach{3} weight{7}
 bridge.keepRepo exits{value} faults{} reads{} writes{} calls{bridge.changeKept} uses{} needs{} tables{} tree{bridge.changeKept fn} own{0} depth{2} reach{3} weight{7}
-bridge.newsOf exits{value} faults{} reads{} writes{} calls{bridge.askedIn,bridge.endText,bridge.ours,bridge.questionText} uses{} needs{} tables{} tree{if(bridge.ours if bridge.endText) bridge.askedIn if bridge.questionText} own{4} depth{2} reach{5} weight{16}
+bridge.newsOf exits{value} faults{} reads{} writes{} calls{bridge.askedIn,bridge.endText,bridge.ours,bridge.questionText} uses{} needs{} tables{} tree{if(bridge.ours if bridge.endText) bridge.askedIn if bridge.questionText} own{4} depth{5} reach{9} weight{53}
 bridge.obey exits{value} faults{?} reads{} writes{} calls{?,bridge.issueOf,bridge.wrongWith} uses{} needs{await,signal} tables{} tree{bridge.wrongWith if bridge.issueOf if ?:} own{3} depth{1} reach{4} weight{6}
 bridge.orderOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? ?:} own{1} depth{1} reach{0} weight{1}
 bridge.ours exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
@@ -95,14 +104,14 @@ bridge.pullAll exits{value} faults{} reads{} writes{} calls{bridge.pull} uses{br
 bridge.questionText exits{value} faults{} reads{} writes{} calls{bridge.calm} uses{} needs{} tables{} tree{.map ?: ?: bridge.calm} own{2} depth{2} reach{1} weight{5}
 bridge.quote exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map} own{0} depth{1} reach{0} weight{0}
 bridge.readKept exits{value} faults{} reads{} writes{} calls{bridge.parse} uses{?} needs{await,given} tables{} tree{bridge.parse} own{0} depth{1} reach{1} weight{1}
-bridge.round exits{value} faults{?} reads{} writes{} calls{bridge.pullAll,bridge.tellIssues,slot:bridge.app,stores.isAlone} uses{} needs{await,signal} tables{} tree{slot:bridge.app ||(stores.isAlone) if bridge.pullAll bridge.tellIssues} own{2} depth{4} reach{32} weight{198}
+bridge.round exits{value} faults{?} reads{} writes{} calls{bridge.pullAll,bridge.tellIssues,slot:bridge.app,stores.isAlone} uses{} needs{await,signal} tables{} tree{slot:bridge.app ||(stores.isAlone) if bridge.pullAll bridge.tellIssues} own{2} depth{7} reach{36} weight{261}
 bridge.sign exits{value} faults{} reads{} writes{} calls{} uses{} needs{clock,node} tables{} tree{.map} own{0} depth{1} reach{0} weight{0}
 bridge.start exits{value} faults{?} reads{} writes{} calls{bridge.call,bridge.keepIssue,bridge.wordsFor,slot:bridge.send} uses{} needs{await,signal} tables{} tree{&&(bridge.wordsFor) ?? slot:bridge.send if bridge.keepIssue bridge.call} own{2} depth{2} reach{14} weight{33}
 bridge.stop exits{value} faults{?} reads{} writes{} calls{slot:bridge.tell} uses{} needs{await} tables{} tree{slot:bridge.tell ?:} own{1} depth{1} reach{1} weight{1}
 bridge.take exits{value} faults{} reads{} writes{} calls{bridge.comment,bridge.obey,bridge.orderOf} uses{} needs{await,signal} tables{} tree{bridge.orderOf || if bridge.obey if bridge.comment} own{3} depth{2} reach{14} weight{33}
 bridge.taskText exits{value} faults{} reads{} writes{} calls{bridge.quote} uses{} needs{} tables{} tree{for(bridge.quote && if)} own{4} depth{2} reach{1} weight{5}
-bridge.tellIssue exits{value} faults{?} reads{} writes{} calls{bridge.comment,bridge.keepIssue,bridge.newsOf,slot:bridge.read,slot:bridge.state} uses{} needs{await,signal} tables{} tree{slot:bridge.state || if slot:bridge.read for(bridge.newsOf if bridge.comment && if bridge.keepIssue) bridge.keepIssue} own{8} depth{3} reach{20} weight{95}
-bridge.tellIssues exits{value} faults{} reads{} writes{} calls{bridge.readKept,bridge.tellIssue} uses{bridge.turns} needs{await,clock,log,signal} tables{} tree{bridge.readKept for(?? if bridge.tellIssue if)} own{5} depth{4} reach{22} weight{151}
+bridge.tellIssue exits{value} faults{?} reads{} writes{} calls{bridge.comment,bridge.keepIssue,bridge.newsOf,slot:bridge.read,slot:bridge.state} uses{} needs{await,signal} tables{} tree{slot:bridge.state || if slot:bridge.read for(bridge.newsOf if bridge.comment && if bridge.keepIssue) bridge.keepIssue} own{8} depth{6} reach{24} weight{145}
+bridge.tellIssues exits{value} faults{} reads{} writes{} calls{bridge.readKept,bridge.tellIssue} uses{bridge.turns} needs{await,clock,log,signal} tables{} tree{bridge.readKept for(?? if bridge.tellIssue if)} own{5} depth{7} reach{26} weight{214}
 bridge.wordsFor exits{value} faults{} reads{} writes{} calls{bridge.call,bridge.taskText} uses{} needs{await,signal} tables{} tree{bridge.call if bridge.call ?: .filter(&&) .map(??) ?:(?? ??) bridge.taskText .filter} own{4} depth{2} reach{8} weight{24}
 bridge.wrongWith exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if if} own{2} depth{1} reach{0} weight{2}
 bwrap.clean exits{value} faults{} reads{} writes{} calls{} uses{bwrap.known} needs{await,node} tables{} tree{} own{0} depth{0} reach{0} weight{0}
@@ -124,7 +133,7 @@ bwrap.version exits{value} faults{} reads{} writes{} calls{bwrap.there} uses{} n
 bwrap.workFlag exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if if(?:) if} own{5} depth{2} reach{0} weight{5}
 claude.answerTo exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map .findLast(&&) if .findLast(&&) ?:} own{4} depth{1} reach{0} weight{4}
 claude.answersFor exits{answered,open} faults{} reads{} writes{} calls{claude.answerTo} uses{} needs{} tables{} tree{for(.flatMap(?:) claude.answerTo if(.map))} own{6} depth{3} reach{1} weight{13}
-claude.brief exits{value} faults{} reads{} writes{} calls{claude.wordId,words.memoryOf,words.newsOf,words.noteOf} uses{} needs{@anthropic-ai/claude-agent-sdk,await,given,random} tables{} tree{.flatMap(?:) .filter(claude.wordId) for(&& ?:(words.memoryOf) words.noteOf) if claude.wordId if words.newsOf ?? ?:} own{9} depth{2} reach{7} weight{31}
+claude.brief exits{value} faults{} reads{} writes{} calls{claude.wordId,words.memoryOf,words.newsOf,words.noteOf} uses{} needs{@anthropic-ai/claude-agent-sdk,await,given,random} tables{} tree{.flatMap(?:) .filter(claude.wordId) for(&& ?:(words.memoryOf) words.noteOf) if claude.wordId if words.newsOf ?? ?:} own{9} depth{2} reach{10} weight{40}
 claude.converse exits{value} faults{} reads{} writes{} calls{claude.listen} uses{} needs{await,given} tables{} tree{for(claude.listen if for(&& if for))} own{12} depth{8} reach{22} weight{438}
 claude.copyOrigin exits{value} faults{} reads{} writes{} calls{claude.findSession} uses{} needs{await,node} tables{} tree{if claude.findSession if} own{2} depth{2} reach{3} weight{6}
 claude.filesOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,node} tables{} tree{.catch for(.catch if)} own{3} depth{2} reach{0} weight{3}
@@ -152,18 +161,19 @@ claude.lostWorks exits{value} faults{} reads{} writes{} calls{} uses{} needs{} t
 claude.nameCall exits{value} faults{} reads{} writes{} calls{claude.shortOf} uses{} needs{} tables{} tree{claude.shortOf ?:} own{1} depth{1} reach{1} weight{2}
 claude.nameOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{@anthropic-ai/claude-agent-sdk} tables{} tree{??(??) ?:} own{1} depth{1} reach{0} weight{1}
 claude.optionsOf exits{value} faults{} reads{} writes{} calls{claude.guard} uses{} needs{} tables{} tree{fn(claude.guard) ?: fn} own{1} depth{4} reach{3} weight{26}
-claude.play exits{value} faults{?} reads{} writes{} calls{claude.brief,claude.converse,claude.findSession,claude.lostWorks,claude.optionsOf,claude.start,claude.startOf,slot:claude.box,slot:claude.kit,words.about,words.nameOfWords} uses{} needs{await,given,random} tables{} tree{slot:claude.kit slot:claude.box claude.findSession claude.startOf words.about ?:(words.nameOfWords) claude.lostWorks for claude.optionsOf claude.start ?: claude.brief ?? claude.converse} own{3} depth{8} reach{48} weight{517}
+claude.play exits{value} faults{?} reads{} writes{} calls{claude.brief,claude.converse,claude.findSession,claude.lostWorks,claude.optionsOf,claude.start,claude.startOf,slot:claude.box,slot:claude.kit,words.about,words.nameOfWords} uses{} needs{await,given,random} tables{} tree{slot:claude.kit slot:claude.box claude.findSession claude.startOf words.about ?:(words.nameOfWords) claude.lostWorks for claude.optionsOf claude.start ?: claude.brief ?? claude.converse} own{3} depth{8} reach{51} weight{526}
 claude.release exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 claude.shortOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.find ?:} own{1} depth{1} reach{0} weight{1}
 claude.start exits{value} faults{} reads{} writes{} calls{claude.wordId} uses{} needs{await,given,page} tables{} tree{fn fn(.catch) if fn fn(claude.wordId)} own{1} depth{2} reach{1} weight{2}
 claude.startOf exits{value} faults{} reads{} writes{} calls{claude.copyOrigin,claude.freeName} uses{} needs{await} tables{} tree{if claude.freeName ?? || if claude.copyOrigin if} own{4} depth{2} reach{5} weight{13}
 claude.stopWorks exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map} own{0} depth{1} reach{0} weight{0}
 claude.wordId exits{value} faults{} reads{} writes{} calls{} uses{} needs{node} tables{} tree{} own{0} depth{0} reach{0} weight{0}
-claude.work exits{value} faults{} reads{} writes{} calls{claude.play} uses{} needs{} tables{} tree{?:(claude.play)} own{1} depth{9} reach{49} weight{661}
+claude.work exits{value} faults{} reads{} writes{} calls{claude.play} uses{} needs{} tables{} tree{?:(claude.play)} own{1} depth{9} reach{52} weight{675}
+cli.addFile exits{value} faults{} reads{} writes{} calls{cli.call} uses{} needs{await,node} tables{} tree{.catch if && cli.call} own{2} depth{1} reach{1} weight{5}
 cli.addHost exits{value} faults{} reads{} writes{} calls{cli.call,cli.print} uses{} needs{await} tables{} tree{cli.call cli.print ?:} own{1} depth{1} reach{3} weight{4}
 cli.afterOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? || if} own{2} depth{1} reach{0} weight{2}
-cli.answer exits{value} faults{} reads{} writes{} calls{cli.call,cli.changes,cli.pathOf,cli.print,cli.waitFor} uses{} needs{await} tables{} tree{cli.call cli.pathOf if cli.changes if(cli.waitFor) if(cli.print)} own{3} depth{5} reach{22} weight{218}
-cli.branch exits{value} faults{} reads{} writes{} calls{cli.doneTask,cli.sendTask} uses{} needs{await} tables{} tree{?:(cli.doneTask) cli.sendTask} own{1} depth{5} reach{25} weight{239}
+cli.answer exits{value} faults{} reads{} writes{} calls{cli.call,cli.changes,cli.pathOf,cli.print,cli.waitFor} uses{} needs{await} tables{} tree{cli.call cli.pathOf if cli.changes if(cli.waitFor) if(cli.print)} own{3} depth{8} reach{26} weight{299}
+cli.branch exits{value} faults{} reads{} writes{} calls{cli.doneTask,cli.sendTask} uses{} needs{await} tables{} tree{?:(cli.doneTask) cli.sendTask} own{1} depth{8} reach{29} weight{320}
 cli.call exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given,signal} tables{} tree{?: if .catch ?:} own{3} depth{1} reach{0} weight{3}
 cli.changes exits{value} faults{} reads{} writes{} calls{cli.call,cli.pathOf,cli.print} uses{} needs{await} tables{} tree{cli.call cli.pathOf if(cli.print)} own{1} depth{1} reach{4} weight{6}
 cli.command exits{value} faults{?} reads{} writes{} calls{?,cli.parsed} uses{} needs{await,given} tables{} tree{cli.parsed if(?? ?:) if ?: ?:} own{6} depth{2} reach{1} weight{9}
@@ -177,30 +187,35 @@ cli.go exits{value} faults{} reads{} writes{} calls{cli.simple} uses{} needs{} t
 cli.hosts exits{value} faults{} reads{} writes{} calls{cli.addHost,cli.call,cli.pathOf,cli.print,cli.showHost} uses{} needs{await} tables{} tree{if(cli.addHost) if(cli.pathOf cli.call if(cli.print)) cli.call ?: .map(cli.showHost) cli.print ?:} own{6} depth{3} reach{6} weight{23}
 cli.isOver exits{value} faults{} reads{} writes{} calls{cli.call,cli.isPart,cli.pathOf,thread.awaits} uses{} needs{await} tables{} tree{if cli.pathOf cli.call thread.awaits if cli.call .flatMap(?:) .some(cli.isPart)} own{4} depth{2} reach{4} weight{9}
 cli.isPart exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{||} own{1} depth{0} reach{0} weight{1}
-cli.list exits{value} faults{} reads{} writes{} calls{cli.call,cli.print} uses{} needs{await} tables{} tree{?: cli.call if(cli.print) .map for(cli.print) if(cli.print)} own{4} depth{1} reach{3} weight{9}
+cli.list exits{value} faults{} reads{} writes{} calls{cli.call,cli.print} uses{} needs{await} tables{} tree{?: cli.call if(cli.print) for(?: cli.print) .map for(cli.print) if(cli.print)} own{7} depth{2} reach{3} weight{12}
 cli.meaning exits{value} faults{} reads{} writes{} calls{cli.isPart} uses{} needs{} tables{} tree{if if if &&(cli.isPart) if ?:} own{6} depth{1} reach{1} weight{7}
 cli.move exits{value} faults{} reads{} writes{} calls{cli.simple} uses{} needs{} tables{} tree{cli.simple} own{0} depth{1} reach{6} weight{7}
+cli.numbers exits{value} faults{} reads{} writes{} calls{cli.call,cli.print,cli.showRuns,cli.showTimes,cli.showTokens} uses{} needs{await} tables{} tree{?? cli.call if(cli.print) cli.showRuns ?: cli.showTimes cli.showTokens cli.print} own{2} depth{5} reach{8} weight{29}
 cli.parsed exits{value} faults{} reads{} writes{} calls{} uses{} needs{node} tables{} tree{if if catch} own{3} depth{1} reach{0} weight{3}
 cli.pathOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map} own{0} depth{1} reach{0} weight{0}
 cli.phone exits{value} faults{} reads{} writes{} calls{cli.call,cli.print} uses{} needs{await,uqr} tables{} tree{cli.call ?: cli.print ?:} own{2} depth{1} reach{3} weight{5}
 cli.phones exits{value} faults{} reads{} writes{} calls{cli.call,cli.pathOf,cli.print} uses{} needs{await} tables{} tree{if(cli.pathOf cli.call if(cli.print)) cli.call .map || cli.print ?:} own{5} depth{2} reach{4} weight{9}
 cli.print exits{value} faults{} reads{} writes{} calls{lineText.plain} uses{} needs{given} tables{} tree{lineText.plain} own{0} depth{0} reach{1} weight{0}
-cli.printer exits{value} faults{} reads{} writes{} calls{cli.print,lineText,lineText.plain} uses{} needs{given} tables{} tree{fn(if(if cli.print lineText) else(lineText.plain))} own{6} depth{4} reach{9} weight{91}
-cli.read exits{value} faults{} reads{} writes{} calls{cli.afterOf,cli.call,cli.pathOf,cli.print,cli.waitFor,lineText} uses{} needs{await} tables{} tree{cli.pathOf cli.afterOf if(cli.waitFor) for(cli.call if for(lineText cli.print ?:))} own{9} depth{5} reach{22} weight{209}
-cli.send exits{value} faults{} reads{} writes{} calls{cli.sendTask,cli.timeOf} uses{} needs{} tables{} tree{?: ?:(cli.timeOf) cli.sendTask} own{2} depth{5} reach{25} weight{232}
-cli.sendTask exits{value} faults{} reads{} writes{} calls{cli.changes,cli.print,cli.waitSent} uses{} needs{await,random} tables{} tree{cli.changes if(cli.waitSent) if(cli.print)} own{2} depth{5} reach{23} weight{222}
+cli.printer exits{value} faults{} reads{} writes{} calls{cli.print,lineText,lineText.plain} uses{} needs{given} tables{} tree{fn(if(if cli.print lineText) else(lineText.plain))} own{6} depth{7} reach{13} weight{158}
+cli.read exits{value} faults{} reads{} writes{} calls{cli.afterOf,cli.call,cli.pathOf,cli.print,cli.waitFor,lineText} uses{} needs{await} tables{} tree{cli.pathOf cli.afterOf if(cli.waitFor) for(cli.call if for(lineText cli.print ?:))} own{9} depth{7} reach{26} weight{276}
+cli.secondsOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
+cli.send exits{value} faults{} reads{} writes{} calls{cli.addFile,cli.sendTask,cli.timeOf} uses{} needs{await} tables{} tree{?: ?:(cli.timeOf) for(cli.addFile) ?: cli.sendTask} own{4} depth{8} reach{30} weight{319}
+cli.sendTask exits{value} faults{} reads{} writes{} calls{cli.changes,cli.print,cli.waitSent} uses{} needs{await,random} tables{} tree{cli.changes if(cli.waitSent) if(cli.print)} own{2} depth{8} reach{27} weight{303}
 cli.showHost exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map ?? ?: ?: .map ?: .map(?:)} own{5} depth{2} reach{0} weight{5}
 cli.showPlaces exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if if if .map} own{3} depth{1} reach{0} weight{3}
+cli.showRuns exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? ?:} own{1} depth{1} reach{0} weight{1}
+cli.showTimes exits{value} faults{} reads{} writes{} calls{cli.secondsOf,numbers.upTo} uses{} needs{} tables{} tree{.flatMap(if .map(cli.secondsOf numbers.upTo)) ?:} own{3} depth{5} reach{2} weight{22}
+cli.showTokens exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if ?? ??} own{1} depth{1} reach{0} weight{1}
 cli.simple exits{value} faults{} reads{} writes{} calls{cli.changes,cli.print} uses{} needs{await} tables{} tree{cli.changes if(cli.print)} own{1} depth{1} reach{5} weight{7}
 cli.status exits{value} faults{} reads{} writes{} calls{} uses{} needs{given} tables{} tree{if ?:} own{2} depth{1} reach{0} weight{2}
 cli.stop exits{value} faults{} reads{} writes{} calls{cli.simple} uses{} needs{} tables{} tree{?: cli.simple} own{1} depth{1} reach{6} weight{8}
-cli.take exits{value} faults{} reads{} writes{} calls{cli.sendTask} uses{} needs{} tables{} tree{|| cli.sendTask} own{1} depth{5} reach{24} weight{223}
+cli.take exits{value} faults{} reads{} writes{} calls{cli.sendTask} uses{} needs{} tables{} tree{|| cli.sendTask} own{1} depth{8} reach{28} weight{304}
 cli.timeOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{clock} tables{} tree{?? if(if) if} own{4} depth{2} reach{0} weight{4}
 cli.use exits{value} faults{} reads{} writes{} calls{cli.useAccount,cli.useMachine} uses{} needs{await,given} tables{} tree{&& if if(cli.useMachine) if(cli.useAccount)} own{4} depth{2} reach{8} weight{24}
 cli.useAccount exits{value} faults{} reads{} writes{} calls{cli.simple} uses{} needs{} tables{} tree{cli.simple} own{0} depth{1} reach{6} weight{7}
 cli.useMachine exits{value} faults{} reads{} writes{} calls{cli.simple} uses{} needs{} tables{} tree{cli.simple} own{0} depth{1} reach{6} weight{7}
-cli.waitFor exits{value} faults{} reads{} writes{} calls{cli.endCode,cli.printer,cli.status,cli.watch} uses{} needs{await,given} tables{} tree{cli.printer cli.status cli.watch for(if && cli.endCode if ?: cli.status ?:)} own{10} depth{4} reach{20} weight{162}
-cli.waitSent exits{value} faults{} reads{} writes{} calls{cli.waitFor} uses{} needs{} tables{} tree{.some ?: cli.waitFor ?:} own{2} depth{4} reach{21} weight{164}
+cli.waitFor exits{value} faults{} reads{} writes{} calls{cli.endCode,cli.printer,cli.status,cli.watch} uses{} needs{await,given} tables{} tree{cli.printer cli.status cli.watch for(if && cli.endCode if ?: cli.status ?:)} own{10} depth{7} reach{24} weight{229}
+cli.waitSent exits{value} faults{} reads{} writes{} calls{cli.waitFor} uses{} needs{} tables{} tree{.some ?: cli.waitFor ?:} own{2} depth{7} reach{25} weight{231}
 cli.watch exits{value} faults{} reads{} writes{} calls{cli.call,cli.eventsOf} uses{} needs{await,clock,page,signal} tables{} tree{while(cli.call cli.eventsOf for(if) catch(|| if))} own{12} depth{4} reach{2} weight{29}
 cli.why exits{value} faults{} reads{} writes{} calls{cli.call,cli.explain,cli.pathOf,cli.print} uses{} needs{await} tables{} tree{cli.pathOf cli.call if(cli.print) ?? ?: cli.explain cli.print} own{2} depth{3} reach{6} weight{19}
 codex.bareCommand exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? if if if} own{3} depth{1} reach{0} weight{3}
@@ -221,7 +236,7 @@ codex.inputOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tabl
 codex.launch exits{value} faults{} reads{} writes{} calls{codex.connect,codex.openSession,codex.resultOf,codex.settingsOf} uses{} needs{await,given,node,page} tables{} tree{codex.settingsOf fn(.catch) if codex.connect codex.resultOf codex.openSession} own{1} depth{3} reach{11} weight{35}
 codex.listen exits{value} faults{} reads{} writes{} calls{codex.hear,codex.startTurn} uses{} needs{await,given} tables{} tree{if codex.hear .some if(if) else(codex.startTurn)} own{5} depth{5} reach{14} weight{80}
 codex.openSession exits{value} faults{} reads{} writes{} calls{codex.fork,codex.readSession,codex.resultOf,codex.resume} uses{} needs{await,given,state} tables{} tree{??(codex.resume codex.fork) if codex.resultOf codex.readSession} own{1} depth{1} reach{6} weight{13}
-codex.play exits{value} faults{?} reads{} writes{} calls{codex.converse,codex.launch,codex.startTurn,missed.words,slot:codex.box,slot:codex.program,words.about,words.nameOfWords} uses{} needs{await,given} tables{} tree{slot:codex.program slot:codex.box words.about codex.launch ?:(words.nameOfWords) ?: missed.words codex.startTurn codex.converse} own{2} depth{6} reach{43} weight{196}
+codex.play exits{value} faults{?} reads{} writes{} calls{codex.converse,codex.launch,codex.startTurn,missed.words,slot:codex.box,slot:codex.program,words.about,words.nameOfWords} uses{} needs{await,given} tables{} tree{slot:codex.program slot:codex.box words.about codex.launch ?:(words.nameOfWords) ?: missed.words codex.startTurn codex.converse} own{2} depth{6} reach{46} weight{205}
 codex.readAll exits{value} faults{} reads{} writes{} calls{codex.hearLine} uses{} needs{await,given,node,page} tables{} tree{for(?:(codex.hearLine) if) for} own{6} depth{3} reach{1} weight{17}
 codex.readSession exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.flatMap .flatMap(??)} own{0} depth{1} reach{0} weight{0}
 codex.release exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
@@ -231,7 +246,7 @@ codex.settingsOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} t
 codex.startTurn exits{value} faults{} reads{} writes{} calls{codex.inputOf,codex.resultOf} uses{} needs{await,given} tables{} tree{codex.inputOf codex.resultOf} own{0} depth{1} reach{2} weight{1}
 codex.steer exits{value} faults{} reads{} writes{} calls{codex.inputOf,missed.wordId} uses{} needs{await,given} tables{} tree{missed.wordId codex.inputOf} own{0} depth{1} reach{2} weight{0}
 codex.stepOf exits{value} faults{} reads{} writes{} calls{codex.bareCommand} uses{} needs{} tables{} tree{switch(case(codex.bareCommand || ??) case(.map) case case)} own{2} depth{2} reach{1} weight{9}
-codex.work exits{value} faults{} reads{} writes{} calls{codex.play} uses{} needs{} tables{} tree{?:(codex.play)} own{1} depth{7} reach{44} weight{309}
+codex.work exits{value} faults{} reads{} writes{} calls{codex.play} uses{} needs{} tables{} tree{?:(codex.play)} own{1} depth{7} reach{47} weight{323}
 codexPlan.enter exits{in,out} faults{} reads{} writes{} calls{codexPlan.ready} uses{} needs{await,node,signal} tables{} tree{codexPlan.ready ?:} own{1} depth{1} reach{2} weight{1}
 codexPlan.pass exits{value} faults{} reads{} writes{} calls{codexPlan.readPass,codexPlan.renew} uses{codexPlan.renewing} needs{await,clock} tables{} tree{codexPlan.readPass if && if ??(codexPlan.renew) codexPlan.readPass && ?:} own{5} depth{3} reach{7} weight{26}
 codexPlan.readPass exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,node} tables{} tree{.catch if ??} own{1} depth{1} reach{0} weight{1}
@@ -242,17 +257,28 @@ codexProgram.install exits{new,source,there} faults{?} reads{} writes{} calls{co
 codexProgram.load exits{value} faults{?} reads{} writes{} calls{codexProgram.parts,slot:codexProgram.there} uses{} needs{await} tables{} tree{codexProgram.parts ?? ?? slot:codexProgram.there if} own{1} depth{1} reach{3} weight{1}
 codexProgram.look exits{value} faults{} reads{} writes{} calls{codexProgram.load} uses{} needs{await} tables{} tree{codexProgram.load} own{0} depth{1} reach{4} weight{1}
 codexProgram.parts exits{value} faults{?} reads{} writes{} calls{slot:codexProgram.find} uses{} needs{} tables{} tree{slot:codexProgram.find ??(??)} own{0} depth{0} reach{1} weight{0}
+copies.add exits{value} faults{?} reads{} writes{} calls{copies.git,copies.nameOf,copies.storeOf,slot:copies.talk} uses{} needs{await} tables{} tree{copies.storeOf fn(copies.git) copies.nameOf slot:copies.talk} own{0} depth{1} reach{6} weight{2}
+copies.folderOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,node} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+copies.git exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given,node,signal} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+copies.give exits{value} faults{} reads{} writes{} calls{copies.folderOf,copies.giveOne} uses{} needs{await} tables{} tree{if copies.folderOf for(copies.giveOne)} own{2} depth{2} reach{7} weight{13}
+copies.giveOne exits{value} faults{?} reads{} writes{} calls{copies.git,copies.storeOf,slot:copies.talk} uses{} needs{await,node,random} tables{} tree{copies.storeOf copies.git if(slot:copies.talk) ?:(copies.git)} own{2} depth{1} reach{5} weight{3}
+copies.nameOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? ||} own{1} depth{0} reach{0} weight{1}
+copies.placeOfCopy exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+copies.storeOf exits{value} faults{?} reads{} writes{} calls{slot:copies.project,slot:copies.store} uses{} needs{} tables{} tree{slot:copies.project slot:copies.store} own{0} depth{0} reach{2} weight{0}
 copy.all exits{value} faults{?} reads{} writes{} calls{copy.loads,slot:copy.fill} uses{} needs{} tables{} tree{slot:copy.fill copy.loads} own{0} depth{2} reach{3} weight{3}
 copy.loads exits{value} faults{?} reads{} writes{} calls{slot:copy.everything} uses{?} needs{await,given} tables{} tree{slot:copy.everything for(if)} own{3} depth{2} reach{1} weight{3}
-desk.allOld exits{value} faults{} reads{} writes{} calls{desk.lookAgain,src/page/contract.ts#board/invalidate} uses{} needs{await} tables{} tree{src/page/contract.ts#board/invalidate desk.lookAgain} own{0} depth{2} reach{4} weight{6}
-desk.grew exits{value} faults{} reads{page.grows.of} writes{page.grows.set} calls{} uses{} needs{} tables{} tree{??} own{0} depth{0} reach{0} weight{0}
-desk.heard exits{value} faults{} reads{} writes{page.grows.delete} calls{desk.grew,src/page/contract.ts#board/invalidate} uses{} needs{await} tables{} tree{switch(case(src/page/contract.ts#board/invalidate) case(for(desk.grew)) case(if .from src/page/contract.ts#board/invalidate .map(src/page/contract.ts#board/invalidate)))} own{5} depth{2} reach{2} weight{8}
+desk.allOld exits{value} faults{} reads{} writes{} calls{desk.lookAgain,desk.seeAlarms,src/page/contract.ts#board/invalidate} uses{} needs{await} tables{} tree{src/page/contract.ts#board/invalidate desk.lookAgain desk.seeAlarms} own{0} depth{2} reach{6} weight{6}
+desk.grew exits{value} faults{} reads{page.grows.of} writes{page.grows.set} calls{} uses{} needs{} tables{} tree{?? ??} own{0} depth{0} reach{0} weight{0}
+desk.heard exits{value} faults{} reads{} writes{page.grows.delete} calls{desk.grew,desk.seeAlarms,src/page/contract.ts#board/invalidate} uses{} needs{await} tables{} tree{switch(case(desk.seeAlarms) case(src/page/contract.ts#board/invalidate) case(for(desk.grew)) case(if .from src/page/contract.ts#board/invalidate .map(src/page/contract.ts#board/invalidate)))} own{5} depth{2} reach{4} weight{10}
 desk.loadLines exits{value} faults{?} reads{} writes{} calls{slot:desk.read} uses{} needs{await} tables{} tree{?: slot:desk.read .map} own{1} depth{1} reach{1} weight{1}
 desk.loadRows exits{value} faults{} reads{} writes{} calls{} uses{desk.reader} needs{given} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 desk.loadThreads exits{value} faults{?} reads{} writes{} calls{slot:desk.row,slot:desk.state,thread.childrenOf,thread.goesTo} uses{} needs{await,clock} tables{} tree{slot:desk.state if slot:desk.row thread.goesTo thread.childrenOf} own{1} depth{1} reach{5} weight{2}
 desk.lookAgain exits{value} faults{} reads{} writes{page.starts.set} calls{desk.startsOf} uses{} needs{await} tables{} tree{desk.startsOf} own{0} depth{2} reach{2} weight{6}
+desk.partIn exits{choice,form,value} faults{?} reads{} writes{} calls{parts.piecesOf,slot:desk.read} uses{} needs{await} tables{} tree{slot:desk.read && if parts.piecesOf .flatMap(|| ?:) .find} own{5} depth{3} reach{3} weight{21}
+desk.pick exits{done,no} faults{?} reads{} writes{} calls{desk.partIn,desk.said,parts.taskOf,slot:desk.send} uses{} needs{await,tag:desk.viewer} tables{} tree{desk.partIn if parts.taskOf if slot:desk.send if desk.said} own{3} depth{3} reach{7} weight{34}
 desk.readRows exits{value} faults{?} reads{} writes{} calls{slot:desk.find,slot:desk.state} uses{} needs{await} tables{} tree{slot:desk.find .map(if slot:desk.state)} own{2} depth{2} reach{2} weight{3}
 desk.said exits{done,no} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
+desk.seeAlarms exits{value} faults{?} reads{} writes{page.alarms.set} calls{slot:desk.alarms} uses{} needs{await} tables{} tree{slot:desk.alarms} own{0} depth{0} reach{1} weight{0}
 desk.sendTask exits{done,no} faults{?} reads{} writes{} calls{desk.said,slot:desk.send,ways.inWay} uses{} needs{await,tag:desk.viewer} tables{} tree{ways.inWay desk.said slot:desk.send} own{0} depth{1} reach{3} weight{2}
 desk.signedIn exits{refused,value} faults{?} reads{} writes{} calls{desk.lookAgain,slot:desk.known} uses{} needs{await,given,tag:?} tables{} tree{slot:desk.known if desk.lookAgain} own{1} depth{2} reach{4} weight{7}
 desk.startsOf exits{value} faults{?} reads{} writes{} calls{slot:desk.starts} uses{} needs{await} tables{} tree{.map(slot:desk.starts .filter(||) .find .filter ??(?:) ?: .map)} own{5} depth{2} reach{1} weight{6}
@@ -276,7 +302,15 @@ enter.read exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,nod
 family.give exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?: ?:} own{2} depth{1} reach{0} weight{2}
 family.heardOf exits{back,made,told,value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{switch(case(?:) case case)} own{3} depth{2} reach{0} weight{3}
 family.lettersOf exits{value} faults{} reads{} writes{} calls{family.give,thread.ordersOf} uses{} needs{} tables{} tree{.flatMap(.filter .map) .filter .map(family.give) .filter .map thread.ordersOf .flatMap(&& ?:)} own{3} depth{2} reach{2} weight{10}
-family.tell exits{value} faults{} reads{} writes{} calls{family.heardOf,family.lettersOf,harness.change} uses{?} needs{await,clock,given} tables{} tree{family.lettersOf for(&& harness.change ?: ?: family.heardOf if(harness.change))} own{8} depth{7} reach{80} weight{934}
+family.tell exits{value} faults{} reads{} writes{} calls{family.heardOf,family.lettersOf,harness.change} uses{?} needs{await,clock,given} tables{} tree{family.lettersOf for(&& harness.change ?: ?: family.heardOf if(harness.change))} own{8} depth{7} reach{81} weight{938}
+files.answerOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{node} tables{} tree{?? ??(?:) ?: ??} own{2} depth{1} reach{0} weight{2}
+files.find exits{value} faults{?} reads{} writes{} calls{files.readOne,slot:files.project,slot:files.store,slot:files.talk} uses{} needs{await} tables{} tree{?? if slot:files.project slot:files.store files.readOne if slot:files.talk files.readOne ?:} own{3} depth{1} reach{4} weight{3}
+files.mayUse exits{value} faults{?} reads{} writes{} calls{slot:files.known,slot:files.trusted} uses{} needs{await} tables{} tree{if(slot:files.trusted) slot:files.known} own{1} depth{1} reach{2} weight{2}
+files.projectFor exits{value} faults{?} reads{} writes{} calls{slot:files.state} uses{} needs{await} tables{} tree{slot:files.state ?? ?? ||} own{1} depth{0} reach{1} weight{1}
+files.readOne exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given,node,signal} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+files.serve exits{value} faults{} reads{} writes{} calls{files.mayUse,files.show,files.takeIn} uses{} needs{await} tables{} tree{files.mayUse if ?:(files.takeIn files.show)} own{2} depth{3} reach{14} weight{49}
+files.show exits{value} faults{?} reads{} writes{} calls{files.answerOf,files.find,slot:files.state} uses{} needs{await} tables{} tree{?? ?:(slot:files.state) && ?:(files.find) || if files.answerOf} own{5} depth{2} reach{7} weight{19}
+files.takeIn exits{value} faults{?} reads{} writes{} calls{files.projectFor,slot:files.add} uses{} needs{await} tables{} tree{files.projectFor if ?: || if slot:files.add} own{4} depth{1} reach{3} weight{5}
 folders.dirOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 folders.fresh exits{value} faults{} reads{} writes{} calls{folders.git,folders.make} uses{} needs{await} tables{} tree{if(folders.make) folders.git ?: folders.make} own{2} depth{2} reach{3} weight{8}
 folders.git exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given,node,signal} tables{} tree{.catch(?:)} own{2} depth{2} reach{0} weight{2}
@@ -332,44 +366,54 @@ github.write exits{value} faults{} reads{} writes{} calls{stores.changePaper} us
 guests.find exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 guests.list exits{value} faults{} reads{} writes{} calls{guests.load} uses{} needs{await} tables{} tree{.map(guests.load ?:)} own{2} depth{2} reach{2} weight{12}
 guests.load exits{value} faults{} reads{} writes{} calls{guests.find} uses{} needs{await,given,node} tables{} tree{guests.find if ?? .catch &&(.then .catch) || if} own{4} depth{1} reach{1} weight{5}
+hand.addFile exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
+hand.attach exits{value} faults{} reads{hand.added.of} writes{hand.added.set} calls{} uses{} needs{} tables{} tree{??} own{0} depth{0} reach{0} weight{0}
+hand.carryAll exits{value} faults{} reads{hand.added.get} writes{} calls{hand.addFile} uses{} needs{await} tables{} tree{.find if .map(hand.addFile)} own{1} depth{2} reach{1} weight{4}
 hand.change exits{value} faults{} reads{hand.drafts.of} writes{hand.drafts.set} calls{hand.keep} uses{} needs{} tables{} tree{?? hand.keep} own{0} depth{0} reach{1} weight{0}
-hand.clear exits{value} faults{} reads{} writes{hand.drafts.delete} calls{hand.keep} uses{} needs{} tables{} tree{hand.keep} own{0} depth{0} reach{1} weight{0}
+hand.clear exits{value} faults{} reads{} writes{hand.added.delete,hand.drafts.delete} calls{hand.keep} uses{} needs{} tables{} tree{hand.keep} own{0} depth{0} reach{1} weight{0}
 hand.copy exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+hand.detach exits{value} faults{} reads{hand.added.of} writes{hand.added.set} calls{} uses{} needs{} tables{} tree{??} own{0} depth{0} reach{0} weight{0}
+hand.draw exits{line,steps} faults{} reads{} writes{} calls{hand.saveOf,parts.piecesOf} uses{} needs{} tables{} tree{if && if parts.piecesOf hand.saveOf} own{3} depth{3} reach{3} weight{23}
 hand.earlier exits{value} faults{} reads{hand.depth.of} writes{hand.depth.set} calls{} uses{} needs{} tables{} tree{??} own{0} depth{0} reach{0} weight{0}
 hand.edit exits{value} faults{} reads{} writes{hand.editing.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 hand.isForAgent exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&&} own{1} depth{0} reach{0} weight{1}
 hand.isSaid exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{|| if &&} own{3} depth{1} reach{0} weight{3}
-hand.join exits{value} faults{} reads{} writes{} calls{hand.isForAgent,hand.isSaid} uses{} needs{} tables{} tree{hand.isForAgent if if(hand.isSaid ?:) ?:} own{5} depth{2} reach{2} weight{11}
+hand.join exits{value} faults{} reads{} writes{} calls{hand.isForAgent,hand.isSaid} uses{} needs{} tables{} tree{hand.isForAgent if if(hand.isSaid && ?: ?:) ?:} own{8} depth{2} reach{2} weight{14}
 hand.keep exits{value} faults{} reads{hand.drafts.get,hand.seen.get} writes{} calls{} uses{} needs{page} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 hand.look exits{value} faults{} reads{page.rows.where} writes{hand.seen.update} calls{hand.keep} uses{} needs{} tables{} tree{.find if .update hand.keep} own{1} depth{1} reach{1} weight{1}
 hand.nameOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{??} own{0} depth{0} reach{0} weight{0}
-hand.send exits{done,no} faults{decode,encode,failed,invalid,link,missing,refused} reads{hand.drafts.get} writes{} calls{hand.change,hand.clear,hand.nameOf,src/page/contract.ts#api/thread.send} uses{} needs{await,random} tables{} tree{.find || if ?: hand.change ||(hand.nameOf) src/page/contract.ts#api/thread.send if(hand.clear)} own{5} depth{1} reach{5} weight{6}
-harness.after exits{value} faults{} reads{} writes{} calls{harness.tellAll,stores.ringNear} uses{?,harness.calls,harness.news} needs{await,given} tables{} tree{if(stores.ringNear) && if harness.tellAll ?? if stores.ringNear} own{4} depth{1} reach{2} weight{5}
+hand.saveOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.find(&&) if .findLast(&&) ?:} own{4} depth{1} reach{0} weight{4}
+hand.send exits{done,no} faults{decode,encode,failed,invalid,link,missing,refused} reads{hand.drafts.get} writes{} calls{hand.change,hand.clear,hand.nameOf,hand.sentOf,src/page/contract.ts#api/thread.send} uses{} needs{await,random} tables{} tree{.find || if ?: hand.change ||(hand.nameOf) hand.sentOf src/page/contract.ts#api/thread.send if(hand.clear)} own{5} depth{2} reach{9} weight{11}
+hand.sentOf exits{value} faults{} reads{} writes{} calls{hand.carryAll,hand.startsAt} uses{} needs{await} tables{} tree{hand.startsAt hand.carryAll} own{0} depth{2} reach{3} weight{5}
+hand.startsAt exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
+harness.after exits{value} faults{?} reads{} writes{} calls{harness.tellAll,slot:numbers.count,stores.ringNear} uses{?,harness.calls,harness.news} needs{await,given} tables{} tree{if(stores.ringNear) && if(.some slot:numbers.count) harness.tellAll ?? if stores.ringNear} own{4} depth{2} reach{3} weight{6}
 harness.agentsOf exits{value} faults{?} reads{} writes{} calls{slot:harness.allowed} uses{harness.crew} needs{await} tables{} tree{slot:harness.allowed .flatMap(?? .filter .map)} own{0} depth{2} reach{1} weight{0}
 harness.atLane exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 harness.beginOf exits{no,start} faults{} reads{} writes{} calls{harness.placeOf,harness.startOf} uses{} needs{await} tables{} tree{harness.startOf if if harness.placeOf} own{2} depth{4} reach{7} weight{41}
-harness.callOutside exits{value} faults{} reads{} writes{} calls{harness.change,harness.makeCall} uses{} needs{await,clock,log,obs,page,signal} tables{} tree{if .then .then harness.makeCall if harness.change} own{2} depth{6} reach{78} weight{712}
+harness.callOutside exits{value} faults{} reads{} writes{} calls{harness.change,harness.makeCall} uses{} needs{await,clock,log,obs,page,signal} tables{} tree{if .then .then harness.makeCall if harness.change} own{2} depth{6} reach{79} weight{715}
 harness.canPay exits{value} faults{} reads{} writes{} calls{} uses{harness.crew} needs{} tables{} tree{?? .some(&& ||)} own{2} depth{1} reach{0} weight{2}
-harness.change exits{no,same,step} faults{} reads{} writes{} calls{harness.after,thread.atRest,thread.decide} uses{?} needs{await,clock,given,log} tables{} tree{for(thread.decide if if(?:) thread.atRest if harness.after if)} own{12} depth{6} reach{76} weight{707}
+harness.change exits{no,same,step} faults{} reads{} writes{} calls{harness.after,thread.atRest,thread.decide} uses{?} needs{await,clock,given,log} tables{} tree{for(thread.decide if if(?:) thread.atRest if harness.after if)} own{12} depth{6} reach{77} weight{710}
 harness.closeOf exits{close,value} faults{} reads{} writes{} calls{} uses{?} needs{await,given} tables{} tree{for(if for(|| if if if))} own{15} depth{3} reach{0} weight{15}
+harness.couldStart exits{value} faults{} reads{} writes{} calls{} uses{?} needs{await,clock,given} tables{} tree{?? ??} own{0} depth{0} reach{0} weight{0}
 harness.find exits{value} faults{} reads{} writes{} calls{} uses{?} needs{given} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 harness.firstThere exits{value} faults{} reads{} writes{} calls{harness.places} uses{} needs{await,clock,given,page,signal} tables{} tree{for(harness.places ||(.some) if(.filter))} own{4} depth{3} reach{2} weight{8}
 harness.follow exits{value} faults{} reads{} writes{} calls{harness.openGrowth,harness.read} uses{} needs{await,bun,given,page,state} tables{} tree{harness.openGrowth while(?:(harness.read) for if for)} own{9} depth{3} reach{5} weight{25}
 harness.fromOf exits{from,no} faults{} reads{} writes{} calls{harness.savedThread} uses{} needs{await} tables{} tree{harness.savedThread if if if || if} own{5} depth{3} reach{3} weight{15}
-harness.giveBack exits{value} faults{} reads{} writes{} calls{harness.change} uses{?} needs{await,given} tables{} tree{for(if ?? if(harness.change))} own{5} depth{8} reach{77} weight{1134}
+harness.giveBack exits{value} faults{} reads{} writes{} calls{harness.change} uses{?} needs{await,given} tables{} tree{for(if ?? if(harness.change))} own{5} depth{8} reach{78} weight{1139}
 harness.grow exits{value} faults{} reads{} writes{} calls{harness.tellAll} uses{} needs{} tables{} tree{harness.tellAll} own{0} depth{0} reach{1} weight{0}
 harness.heardHost exits{value} faults{} reads{} writes{} calls{harness.tellCrew} uses{?,harness.crew} needs{await,clock,given} tables{} tree{&& ?: if(harness.tellCrew) if} own{4} depth{1} reach{1} weight{5}
 harness.heardLook exits{value} faults{} reads{} writes{} calls{harness.tellCrew} uses{?,harness.crew} needs{await,clock,given} tables{} tree{harness.tellCrew} own{0} depth{0} reach{1} weight{0}
 harness.heardOf exits{value} faults{} reads{} writes{} calls{harness.heardHost} uses{harness.crew} needs{await} tables{} tree{if harness.heardHost} own{1} depth{1} reach{2} weight{6}
-harness.hostSays exits{no,same,step} faults{} reads{} writes{} calls{harness.change,harness.heardOf,harness.ruleFor} uses{?} needs{await,clock,given} tables{} tree{harness.heardOf if(harness.ruleFor harness.change) harness.change && if} own{3} depth{6} reach{82} weight{720}
+harness.hostSays exits{no,same,step} faults{} reads{} writes{} calls{harness.change,harness.heardOf,harness.ruleFor} uses{?} needs{await,clock,given} tables{} tree{harness.heardOf if(harness.ruleFor harness.change) harness.change && if} own{3} depth{6} reach{83} weight{723}
 harness.laneOf exits{value} faults{} reads{} writes{} calls{harness.atLane,harness.needLane,harness.placesFor} uses{} needs{} tables{} tree{harness.placesFor if if(harness.atLane) harness.needLane} own{2} depth{2} reach{6} weight{5}
 harness.lanesOf exits{value} faults{?} reads{} writes{} calls{harness.atLane,harness.needLane,slot:harness.allowed} uses{harness.crew} needs{} tables{} tree{?? .filter(slot:harness.allowed) .flatMap(.map(harness.needLane)) harness.atLane} own{0} depth{2} reach{3} weight{3}
+harness.later exits{value} faults{} reads{} writes{} calls{harness.send} uses{?} needs{await,clock,given} tables{} tree{if harness.send ?:} own{2} depth{7} reach{93} weight{989}
 harness.learnCrew exits{value} faults{} reads{} writes{} calls{} uses{harness.crew} needs{clock} tables{} tree{switch(case case(?? if) case(??))} own{3} depth{2} reach{0} weight{3}
 harness.machines exits{value} faults{} reads{} writes{} calls{harness.places} uses{harness.crew} needs{await,clock} tables{} tree{harness.places .map(??)} own{0} depth{2} reach{2} weight{2}
 harness.makeCall exits{value} faults{?} reads{} writes{} calls{slot:harness.acts} uses{} needs{await} tables{} tree{for(if)} own{3} depth{2} reach{0} weight{3}
 harness.needLane exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 harness.newOf exits{no,send} faults{} reads{} writes{} calls{harness.beginOf,harness.fromOf,harness.taskOf,harness.wrongIn} uses{} needs{await} tables{} tree{harness.wrongIn if harness.beginOf if harness.taskOf if harness.fromOf if ||} own{5} depth{4} reach{14} weight{69}
-harness.next exits{value} faults{} reads{} writes{} calls{harness.giveBack,harness.heardHost,harness.takeNext,stores.openBell} uses{} needs{await,given,page} tables{} tree{harness.heardHost harness.giveBack stores.openBell while(harness.takeNext if)} own{3} depth{8} reach{88} weight{1172}
+harness.next exits{value} faults{} reads{} writes{} calls{harness.giveBack,harness.heardHost,harness.takeNext,stores.openBell} uses{} needs{await,given,page} tables{} tree{harness.heardHost harness.giveBack stores.openBell while(harness.takeNext if)} own{3} depth{8} reach{90} weight{1178}
 harness.openGrowth exits{value} faults{} reads{} writes{} calls{harness.pieceOf,stores.openBell} uses{?} needs{await,bun,given} tables{} tree{stores.openBell .hear(harness.pieceOf if) fn fn(.then .then if) fn} own{4} depth{3} reach{3} weight{14}
 harness.originOf exits{no,start} faults{} reads{} writes{} calls{harness.closeOf,thread.homeOf} uses{?} needs{await,given} tables{} tree{if harness.closeOf if(?:) if thread.homeOf} own{5} depth{3} reach{2} weight{21}
 harness.outOf exits{value} faults{?} reads{} writes{} calls{slot:harness.allowed} uses{} needs{} tables{} tree{slot:harness.allowed if} own{1} depth{1} reach{1} weight{1}
@@ -384,26 +428,29 @@ harness.read exits{value} faults{} reads{} writes{} calls{} uses{?} needs{given}
 harness.refusal exits{value} faults{} reads{} writes{} calls{harness.whyNot,harness.whyNotOn} uses{?} needs{await,given} tables{} tree{&& if if ?:(harness.whyNot harness.whyNotOn)} own{4} depth{4} reach{10} weight{42}
 harness.ruleFor exits{value} faults{?} reads{} writes{} calls{slot:harness.rule} uses{?} needs{await,given} tables{} tree{if ?? slot:harness.rule} own{1} depth{1} reach{1} weight{1}
 harness.savedThread exits{value} faults{} reads{} writes{} calls{stores.openBell} uses{?} needs{await,clock,given,signal} tables{} tree{stores.openBell for(&& || if)} own{5} depth{3} reach{2} weight{10}
-harness.send exits{no,same,step} faults{} reads{} writes{} calls{harness.change,harness.newOf} uses{?} needs{await,given} tables{} tree{&& if harness.newOf ?:(harness.change)} own{3} depth{7} reach{91} weight{983}
+harness.send exits{no,same,step} faults{} reads{} writes{} calls{harness.change,harness.newOf} uses{?} needs{await,given} tables{} tree{&& if harness.newOf ?:(harness.change)} own{3} depth{7} reach{92} weight{987}
 harness.startOf exits{no,start} faults{} reads{} writes{} calls{harness.originOf} uses{?} needs{await,given} tables{} tree{if(harness.originOf) ?? ??} own{1} depth{4} reach{3} weight{36}
 harness.startsOf exits{value} faults{?} reads{} writes{} calls{slot:harness.allowed} uses{harness.crew} needs{await} tables{} tree{slot:harness.allowed for(?? for(if ??)) .map} own{6} depth{3} reach{1} weight{6}
 harness.state exits{value} faults{} reads{} writes{} calls{} uses{?} needs{given} tables{} tree{} own{0} depth{0} reach{0} weight{0}
-harness.takeNext exits{value} faults{} reads{} writes{} calls{harness.takeOne} uses{?} needs{await,given} tables{} tree{harness.takeOne if .from(harness.takeOne) .filter} own{1} depth{7} reach{82} weight{931}
-harness.takeOne exits{value} faults{} reads{} writes{} calls{harness.change,harness.lanesOf} uses{?} needs{await,clock,given} tables{} tree{harness.lanesOf while(if if harness.change if if)} own{9} depth{7} reach{81} weight{930}
+harness.stuck exits{value} faults{} reads{} writes{} calls{harness.places,harness.waitsAt,harness.wanting} uses{?} needs{await,given} tables{} tree{harness.places harness.wanting for(harness.waitsAt .filter .find if(??) if .filter for(??)) .map .map} own{7} depth{4} reach{16} weight{72}
+harness.takeNext exits{value} faults{} reads{} writes{} calls{harness.takeOne} uses{?} needs{await,given} tables{} tree{harness.takeOne if .from(harness.takeOne) .filter} own{1} depth{7} reach{84} weight{935}
+harness.takeOne exits{value} faults{?} reads{} writes{} calls{harness.change,harness.couldStart,harness.lanesOf,slot:numbers.count} uses{?} needs{await,clock,given} tables{} tree{harness.lanesOf while(if if harness.couldStart harness.change if(slot:numbers.count) if)} own{9} depth{7} reach{83} weight{934}
 harness.taskOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{clock} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
-harness.tell exits{no,same,step} faults{} reads{} writes{} calls{harness.change,harness.refusal} uses{} needs{await} tables{} tree{harness.refusal if harness.change} own{1} depth{6} reach{86} weight{743}
+harness.tell exits{no,same,step} faults{} reads{} writes{} calls{harness.change,harness.refusal} uses{} needs{await} tables{} tree{harness.refusal if harness.change} own{1} depth{6} reach{87} weight{746}
 harness.tellAll exits{value} faults{} reads{} writes{} calls{} uses{?} needs{given} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 harness.tellAllCrew exits{value} faults{} reads{} writes{} calls{harness.tellCrew} uses{harness.crew} needs{await,clock} tables{} tree{for(|| if harness.tellCrew if(harness.tellCrew))} own{6} depth{2} reach{1} weight{7}
 harness.tellCrew exits{value} faults{} reads{} writes{} calls{} uses{?} needs{given} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 harness.wait exits{value} faults{} reads{} writes{} calls{stores.openBell} uses{?} needs{await,given,page} tables{} tree{stores.openBell while(&& if)} own{4} depth{3} reach{2} weight{9}
-harness.waitsFor exits{value} faults{} reads{} writes{} calls{harness.canPay,harness.places,harness.placesFor,thread.goesTo} uses{} needs{await} tables{} tree{harness.places harness.placesFor thread.goesTo && if .map(??(.find) ||(harness.canPay) ?:(?:))} own{8} depth{3} reach{7} weight{15}
-harness.why exits{value} faults{} reads{} writes{} calls{harness.waitsFor,why.ownReason} uses{?} needs{await,clock,given} tables{} tree{if why.ownReason ??(harness.waitsFor) .findLast ?:} own{2} depth{3} reach{15} weight{40}
+harness.waitsAt exits{value} faults{} reads{} writes{} calls{harness.canPay,harness.placesFor,thread.goesTo} uses{} needs{} tables{} tree{harness.placesFor thread.goesTo && if .map(??(.find) ||(harness.canPay) ?:(?:))} own{8} depth{3} reach{5} weight{13}
+harness.waitsFor exits{value} faults{} reads{} writes{} calls{harness.places,harness.waitsAt} uses{} needs{await} tables{} tree{harness.waitsAt harness.places} own{0} depth{3} reach{8} weight{15}
+harness.wanting exits{value} faults{} reads{} writes{} calls{why.ownReason} uses{?} needs{await,clock,given} tables{} tree{.filter .toSorted .map fn(??(??)) .filter .filter(why.ownReason) .toSorted} own{0} depth{4} reach{7} weight{39}
+harness.why exits{value} faults{} reads{} writes{} calls{harness.waitsFor,why.ownReason} uses{?} needs{await,clock,given} tables{} tree{if why.ownReason ??(harness.waitsFor) .findLast ?:} own{2} depth{3} reach{16} weight{40}
 harness.whyNot exits{value} faults{?} reads{} writes{} calls{harness.canPay,harness.placesFor,slot:harness.choose,slot:harness.joined} uses{} needs{await} tables{} tree{slot:harness.joined harness.placesFor for(if(harness.canPay if) slot:harness.choose if)} own{8} depth{3} reach{7} weight{15}
 harness.whyNotOn exits{value} faults{} reads{} writes{} calls{harness.canPay,harness.outOf} uses{harness.crew} needs{} tables{} tree{harness.outOf || if harness.canPay if ?:} own{4} depth{1} reach{3} weight{7}
 harness.worksOn exits{value} faults{} reads{} writes{} calls{} uses{?} needs{await,given} tables{} tree{.map} own{0} depth{1} reach{0} weight{0}
 harness.wrongIn exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&& || if && if || if} own{7} depth{1} reach{0} weight{7}
 host.past exits{value} faults{} reads{} writes{} calls{past.linesAfter,past.newestOf,past.wordsOf} uses{} needs{await} tables{} tree{?:(past.linesAfter) past.linesAfter ?? .filter(||) .flatMap(||(past.wordsOf)) ?:(past.newestOf)} own{4} depth{3} reach{6} weight{31}
-host.run exits{value} faults{} reads{} writes{} calls{lease.open,run.lastOf,run.saveAfter,run.whyOf,run.workWith} uses{} needs{await,given,log,obs} tables{} tree{lease.open run.workWith ?? if ?:(run.whyOf) run.saveAfter run.lastOf && if} own{4} depth{4} reach{32} weight{204}
+host.run exits{value} faults{} reads{} writes{} calls{lease.open,run.lastOf,run.saveAfter,run.whyOf,run.workWith} uses{} needs{await,given,log,obs} tables{} tree{lease.open run.workWith ?? if ?:(run.whyOf) run.saveAfter run.lastOf && if} own{4} depth{4} reach{36} weight{224}
 hub.bringBoth exits{value} faults{?} reads{} writes{} calls{slot:hub.bring,slot:hub.way} uses{} needs{await} tables{} tree{slot:hub.way slot:hub.bring if(slot:hub.way)} own{1} depth{1} reach{2} weight{1}
 hub.carry exits{value} faults{} reads{} writes{} calls{hub.talkOf} uses{} needs{await} tables{} tree{hub.talkOf} own{0} depth{1} reach{2} weight{1}
 hub.openPlace exits{value} faults{?} reads{} writes{} calls{slot:hub.open,slot:hub.way} uses{} needs{await} tables{} tree{if(slot:hub.way) slot:hub.open} own{1} depth{1} reach{2} weight{2}
@@ -434,19 +481,21 @@ kit.parts exits{value} faults{?} reads{} writes{} calls{slot:kit.find} uses{} ne
 kit.place exits{value} faults{} reads{} writes{} calls{kit.parts} uses{} needs{} tables{} tree{if ??(kit.parts)} own{1} depth{1} reach{2} weight{1}
 lease.isMine exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&&} own{1} depth{0} reach{0} weight{1}
 lease.open exits{value} faults{?} reads{} writes{} calls{lease.isMine,slot:host.says,slot:host.wait} uses{} needs{await,bun,clock,given,page} tables{} tree{fn(.catch) fn(if &&(lease.isMine) if) fn(slot:host.says if if && if if) fn(.catch) fn(inTurn(while(if))) fn(while(inTurn ?:)) fn(while(slot:host.wait if else)) fn(while(if else)) fn fn(Promise(.addEventListener if) && while) fn(inTurn(for(if))) fn} own{51} depth{4} reach{3} weight{56}
-lineText exits{value} faults{} reads{} writes{} calls{lineText.checkedOf,lineText.movedOf,lineText.runOf,lineText.startOf,lineText.taskOf,lineText.tokensOf} uses{} needs{} tables{} tree{switch(case(lineText.taskOf) case(lineText.runOf) case(lineText.startOf) case case(?:) case(?:) case(lineText.tokensOf) case case(?:) case case(?:(||)) case(lineText.checkedOf) case(lineText.movedOf) case(.map) case case case case(.map ?:) case case case)} own{12} depth{2} reach{6} weight{37}
+lineText exits{value} faults{} reads{} writes{} calls{lineText.checkedOf,lineText.movedOf,lineText.runOf,lineText.startOf,lineText.taskOf,lineText.tokensOf,parts.flat} uses{} needs{} tables{} tree{switch(case(lineText.taskOf) case(lineText.runOf) case(lineText.startOf) case(parts.flat) case(?:) case(?:) case(lineText.tokensOf) case case(?:) case case(?:(||)) case(lineText.checkedOf) case(lineText.movedOf) case(.map) case case case case(.map ?:) case case case(parts.flat))} own{12} depth{5} reach{10} weight{76}
 lineText.checkedOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?: ?: || ?:} own{4} depth{1} reach{0} weight{4}
 lineText.movedOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 lineText.plain exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 lineText.runOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?: if} own{2} depth{1} reach{0} weight{2}
 lineText.startOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
-lineText.taskOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if ?:} own{2} depth{1} reach{0} weight{2}
+lineText.taskOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if ?: ?:} own{3} depth{1} reach{0} weight{3}
 lineText.tokensOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 link.callAgents exits{value} faults{?} reads{} writes{} calls{link.maySee,slot:link.agents} uses{} needs{await} tables{} tree{link.maySee ?:(slot:link.agents)} own{1} depth{1} reach{3} weight{2}
+link.callCounted exits{value} faults{?} reads{} writes{} calls{slot:link.counted} uses{} needs{await} tables{} tree{slot:link.counted} own{0} depth{0} reach{1} weight{0}
 link.callFind exits{value} faults{?} reads{} writes{} calls{link.maySee,slot:link.find} uses{} needs{await} tables{} tree{link.maySee ?:(slot:link.find)} own{1} depth{1} reach{3} weight{2}
 link.callGit exits{value} faults{?} reads{} writes{} calls{link.maySee,link.no,slot:link.git} uses{} needs{await} tables{} tree{link.maySee ?:(slot:link.git) ??(link.no)} own{1} depth{1} reach{4} weight{2}
-link.callGrow exits{value} faults{?} reads{} writes{} calls{slot:link.grow,slot:link.worksOn} uses{} needs{await} tables{} tree{slot:link.worksOn slot:link.grow .filter} own{0} depth{1} reach{2} weight{0}
+link.callGrow exits{value} faults{?} reads{} writes{} calls{slot:link.grow,slot:link.worksOn,slot:numbers.count} uses{} needs{await} tables{} tree{if(slot:numbers.count) slot:link.worksOn slot:link.grow .filter} own{1} depth{1} reach{3} weight{2}
 link.callJoin exits{value} faults{?} reads{} writes{} calls{link.no,slot:link.join} uses{} needs{await} tables{} tree{?: slot:link.join if link.no} own{2} depth{1} reach{2} weight{2}
+link.callLater exits{value} faults{?} reads{} writes{} calls{slot:link.later,slot:link.worksOn} uses{} needs{await} tables{} tree{slot:link.worksOn ?:(slot:link.later)} own{1} depth{1} reach{2} weight{2}
 link.callLooked exits{value} faults{?} reads{} writes{} calls{slot:link.looked} uses{} needs{await} tables{} tree{slot:link.looked} own{0} depth{0} reach{1} weight{0}
 link.callNext exits{value} faults{?} reads{} writes{} calls{link.settingsOf,slot:link.next} uses{} needs{await} tables{} tree{link.settingsOf if slot:link.next} own{1} depth{2} reach{3} weight{3}
 link.callOffer exits{value} faults{?} reads{} writes{} calls{link.maySee,slot:link.offer} uses{} needs{await} tables{} tree{link.maySee ?:(slot:link.offer)} own{1} depth{1} reach{3} weight{2}
@@ -474,9 +523,11 @@ link.settingsOf exits{value} faults{?} reads{} writes{} calls{slot:link.projects
 link.talks exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{||} own{1} depth{0} reach{0} weight{1}
 linkClient.agents exits{value} faults{} reads{} writes{} calls{linkClient.call} uses{} needs{await} tables{} tree{linkClient.call} own{0} depth{3} reach{4} weight{25}
 linkClient.call exits{value} faults{} reads{} writes{} calls{linkClient.note,linkClient.noteNo,linkClient.once} uses{} needs{await,clock,signal} tables{} tree{?: for(linkClient.once if(linkClient.note) linkClient.noteNo ?: if)} own{8} depth{3} reach{3} weight{25}
+linkClient.counted exits{value} faults{} reads{} writes{} calls{linkClient.call} uses{} needs{await} tables{} tree{linkClient.call} own{0} depth{3} reach{4} weight{25}
 linkClient.find exits{value} faults{} reads{} writes{} calls{linkClient.call} uses{} needs{await} tables{} tree{linkClient.call} own{0} depth{3} reach{4} weight{25}
 linkClient.grow exits{value} faults{} reads{} writes{} calls{} uses{linkClient.growing} needs{await,state} tables{} tree{} own{0} depth{0} reach{0} weight{0}
-linkClient.joinGrown exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{for(??)} own{1} depth{1} reach{0} weight{1}
+linkClient.joinGrown exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{for(??(?:) ??)} own{3} depth{2} reach{0} weight{3}
+linkClient.later exits{value} faults{} reads{} writes{} calls{linkClient.call} uses{} needs{await} tables{} tree{linkClient.call} own{0} depth{3} reach{4} weight{25}
 linkClient.looked exits{value} faults{} reads{} writes{} calls{linkClient.call} uses{} needs{await} tables{} tree{linkClient.call} own{0} depth{3} reach{4} weight{25}
 linkClient.next exits{value} faults{?} reads{} writes{} calls{linkClient.call,slot:linkClient.learn} uses{linkClient.line} needs{await} tables{} tree{linkClient.call switch(case case(.map(?:) slot:linkClient.learn))} own{4} depth{3} reach{5} weight{30}
 linkClient.note exits{value} faults{} reads{} writes{} calls{} uses{linkClient.line} needs{given} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
@@ -486,7 +537,7 @@ linkClient.once exits{no,ok} faults{} reads{} writes{} calls{} uses{} needs{awai
 linkClient.pressed exits{value} faults{} reads{} writes{} calls{linkClient.call} uses{} needs{await,clock} tables{} tree{while(linkClient.call if)} own{3} depth{4} reach{4} weight{43}
 linkClient.read exits{value} faults{} reads{} writes{} calls{linkClient.call} uses{} needs{await} tables{} tree{linkClient.call} own{0} depth{3} reach{4} weight{25}
 linkClient.says exits{no,same,step} faults{} reads{} writes{} calls{linkClient.call} uses{linkClient.growing} needs{await,state} tables{} tree{if linkClient.call} own{1} depth{3} reach{4} weight{26}
-linkClient.sendGrown exits{value} faults{} reads{} writes{} calls{linkClient.call,linkClient.joinGrown} uses{} needs{await} tables{} tree{linkClient.joinGrown linkClient.call} own{0} depth{3} reach{5} weight{26}
+linkClient.sendGrown exits{value} faults{} reads{} writes{} calls{linkClient.call,linkClient.joinGrown} uses{} needs{await} tables{} tree{linkClient.joinGrown linkClient.call} own{0} depth{3} reach{5} weight{28}
 linkClient.stateOf exits{value} faults{} reads{} writes{} calls{linkClient.call} uses{} needs{await} tables{} tree{linkClient.call} own{0} depth{3} reach{4} weight{25}
 linkClient.use exits{ask,no,result} faults{} reads{} writes{} calls{linkClient.call} uses{} needs{await} tables{} tree{linkClient.call if} own{1} depth{3} reach{4} weight{26}
 linkClient.wait exits{value} faults{} reads{} writes{} calls{linkClient.call} uses{} needs{await,clock,page} tables{} tree{while(linkClient.call if if)} own{5} depth{4} reach{4} weight{45}
@@ -504,31 +555,32 @@ mediator.offerOne exits{value} faults{} reads{} writes{} calls{mediator.toolsOf}
 mediator.ruleOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?: if ?:} own{3} depth{1} reach{0} weight{3}
 mediator.toolsOf exits{value} faults{} reads{} writes{} calls{mediator.connect} uses{} needs{@modelcontextprotocol/client,@modelcontextprotocol/core,await,page,signal} tables{} tree{mediator.connect} own{0} depth{2} reach{2} weight{5}
 mediator.use exits{ask,no,result} faults{} reads{} writes{} calls{mediator.callTool,mediator.ruleOf} uses{} needs{await} tables{} tree{mediator.ruleOf && ?: switch(case(mediator.callTool if) case case)} own{5} depth{3} reach{4} weight{27}
+messages.alarmNews exits{value} faults{?} reads{} writes{} calls{slot:messages.alarms} uses{} needs{await} tables{} tree{slot:messages.alarms .map .filter(&&(??))} own{1} depth{1} reach{1} weight{1}
 messages.changeKept exits{value} faults{} reads{} writes{} calls{messages.makeKey,stores.changePaper} uses{} needs{await,given} tables{} tree{stores.changePaper fn(&& if ?:(messages.makeKey) ?:)} own{7} depth{2} reach{2} weight{13}
 messages.cut exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
-messages.findNews exits{value} faults{?} reads{} writes{} calls{messages.newsOf,slot:messages.find} uses{messages.looked} needs{await} tables{} tree{slot:messages.find .filter(|| &&(??)) .map(messages.newsOf ??) .filter .toSorted} own{2} depth{4} reach{11} weight{49}
-messages.handle exits{value} faults{} reads{} writes{} calls{messages.changeKept,messages.tellPhones,messages.whereYouAre} uses{} needs{await} tables{} tree{messages.whereYouAre if &&(messages.tellPhones) if messages.changeKept fn} own{3} depth{4} reach{10} weight{42}
+messages.findNews exits{value} faults{?} reads{} writes{} calls{messages.alarmNews,messages.newsOf,slot:messages.find} uses{messages.looked} needs{await} tables{} tree{slot:messages.find .filter(|| &&(??)) .map(messages.newsOf ??) .filter messages.alarmNews .toSorted} own{2} depth{4} reach{13} weight{50}
+messages.handle exits{value} faults{} reads{} writes{} calls{messages.changeKept,messages.tellPhones,messages.whereYouAre} uses{} needs{await} tables{} tree{messages.whereYouAre if &&(messages.tellPhones) if messages.changeKept fn} own{3} depth{4} reach{10} weight{41}
 messages.here exits{done} faults{} reads{} writes{} calls{messages.ring} uses{?} needs{await,clock,given} tables{} tree{?: messages.ring} own{1} depth{1} reach{1} weight{1}
 messages.hush exits{done} faults{} reads{} writes{} calls{messages.changeKept,messages.readKept} uses{} needs{await} tables{} tree{messages.readKept .some if messages.changeKept fn(.filter)} own{1} depth{2} reach{4} weight{15}
 messages.isBusy exits{value} faults{} reads{} writes{} calls{thread.awaits} uses{} needs{} tables{} tree{||(thread.awaits)} own{1} depth{1} reach{1} weight{1}
 messages.key exits{value} faults{} reads{} writes{} calls{messages.changeKept} uses{} needs{await} tables{} tree{messages.changeKept} own{0} depth{2} reach{3} weight{13}
 messages.makeKey exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,page} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 messages.meaningOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if || if || ?:} own{5} depth{1} reach{0} weight{5}
-messages.newsIn exits{asks,done,value} faults{} reads{} writes{} calls{messages.cut,messages.isBusy,messages.wordsOf,thread.orderOf} uses{} needs{} tables{} tree{&&(messages.isBusy) if .flatMap(messages.wordsOf ?:) if &&(thread.orderOf) if messages.cut messages.cut ?:} own{8} depth{3} reach{6} weight{23}
-messages.newsOf exits{asks,done,value} faults{?} reads{} writes{} calls{messages.newsIn,slot:messages.read,slot:messages.state} uses{messages.looked} needs{await} tables{} tree{slot:messages.state if slot:messages.read messages.newsIn if} own{2} depth{3} reach{9} weight{25}
+messages.newsIn exits{value} faults{} reads{} writes{} calls{messages.cut,messages.isBusy,messages.wordsOf,thread.orderOf} uses{} needs{} tables{} tree{&&(messages.isBusy) if .flatMap(messages.wordsOf ?:) if &&(thread.orderOf) if messages.cut ?: messages.cut} own{8} depth{3} reach{6} weight{23}
+messages.newsOf exits{value} faults{?} reads{} writes{} calls{messages.newsIn,slot:messages.read,slot:messages.state} uses{messages.looked} needs{await} tables{} tree{slot:messages.state if slot:messages.read messages.newsIn if} own{2} depth{3} reach{9} weight{25}
 messages.readKept exits{value} faults{} reads{} writes{} calls{} uses{?} needs{await,given} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 messages.ring exits{value} faults{} reads{} writes{} calls{} uses{?} needs{given} tables{} tree{} own{0} depth{0} reach{0} weight{0}
-messages.round exits{value} faults{?} reads{} writes{} calls{messages.findNews,messages.handle,messages.hush,messages.readKept,slot:messages.phones,stores.isAlone} uses{} needs{await} tables{} tree{messages.readKept if stores.isAlone if slot:messages.phones .map .filter .filter for(messages.hush) if .map messages.findNews for(messages.handle)} own{5} depth{4} reach{25} weight{119}
+messages.round exits{value} faults{?} reads{} writes{} calls{messages.findNews,messages.handle,messages.hush,messages.readKept,slot:messages.phones,stores.isAlone} uses{} needs{await} tables{} tree{messages.readKept if stores.isAlone if slot:messages.phones .map .filter .filter for(messages.hush) if .map messages.findNews for(messages.handle)} own{5} depth{4} reach{27} weight{118}
 messages.sendNote exits{value} faults{} reads{} writes{} calls{messages.meaningOf,messages.topicOf} uses{} needs{@block65/webcrypto-web-push,await,given,log,page,signal} tables{} tree{messages.topicOf ?? .catch messages.meaningOf if} own{1} depth{1} reach{2} weight{6}
-messages.tellPhones exits{value} faults{} reads{} writes{} calls{messages.hush,messages.readKept,messages.sendNote} uses{} needs{await} tables{} tree{messages.readKept if ?: .filter .map(messages.sendNote if(messages.hush))} own{4} depth{4} reach{8} weight{52}
+messages.tellPhones exits{value} faults{} reads{} writes{} calls{messages.hush,messages.readKept,messages.sendNote} uses{} needs{await} tables{} tree{messages.readKept if .filter .map(messages.sendNote if(messages.hush))} own{3} depth{4} reach{8} weight{51}
 messages.topicOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 messages.want exits{done,no} faults{} reads{} writes{} calls{messages.changeKept,messages.sendNote} uses{} needs{await,clock} tables{} tree{messages.changeKept .find ?? if(messages.sendNote if) messages.changeKept fn(.filter)} own{3} depth{2} reach{6} weight{29}
 messages.whereYouAre exits{away,near,sees} faults{} reads{} writes{} calls{} uses{messages.pages} needs{clock} tables{} tree{.filter .some(||) if if .map} own{3} depth{1} reach{0} weight{3}
 messages.wordsOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if(&& ?:) && ?:} own{6} depth{2} reach{0} weight{6}
 missed.answerOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map .findLast(&&) if .findLast(&&) if} own{4} depth{1} reach{0} weight{4}
 missed.wordId exits{value} faults{} reads{} writes{} calls{} uses{} needs{node} tables{} tree{} own{0} depth{0} reach{0} weight{0}
-missed.words exits{value} faults{} reads{} writes{} calls{missed.wordsIn,words.memoryOf,words.newsOf} uses{} needs{random} tables{} tree{missed.wordsIn .filter words.newsOf if if if(words.memoryOf)} own{3} depth{2} reach{9} weight{32}
-missed.wordsIn exits{value} faults{} reads{} writes{} calls{missed.answerOf,missed.wordId,words.noteOf} uses{} needs{} tables{} tree{.flatMap(?:) .map(??(words.noteOf)) missed.answerOf if .map(missed.wordId)} own{3} depth{2} reach{4} weight{21}
+missed.words exits{value} faults{} reads{} writes{} calls{missed.wordsIn,words.memoryOf,words.newsOf} uses{} needs{random} tables{} tree{missed.wordsIn .filter words.newsOf if if if(words.memoryOf)} own{3} depth{2} reach{12} weight{41}
+missed.wordsIn exits{value} faults{} reads{} writes{} calls{missed.answerOf,missed.wordId,words.noteOf} uses{} needs{} tables{} tree{.flatMap(?:) .map(??(words.noteOf)) missed.answerOf if .map(missed.wordId)} own{3} depth{2} reach{7} weight{30}
 models.callOnce exits{value} faults{?} reads{} writes{} calls{frames.unpacked,models.headersOf,models.heardOf,models.noAs,models.signed,slot:models.news} uses{} needs{await,given} tables{} tree{models.signed if(models.noAs) models.headersOf && ?:(frames.unpacked) models.heardOf ?: && if} own{6} depth{4} reach{8} weight{65}
 models.fullUntil exits{value} faults{} reads{} writes{} calls{} uses{} needs{await} tables{} tree{if(??) ?: &&} own{3} depth{1} reach{0} weight{3}
 models.headersOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{for(&& if) for} own{5} depth{2} reach{0} weight{5}
@@ -550,7 +602,16 @@ npm.fetchPart exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,
 npm.find exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map .map(??(.find) ?? ?? || if)} own{3} depth{2} reach{0} weight{3}
 npm.get exits{new,there} faults{} reads{} writes{} calls{npm.fetchPart,npm.isThere} uses{} needs{await,node} tables{} tree{npm.isThere if .map(npm.fetchPart)} own{1} depth{2} reach{2} weight{9}
 npm.isThere exits{value} faults{} reads{} writes{} calls{} uses{} needs{node} tables{} tree{.then .then} own{0} depth{1} reach{0} weight{0}
-otlp.add exits{value} faults{} reads{} writes{} calls{} uses{otlp.waiting} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+numbers.add exits{value} faults{} reads{} writes{} calls{numbers.addUp} uses{numbers.memory} needs{await} tables{} tree{numbers.addUp} own{0} depth{2} reach{1} weight{5}
+numbers.addOne exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? ?: ??} own{1} depth{1} reach{0} weight{1}
+numbers.addUp exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{for(.flatMap(??) if .flatMap for(??) .reduce .reduce)} own{5} depth{2} reach{0} weight{5}
+numbers.countOne exits{value} faults{} reads{} writes{} calls{numbers.addOne} uses{numbers.memory} needs{} tables{} tree{numbers.addOne} own{0} depth{1} reach{1} weight{1}
+numbers.dayOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+numbers.handOver exits{value} faults{?} reads{} writes{} calls{numbers.addUp,slot:numbers.keep} uses{numbers.memory} needs{await} tables{} tree{if slot:numbers.keep if(numbers.addUp)} own{2} depth{3} reach{2} weight{11}
+numbers.keepDay exits{value} faults{} reads{} writes{} calls{numbers.addUp,numbers.dayOf,stores.changePaper} uses{} needs{await,clock} tables{} tree{numbers.dayOf numbers.dayOf fn(numbers.addUp ?? .filter) stores.changePaper} own{0} depth{3} reach{3} weight{13}
+numbers.lastDays exits{value} faults{} reads{} writes{} calls{numbers.addUp,numbers.dayOf} uses{?} needs{await,clock,given} tables{} tree{?? numbers.dayOf .flatMap(?:) numbers.addUp} own{2} depth{2} reach{2} weight{7}
+numbers.upTo exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map .toSorted for(if(?:))} own{6} depth{3} reach{0} weight{6}
+otlp.add exits{value} faults{?} reads{} writes{} calls{slot:numbers.count} uses{otlp.waiting} needs{} tables{} tree{if(slot:numbers.count)} own{1} depth{1} reach{1} weight{2}
 otlp.factsOf exits{value} faults{} reads{} writes{} calls{otlp.valueOf} uses{} needs{} tables{} tree{.filter(&&) .map(otlp.valueOf)} own{1} depth{2} reach{1} weight{8}
 otlp.flush exits{value} faults{} reads{} writes{} calls{otlp.sendOnce} uses{otlp.waiting} needs{await} tables{} tree{while(otlp.sendOnce if .filter)} own{3} depth{5} reach{7} weight{55}
 otlp.logOf exits{value} faults{} reads{} writes{} calls{otlp.factsOf,otlp.nano} uses{} needs{} tables{} tree{?:(?:) otlp.nano otlp.factsOf} own{3} depth{2} reach{3} weight{11}
@@ -561,6 +622,11 @@ otlp.spanOf exits{value} faults{} reads{} writes{} calls{otlp.factsOf,otlp.nano}
 otlp.valueOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if if ?:} own{3} depth{1} reach{0} weight{3}
 papers.read exits{value} faults{} reads{} writes{} calls{} uses{} needs{node} tables{} tree{.catch} own{0} depth{1} reach{0} weight{0}
 papers.write exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,node,random} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+parts.flat exits{value} faults{} reads{} writes{} calls{parts.flatOf,parts.piecesOf} uses{} needs{} tables{} tree{parts.piecesOf .every if .map(parts.flatOf)} own{1} depth{4} reach{3} weight{24}
+parts.flatOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{switch(case case case(.map) case(.map(?:)))} own{4} depth{3} reach{0} weight{4}
+parts.partOf exits{choice,form,value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.transform switch(case case) catch} own{2} depth{1} reach{0} weight{2}
+parts.piecesOf exits{value} faults{} reads{} writes{} calls{parts.partOf} uses{} needs{} tables{} tree{for(if ?:(parts.partOf) if) .filter(||)} own{8} depth{3} reach{1} weight{16}
+parts.taskOf exits{task,wrong} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?: .map(?? ?:(||) ?:(||)) ||(.some) if .map} own{9} depth{2} reach{0} weight{9}
 past.linesAfter exits{value} faults{?} reads{} writes{} calls{slot:host.read} uses{} needs{await} tables{} tree{for(slot:host.read ?? .findIndex(&&) if if)} own{6} depth{2} reach{1} weight{7}
 past.moveIn exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 past.newestOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
@@ -608,10 +674,10 @@ projects.rule exits{value} faults{} reads{} writes{} calls{} uses{projects.now} 
 push.act exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,clock,node} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
 relay.findLost exits{value} faults{} reads{} writes{} calls{stores.isAlone} uses{?,harness.news,relay.repair} needs{await,clock,given} tables{} tree{|| if stores.isAlone if(for ?: if)} own{9} depth{2} reach{1} weight{9}
 relay.putInQueue exits{value} faults{} reads{} writes{} calls{harness.laneOf,thread.wantsHost} uses{?} needs{await,given} tables{} tree{harness.laneOf ||(thread.wantsHost) if ??(??)} own{2} depth{2} reach{9} weight{11}
-relay.round exits{value} faults{} reads{} writes{} calls{relay.findLost,relay.tellMany} uses{?,harness.news,relay.repair} needs{await,clock,given} tables{} tree{relay.tellMany relay.findLost relay.tellMany relay.tellMany || if ??} own{2} depth{9} reach{94} weight{1442}
-relay.tellMany exits{value} faults{} reads{} writes{} calls{relay.tellOne} uses{} needs{await} tables{} tree{fn(for(relay.tellOne))} own{2} depth{9} reach{91} weight{1431}
-relay.tellOne exits{value} faults{} reads{} writes{} calls{harness.change,relay.tellOthers} uses{?} needs{await,given} tables{} tree{if(harness.change) relay.tellOthers && if} own{3} depth{7} reach{90} weight{929}
-relay.tellOthers exits{value} faults{} reads{} writes{} calls{family.tell,harness.tellAll,relay.putInQueue,thread.nextLook,thread.rowOf} uses{?} needs{await,clock,given} tables{} tree{if family.tell thread.rowOf if(harness.tellAll) thread.nextLook relay.putInQueue} own{2} depth{7} reach{89} weight{926}
+relay.round exits{value} faults{} reads{} writes{} calls{relay.findLost,relay.tellMany} uses{?,harness.news,relay.repair} needs{await,clock,given} tables{} tree{relay.tellMany relay.findLost relay.tellMany relay.tellMany || if ??} own{2} depth{9} reach{95} weight{1448}
+relay.tellMany exits{value} faults{} reads{} writes{} calls{relay.tellOne} uses{} needs{await} tables{} tree{fn(for(relay.tellOne))} own{2} depth{9} reach{92} weight{1437}
+relay.tellOne exits{value} faults{} reads{} writes{} calls{harness.change,relay.tellOthers} uses{?} needs{await,given} tables{} tree{if(harness.change) relay.tellOthers && if} own{3} depth{7} reach{91} weight{933}
+relay.tellOthers exits{value} faults{} reads{} writes{} calls{family.tell,harness.tellAll,relay.putInQueue,thread.nextLook,thread.rowOf} uses{?} needs{await,clock,given} tables{} tree{if family.tell thread.rowOf if(harness.tellAll) thread.nextLook relay.putInQueue} own{2} depth{7} reach{90} weight{930}
 remote.act exits{value} faults{?} reads{} writes{} calls{remote.pushOut,slot:remote.project,slot:remote.store,slot:remote.talk} uses{} needs{await} tables{} tree{if slot:remote.project if slot:remote.store if remote.pushOut} own{3} depth{1} reach{6} weight{8}
 remote.advertise exits{value} faults{} reads{} writes{} calls{remote.refresh,remote.startGit} uses{} needs{await,node} tables{} tree{remote.refresh remote.startGit if} own{1} depth{2} reach{3} weight{4}
 remote.answerHook exits{value} faults{} reads{} writes{} calls{remote.wishFor} uses{} needs{await,log,node} tables{} tree{|| if .on .once for(remote.wishFor if ?: if)} own{9} depth{2} reach{5} weight{29}
@@ -626,20 +692,22 @@ remote.serve exits{value} faults{?} reads{} writes{} calls{remote.advertise,remo
 remote.serviceOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{node} tables{} tree{?? && ?: && if || ?:} own{6} depth{1} reach{0} weight{6}
 remote.startGit exits{value} faults{} reads{} writes{} calls{} uses{remote.hooks} needs{await,node} tables{} tree{.flatMap .once(for)} own{2} depth{2} reach{0} weight{2}
 remote.wishFor exits{value} faults{?} reads{} writes{} calls{remote.keepCommit,remote.noteOf,slot:remote.wish} uses{} needs{await} tables{} tree{?? if remote.keepCommit remote.noteOf slot:remote.wish if ?: ||} own{4} depth{1} reach{4} weight{8}
-run.bringIn exits{value} faults{?} reads{} writes{} calls{past.linesAfter,slot:host.bring} uses{} needs{await,given} tables{} tree{?? past.linesAfter .map .find if slot:host.bring if} own{2} depth{2} reach{3} weight{9}
-run.hear exits{value} faults{} reads{} writes{} calls{past.linesAfter} uses{} needs{await,given} tables{} tree{.when for(if) if past.linesAfter .map .filter .map .findLast ??} own{4} depth{2} reach{2} weight{11}
+run.bringIn exits{value} faults{?} reads{} writes{} calls{past.linesAfter,slot:host.bring,slot:numbers.count} uses{} needs{await,clock,given} tables{} tree{?? past.linesAfter .map .find if slot:host.bring slot:numbers.count if} own{2} depth{2} reach{4} weight{9}
+run.countSaid exits{value} faults{?} reads{} writes{} calls{slot:numbers.count} uses{} needs{clock} tables{} tree{if(slot:numbers.count slot:numbers.count slot:numbers.count) || if slot:numbers.count} own{3} depth{1} reach{1} weight{3}
+run.hear exits{value} faults{?} reads{} writes{} calls{past.linesAfter,slot:host.give} uses{} needs{await,given} tables{} tree{.when for(if slot:host.give) if past.linesAfter .map .filter .map .findLast ??} own{4} depth{2} reach{3} weight{12}
 run.isProven exits{value} faults{?} reads{} writes{} calls{slot:host.check,thread.checkOf} uses{} needs{await,given} tables{} tree{thread.checkOf if slot:host.check && if &&} own{4} depth{1} reach{3} weight{8}
 run.lastOf exits{ask,end,fault,value} faults{} reads{} writes{} calls{run.isProven,run.whyOf} uses{} needs{await} tables{} tree{if run.isProven if(run.whyOf) ?:} own{3} depth{2} reach{5} weight{14}
 run.mayStart exits{value} faults{?} reads{} writes{} calls{slot:host.check,thread.checkOf} uses{} needs{await,given} tables{} tree{thread.checkOf if slot:host.check &&} own{2} depth{1} reach{3} weight{6}
-run.passOn exits{value} faults{} reads{} writes{} calls{run.saveNow} uses{} needs{await,given} tables{} tree{if && if(run.saveNow if)} own{5} depth{4} reach{4} weight{32}
-run.saveAfter exits{value} faults{} reads{} writes{} calls{run.trySave,run.whyOf} uses{} needs{await,given,log} tables{} tree{run.trySave if(&& if) run.whyOf if} own{5} depth{3} reach{3} weight{16}
-run.saveNow exits{value} faults{} reads{} writes{} calls{run.trySave,run.whyOf} uses{} needs{await,given} tables{} tree{run.trySave if(run.whyOf) if} own{2} depth{3} reach{3} weight{15}
+run.passGrown exits{value} faults{?} reads{} writes{} calls{slot:host.grow} uses{} needs{await,clock} tables{} tree{if(slot:host.grow) if ?: slot:host.grow} own{3} depth{1} reach{1} weight{3}
+run.passOn exits{value} faults{} reads{} writes{} calls{run.saveNow} uses{} needs{await,given} tables{} tree{if && if(run.saveNow if)} own{5} depth{4} reach{5} weight{35}
+run.saveAfter exits{value} faults{} reads{} writes{} calls{run.trySave,run.whyOf} uses{} needs{await,given,log} tables{} tree{run.trySave if(&& if) run.whyOf if} own{5} depth{3} reach{4} weight{18}
+run.saveNow exits{value} faults{} reads{} writes{} calls{run.trySave,run.whyOf} uses{} needs{await,given} tables{} tree{run.trySave if(run.whyOf) if} own{2} depth{3} reach{4} weight{17}
 run.startAgent exits{value} faults{?} reads{} writes{} calls{host.past,past.linesAfter,slot:host.agents} uses{} needs{await} tables{} tree{?? past.linesAfter fn(host.past) for(if)} own{3} depth{4} reach{7} weight{46}
-run.talkWith exits{ask,end,fault,value} faults{?} reads{} writes{} calls{run.hear,run.passOn,slot:host.grow} uses{} needs{await,given,page} tables{} tree{for(if if switch(case case case case(slot:host.grow) case(slot:host.grow) case case(run.passOn) case case case case case case(run.passOn)) if(run.hear) if)} own{11} depth{6} reach{9} weight{106}
-run.trySave exits{value} faults{?} reads{} writes{} calls{slot:host.save} uses{} needs{await,clock} tables{} tree{?: for(slot:host.save if if(?:))} own{9} depth{3} reach{1} weight{10}
+run.talkWith exits{ask,end,fault,value} faults{} reads{} writes{} calls{run.countSaid,run.hear,run.passGrown,run.passOn} uses{} needs{await,clock,given,page} tables{} tree{for(if if run.countSaid switch(case case case case case(run.passGrown) case case(run.passOn) case(run.passOn) case case case case case(run.passOn)) if(run.hear) if)} own{11} depth{6} reach{13} weight{127}
+run.trySave exits{value} faults{?} reads{} writes{} calls{slot:host.save,slot:numbers.count} uses{} needs{await,clock} tables{} tree{?: for(slot:host.save if(slot:numbers.count) if(?:))} own{9} depth{3} reach{2} weight{12}
 run.whyOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? ?:} own{1} depth{1} reach{0} weight{1}
-run.wishFor exits{value} faults{} reads{} writes{} calls{past.linesAfter,run.saveNow} uses{} needs{await,given,page} tables{} tree{&&(run.saveNow) if if .when if past.linesAfter .map .findLast} own{4} depth{3} reach{6} weight{26}
-run.workWith exits{ask,end,fault,value} faults{?} reads{} writes{} calls{run.bringIn,run.mayStart,run.startAgent,run.talkWith,run.wishFor,slot:host.listen} uses{} needs{await,given} tables{} tree{?? if(run.bringIn && if) run.mayStart if fn(.then(run.wishFor) .catch) slot:host.listen run.startAgent run.talkWith .catch} own{5} depth{5} reach{24} weight{152}
+run.wishFor exits{value} faults{} reads{} writes{} calls{past.linesAfter,run.saveNow} uses{} needs{await,given,page} tables{} tree{&&(run.saveNow) if if .when if past.linesAfter .map .findLast} own{4} depth{3} reach{7} weight{28}
+run.workWith exits{ask,end,fault,value} faults{?} reads{} writes{} calls{run.bringIn,run.mayStart,run.startAgent,run.talkWith,run.wishFor,slot:host.give,slot:host.listen} uses{} needs{await,given} tables{} tree{if(run.bringIn && if) run.mayStart if if(slot:host.give) fn(.then(run.wishFor) .catch) slot:host.listen run.startAgent run.talkWith .catch} own{6} depth{5} reach{28} weight{172}
 saves.bring exits{value} faults{?} reads{} writes{} calls{saves.git,saves.merge,saves.write,slot:saves.once,slot:saves.open,slot:saves.project} uses{} needs{await} tables{} tree{slot:saves.project slot:saves.open saves.write ?? if saves.merge if saves.git .map slot:saves.once saves.write ??} own{2} depth{2} reach{7} weight{7}
 saves.git exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given,node,signal} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 saves.keep exits{value} faults{} reads{} writes{} calls{saves.git} uses{} needs{await,given,node,signal} tables{} tree{if saves.git} own{1} depth{1} reach{1} weight{1}
@@ -659,13 +727,13 @@ seat.mark exits{value} faults{} reads{} writes{seat.pick.set} calls{} uses{} nee
 seat.open exits{value} faults{} reads{seat.at.get} writes{seat.at.set,seat.menu.set,seat.own.set,seat.why.set} calls{hand.edit,hand.look,told.arrive} uses{} needs{await} tables{} tree{if(hand.look) if(hand.look) hand.edit told.arrive ||} own{3} depth{2} reach{8} weight{18}
 seat.placesOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.find(&&) ?? ?? .filter .map .filter(&&) .map} own{2} depth{1} reach{0} weight{2}
 seat.reply exits{value} faults{} reads{hand.drafts.get} writes{seat.own.set,seat.round.update} calls{hand.clear,hand.edit,seat.say} uses{} needs{await} tables{} tree{.find if ?: seat.say if hand.clear hand.edit .update} own{3} depth{2} reach{5} weight{8}
-seat.rowOf exits{value} faults{} reads{} writes{} calls{lineText} uses{} needs{} tables{} tree{lineText switch(case(?:) case case case case case case case(?:) case(?:) case case case case case case case case case case case case)} own{7} depth{2} reach{7} weight{44}
+seat.rowOf exits{value} faults{} reads{} writes{} calls{lineText,parts.flat} uses{} needs{} tables{} tree{lineText switch(case(?:) case case case(parts.flat) case(parts.flat) case case case(?:) case(?:) case case case case case case case case case case case case)} own{7} depth{5} reach{11} weight{83}
 seat.runsOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{fn if if if if ?: ?:} own{6} depth{1} reach{0} weight{6}
 seat.say exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{seat.why.set} calls{src/page/contract.ts#api/thread.tell} uses{} needs{await} tables{} tree{src/page/contract.ts#api/thread.tell if else(?:) &&} own{5} depth{2} reach{1} weight{5}
-seat.sendTask exits{value} faults{} reads{} writes{seat.round.update,seat.way.set,seat.why.set} calls{hand.send,seat.freshOf,seat.open} uses{} needs{await} tables{} tree{?:(seat.freshOf) hand.send if if .update && if(seat.open)} own{5} depth{3} reach{15} weight{46}
+seat.sendTask exits{value} faults{} reads{} writes{seat.round.update,seat.way.set,seat.why.set} calls{hand.send,seat.freshOf,seat.open} uses{} needs{await} tables{} tree{?:(seat.freshOf) hand.send if if .update && if(seat.open)} own{5} depth{3} reach{19} weight{51}
 seat.speak exits{value} faults{} reads{} writes{seat.own.set,seat.round.update} calls{} uses{} needs{} tables{} tree{.update} own{0} depth{1} reach{0} weight{0}
 seat.startsOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map .map} own{0} depth{1} reach{0} weight{0}
-seat.submit exits{value} faults{} reads{} writes{} calls{seat.reply,seat.sendTask} uses{} needs{} tables{} tree{?:(seat.sendTask seat.reply)} own{1} depth{4} reach{19} weight{92}
+seat.submit exits{value} faults{} reads{} writes{} calls{seat.reply,seat.sendTask} uses{} needs{} tables{} tree{?:(seat.sendTask seat.reply)} own{1} depth{4} reach{23} weight{104}
 seat.toggle exits{value} faults{} reads{} writes{seat.menu.update} calls{} uses{} needs{} tables{} tree{.update} own{0} depth{1} reach{0} weight{0}
 seat.waitingOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.flatMap(if)} own{2} depth{2} reach{0} weight{2}
 sqlite.everything exits{value} faults{} reads{} writes{} calls{} uses{sqlite.db,sqlite.list,sqlite.queue,sqlite.threads,sqlite.timers} needs{bun:sqlite} tables{read:lines,read:list,read:tasks,read:threads,read:timers,read:wanted} tree{for(for(if) if)} own{8} depth{3} reach{0} weight{8}
@@ -694,7 +762,7 @@ thread.checked exits{no,step} faults{} reads{} writes{} calls{thread.checkOf,thr
 thread.childrenOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? .flatMap .filter} own{0} depth{1} reach{0} weight{0}
 thread.choice exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if ??(?:)} own{2} depth{1} reach{0} weight{2}
 thread.closed exits{value} faults{} reads{} writes{} calls{thread.endOf,thread.hasMore,thread.orderOf} uses{} needs{} tables{} tree{if .filter .findLast(thread.orderOf) if &&(thread.hasMore) if thread.endOf} own{4} depth{2} reach{4} weight{12}
-thread.decide exits{no,same,step} faults{} reads{} writes{} calls{thread.answer,thread.back,thread.beat,thread.drop,thread.edit,thread.goOn,thread.look,thread.made,thread.move,thread.new,thread.on,thread.outcome,thread.recall,thread.send,thread.stop,thread.stopped,thread.take,thread.told,thread.use,thread.write} uses{} needs{} tables{} tree{if(??(thread.new) thread.send) if switch(case(thread.answer) case(thread.stop) case(thread.goOn) case(thread.edit) case(thread.move) case(thread.drop) case(thread.use) case(thread.on) case(thread.take) case(thread.beat) case(thread.write) case(thread.stopped) case(thread.outcome) case(thread.look) case(thread.made) case(thread.back) case(thread.recall) case(thread.told))} own{3} depth{5} reach{71} weight{485}
+thread.decide exits{no,same,step} faults{} reads{} writes{} calls{thread.answer,thread.back,thread.beat,thread.drop,thread.edit,thread.goOn,thread.look,thread.made,thread.move,thread.new,thread.on,thread.outcome,thread.recall,thread.send,thread.stop,thread.stopped,thread.take,thread.told,thread.use,thread.write} uses{} needs{} tables{} tree{if(??(thread.new) thread.send) if switch(case(thread.answer) case(thread.stop) case(thread.goOn) case(thread.edit) case(thread.move) case(thread.drop) case(thread.use) case(thread.on) case(thread.take) case(thread.beat) case(thread.write) case(thread.stopped) case(thread.outcome) case(thread.look) case(thread.made) case(thread.back) case(thread.recall) case(thread.told))} own{3} depth{5} reach{71} weight{486}
 thread.depthOf exits{value} faults{} reads{} writes{} calls{thread.orderOf} uses{} needs{} tables{} tree{?:(??(thread.orderOf))} own{1} depth{2} reach{2} weight{7}
 thread.drop exits{no,step} faults{} reads{} writes{} calls{thread.step} uses{} needs{} tables{} tree{.filter if thread.step &&} own{2} depth{3} reach{7} weight{22}
 thread.edit exits{no,same,step} faults{} reads{} writes{} calls{thread.step} uses{} needs{} tables{} tree{.find if if .map(?:) thread.step} own{4} depth{3} reach{7} weight{24}
@@ -731,7 +799,7 @@ thread.resultOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} ta
 thread.resultsTask exits{value} faults{} reads{} writes{} calls{thread.resultOf} uses{} needs{} tables{} tree{.map(thread.resultOf) .map} own{0} depth{2} reach{1} weight{6}
 thread.rowOf exits{value} faults{} reads{} writes{} calls{thread.atRest,thread.awaits} uses{} needs{} tables{} tree{if &&(thread.atRest thread.awaits) if && if ?:} own{6} depth{1} reach{2} weight{7}
 thread.runs exits{step} faults{} reads{} writes{} calls{thread.step} uses{} needs{} tables{} tree{?: thread.step} own{1} depth{3} reach{7} weight{21}
-thread.send exits{no,same,step} faults{} reads{} writes{} calls{thread.marksOf,thread.refusal,thread.step,thread.withOrder} uses{} needs{} tables{} tree{if thread.refusal if thread.marksOf .filter ?: ?:(thread.withOrder) thread.step} own{4} depth{3} reach{12} weight{38}
+thread.send exits{no,same,step} faults{} reads{} writes{} calls{thread.marksOf,thread.refusal,thread.step,thread.withOrder} uses{} needs{} tables{} tree{if thread.refusal if thread.marksOf .filter ?: ?:(thread.withOrder &&) thread.step} own{5} depth{3} reach{12} weight{39}
 thread.startShare exits{step} faults{} reads{} writes{} calls{thread.depthOf,thread.proofOf,thread.step} uses{} needs{} tables{} tree{?: .filter fn(??) .map(??) thread.depthOf thread.proofOf ?? .map .map thread.step} own{1} depth{2} reach{9} weight{23}
 thread.step exits{step} faults{} reads{} writes{} calls{thread.withEnds} uses{} needs{} tables{} tree{thread.withEnds .map} own{0} depth{3} reach{6} weight{20}
 thread.stop exits{same,step} faults{} reads{} writes{} calls{thread.awaits,thread.ordersOf,thread.recallAll,thread.step,thread.stopEarly} uses{} needs{} tables{} tree{&& ?:(thread.recallAll) ||(thread.awaits) if(&& if thread.ordersOf .filter thread.stopEarly) ?: thread.step} own{8} depth{4} reach{10} weight{45}
@@ -763,15 +831,17 @@ told.turnOn exits{done,no} faults{decode,encode,failed,invalid,link,missing,refu
 told.worker exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given} tables{} tree{|| if} own{2} depth{1} reach{0} weight{2}
 tools.alone exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&&} own{1} depth{0} reach{0} weight{1}
 tools.callAsk exits{value} faults{?} reads{} writes{} calls{slot:tools.asks,tools.resultOf} uses{} needs{given} tables{} tree{slot:tools.asks if(tools.resultOf)} own{1} depth{1} reach{2} weight{2}
+tools.callLater exits{value} faults{?} reads{} writes{} calls{slot:tools.later,tools.resultOf} uses{} needs{await,random} tables{} tree{slot:tools.later tools.resultOf ??} own{0} depth{0} reach{2} weight{0}
 tools.callList exits{value} faults{?} reads{} writes{} calls{slot:tools.find,tools.resultOf} uses{} needs{await} tables{} tree{slot:tools.find .toSorted .map(?:) tools.resultOf} own{2} depth{2} reach{2} weight{2}
 tools.callOther exits{value} faults{?} reads{} writes{} calls{slot:tools.use,slot:tools.wish,tools.resultOf} uses{} needs{await} tables{} tree{slot:tools.use switch(case case(tools.resultOf) case(slot:tools.wish &&(tools.resultOf)))} own{2} depth{1} reach{3} weight{4}
 tools.callRead exits{value} faults{?} reads{} writes{} calls{past.newestOf,past.wordsOf,slot:tools.read,slot:tools.state,tools.resultOf} uses{} needs{await} tables{} tree{slot:tools.state if(tools.resultOf) slot:tools.read .flatMap(||(past.wordsOf)) past.newestOf tools.resultOf ||} own{3} depth{3} reach{7} weight{21}
 tools.callSend exits{value} faults{?} reads{} writes{} calls{slot:tools.wish,tools.resultOf,tools.targetOf} uses{} needs{await} tables{} tree{for(tools.targetOf if(tools.resultOf)) ?: slot:tools.wish if tools.resultOf} own{5} depth{3} reach{5} weight{20}
-tools.callTool exits{value} faults{} reads{} writes{} calls{tools.alone,tools.callAsk,tools.callList,tools.callOther,tools.callRead,tools.callSend,tools.resultOf} uses{} needs{await} tables{} tree{&& if(tools.callOther) if(tools.resultOf) tools.alone if(tools.resultOf) switch(case(tools.callSend) case(tools.callList) case(tools.callRead) case(tools.resultOf) case(tools.callAsk))} own{5} depth{4} reach{19} weight{86}
+tools.callTake exits{value} faults{?} reads{} writes{} calls{slot:tools.state,slot:tools.talk,tools.resultOf} uses{} needs{await} tables{} tree{fn(tools.resultOf) slot:tools.state if || if slot:tools.state slot:tools.talk ?? tools.resultOf} own{3} depth{1} reach{3} weight{3}
+tools.callTool exits{value} faults{} reads{} writes{} calls{tools.alone,tools.callAsk,tools.callLater,tools.callList,tools.callOther,tools.callRead,tools.callSend,tools.callTake,tools.resultOf} uses{} needs{await} tables{} tree{&& if(tools.callOther) if(tools.resultOf) tools.alone if(tools.resultOf) switch(case(tools.callSend) case(tools.callList) case(tools.callRead) case(tools.callTake) case(tools.callLater) case(tools.resultOf) case(tools.callAsk))} own{5} depth{4} reach{23} weight{95}
 tools.describeSend exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?: ?:} own{2} depth{1} reach{0} weight{2}
-tools.reply exits{value} faults{?} reads{} writes{} calls{slot:tools.agents,slot:tools.asks,slot:tools.offer,tools.alone,tools.callTool,tools.describeSend} uses{} needs{await} tables{} tree{switch(case case case(slot:tools.agents tools.describeSend slot:tools.asks ?: slot:tools.offer ?: .filter(tools.alone)) case(tools.callTool &&) case)} own{6} depth{5} reach{22} weight{135}
+tools.reply exits{value} faults{?} reads{} writes{} calls{slot:tools.agents,slot:tools.asks,slot:tools.offer,tools.alone,tools.callTool,tools.describeSend} uses{} needs{await} tables{} tree{switch(case case case(slot:tools.agents tools.describeSend slot:tools.asks ?: slot:tools.offer ?: .filter(tools.alone)) case(tools.callTool &&) case)} own{6} depth{5} reach{26} weight{150}
 tools.resultOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
-tools.serve exits{value} faults{} reads{} writes{} calls{tools.reply} uses{} needs{await,node} tables{} tree{if if tools.reply if} own{3} depth{5} reach{23} weight{138}
+tools.serve exits{value} faults{} reads{} writes{} calls{tools.reply} uses{} needs{await,node} tables{} tree{if if tools.reply if} own{3} depth{5} reach{27} weight{153}
 tools.targetOf exits{value} faults{?} reads{} writes{} calls{slot:tools.agents,slot:tools.state} uses{} needs{await} tables{} tree{if(slot:tools.agents || if) slot:tools.state if && if} own{7} depth{2} reach{2} weight{8}
 traces.clean exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,clock,node} tables{} tree{for(&& if)} own{4} depth{2} reach{0} weight{4}
 traces.collector exits{value} faults{} reads{} writes{} calls{} uses{} needs{given} tables{} tree{if .flatMap(?:)} own{3} depth{2} reach{0} weight{3}
@@ -804,36 +874,45 @@ wishes.tell exits{value} faults{} reads{} writes{} calls{} uses{wishes.runs} nee
 words.about exits{value} faults{} reads{} writes{} calls{words.wayOf} uses{} needs{} tables{} tree{?: ?: || words.wayOf} own{3} depth{1} reach{1} weight{4}
 words.callNews exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.findLastIndex if if .findLast || if} own{4} depth{1} reach{0} weight{4}
 words.checkNews exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.findLast || if ||} own{3} depth{1} reach{0} weight{3}
-words.fromOther exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if .map .find || if ?:(||)} own{5} depth{1} reach{0} weight{5}
+words.fromJoin exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map .find || if ?:(||)} own{4} depth{1} reach{0} weight{4}
+words.fromOther exits{value} faults{} reads{} writes{} calls{words.fromJoin} uses{} needs{} tables{} tree{&& if if words.fromJoin} own{3} depth{1} reach{1} weight{7}
+words.givenOf exits{value} faults{} reads{} writes{} calls{copies.placeOfCopy} uses{} needs{} tables{} tree{if .map(copies.placeOfCopy)} own{1} depth{1} reach{1} weight{2}
 words.memoryOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 words.nameOfWords exits{value} faults{} reads{} writes{} calls{} uses{} needs{node} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 words.newsOf exits{value} faults{} reads{} writes{} calls{words.callNews,words.checkNews} uses{} needs{} tables{} tree{.map .findLastIndex ??(words.checkNews words.callNews)} own{0} depth{1} reach{2} weight{7}
-words.noteOf exits{value} faults{} reads{} writes{} calls{words.fromOther} uses{} needs{} tables{} tree{??(words.fromOther) if(||)} own{2} depth{1} reach{1} weight{7}
+words.noteOf exits{value} faults{} reads{} writes{} calls{words.fromOther,words.givenOf} uses{} needs{} tables{} tree{words.fromOther words.givenOf if(||)} own{2} depth{1} reach{4} weight{11}
 words.wayOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
+view src/page/view/drawn.tsx#Open reads{} runs{src/page/contract.ts#api/thread.pick}
+view src/page/view/drawn.tsx#Ready reads{?} runs{}
 view src/page/view/index.tsx#Frame reads{?} runs{}
 view src/page/view/line.tsx#Lines reads{?} runs{}
+view src/page/view/list.tsx#Alarms reads{page.alarms.get} runs{}
 view src/page/view/list.tsx#Issues reads{page.issues.get} runs{}
 view src/page/view/list.tsx#List reads{?} runs{}
 view src/page/view/list.tsx#Start reads{page.starts.get} runs{hand.send}
 view src/page/view/list.tsx#Tell reads{told.state.get} runs{told.turnOff,told.turnOn}
+view src/page/view/parts.tsx#Added reads{?} runs{hand.change,hand.detach}
 view src/page/view/parts.tsx#Code reads{} runs{hand.copy}
 view src/page/view/parts.tsx#Copy reads{} runs{hand.copy}
+view src/page/view/parts.tsx#Files reads{} runs{hand.attach}
 view src/page/view/parts.tsx#Say reads{} runs{src/page/contract.ts#api/thread.tell}
+view src/page/view/parts.tsx#When reads{?} runs{hand.change}
 view src/page/view/parts.tsx#Write reads{?} runs{hand.change}
 view src/page/view/thread.tsx#Back reads{?} runs{}
 view src/page/view/thread.tsx#Change reads{} runs{hand.edit,src/page/contract.ts#api/thread.tell}
-view src/page/view/thread.tsx#Grows reads{page.grows.of,page.threads.of} runs{}
-view src/page/view/thread.tsx#More reads{?} runs{hand.change,hand.send}
+view src/page/view/thread.tsx#Grows reads{?,page.threads.of} runs{}
+view src/page/view/thread.tsx#More reads{?} runs{hand.send}
 view src/page/view/thread.tsx#Own reads{?} runs{hand.clear,src/page/contract.ts#api/thread.tell}
 view src/page/view/thread.tsx#Pays reads{page.starts.get} runs{src/page/contract.ts#api/thread.tell}
 view src/page/view/thread.tsx#Place reads{page.starts.get} runs{src/page/contract.ts#api/thread.tell}
+view src/page/view/thread.tsx#Sets reads{?} runs{hand.change}
 view src/page/view/thread.tsx#Story reads{?} runs{hand.earlier}
 view src/page/view/thread.tsx#Thread reads{?} runs{}
 view src/page/view/thread.tsx#Waiting reads{hand.editing.get} runs{hand.edit}
 view src/term/index.tsx#App reads{?} runs{}
 view src/term/index.tsx#Frame reads{seat.at.get} runs{}
 view src/term/index.tsx#Keys reads{seat.at.get} runs{hand.copy,seat.back,seat.toggle,told.away,told.here}
-view src/term/list.tsx#List reads{?,seat.pick.get} runs{seat.mark,seat.open}
+view src/term/list.tsx#List reads{?,page.alarms.get,seat.pick.get} runs{seat.mark,seat.open}
 view src/term/thread.tsx#Ask reads{seat.menu.get,seat.own.get} runs{seat.say,seat.speak}
 view src/term/thread.tsx#Box reads{?,seat.menu.get} runs{hand.change,seat.submit}
 view src/term/thread.tsx#Fresh reads{page.starts.get,seat.start.get,seat.way.get} runs{}
@@ -847,10 +926,11 @@ view src/term/thread.tsx#Thread reads{?} runs{}
 capsule accounts exports{enter=accounts.enterPlan,read=accounts.read,save=accounts.save,works=accounts.works} governs{} config{dir,enter,far,pass} hooks{}
 capsule acp exports{work=acp.work} governs{} config{box,find,listen,load} hooks{}
 capsule agree exports{key=agree.key} governs{} config{book} hooks{}
-capsule api exports{} governs{} config{addHost,find,follow,forget,hosts,invite,key,phones,press,read,removeHost,send,state,tell,why} hooks{start}
+capsule alarms exports{all=alarms.all} governs{} config{book,limits,live,server,stuck} hooks{start}
+capsule api exports{allowed=api.allowed} governs{} config{addHost,alarms,find,follow,forget,hosts,invite,key,numbers,phones,press,read,removeHost,send,state,tell,why} hooks{start}
 capsule assets exports{} governs{} config{files} hooks{start}
 capsule bases exports{open=bases.open} governs{} config{door,git,has,home,newest,once,place,project,way} hooks{}
-capsule boxes exports{check=boxes.check,open=boxes.open} governs{} config{door,end,gate,once,pick,place,project,ready,start,way} hooks{}
+capsule boxes exports{check=boxes.check,open=boxes.open} governs{} config{door,end,gate,given,once,pick,place,project,ready,start,way} hooks{}
 capsule bridge exports{} governs{} config{api,app,book,limits,live,pace,projects,read,send,server,state,tell,wire} hooks{start}
 capsule bucket exports{objects=bucket.objects} governs{} config{at} hooks{}
 capsule bwrap exports{end=bwrap.end,files=bwrap.files,once=bwrap.once,ready=bwrap.ready,start=bwrap.start,version=bwrap.version} governs{} config{docker,env,id,images,program,sweep,temp} hooks{}
@@ -859,39 +939,43 @@ capsule cli exports{command=cli.command} governs{} config{by,key,stderr,stdout,t
 capsule codex exports{work=codex.work} governs{} config{box,model,program} hooks{}
 capsule codexPlan exports{enter=codexPlan.enter,pass=codexPlan.pass} governs{} config{env,program} hooks{}
 capsule codexProgram exports{file=codexProgram.fileOf,install=codexProgram.install,load=codexProgram.load,look=codexProgram.look} governs{} config{arch,dir,get,parts,source,there} hooks{}
+capsule copies exports{add=copies.add,folderOf=copies.folderOf,give=copies.give} governs{} config{home,project,store,talk} hooks{}
 capsule copy exports{all=copy.all} governs{} config{book,everything,fill} hooks{}
-capsule desk exports{loadLines=desk.loadLines,loadRows=desk.loadRows,loadThreads=desk.loadThreads,send=desk.sendTask,signedIn=desk.signedIn,tell=desk.tellThread,want=desk.wantMessages} governs{} config{find,issues,known,live,projects,read,row,send,starts,state,tell,usual,want} hooks{start}
+capsule days exports{keep=numbers.keepDay,last=numbers.lastDays} governs{} config{book} hooks{}
+capsule desk exports{loadLines=desk.loadLines,loadRows=desk.loadRows,loadThreads=desk.loadThreads,pick=desk.pick,send=desk.sendTask,signedIn=desk.signedIn,tell=desk.tellThread,want=desk.wantMessages} governs{} config{alarms,find,issues,known,live,projects,read,row,send,starts,state,tell,usual,want} hooks{start}
 capsule docker exports{command=docker.command,end=docker.end,image=docker.image,once=docker.once,ready=docker.ready,start=docker.start,sweep=docker.sweep,version=docker.version} governs{} config{env,home} hooks{}
 capsule enter exports{join=enter.join,read=enter.read} governs{} config{file,wire} hooks{}
+capsule files exports{} governs{} config{add,known,project,state,store,talk,trusted} hooks{start}
 capsule folders exports{git=folders.git,has=folders.has,newest=folders.newest,open=folders.open,store=folders.store} governs{} config{gitEnv,home,once,runner} hooks{}
 capsule gate exports{open=gate.open,openWay=gate.openWay} governs{} config{dir,git,send,signIn,tools} hooks{}
 capsule github exports{tasksApp=github.tasksApp} governs{} config{admit,api,book,known,paper,person,site,url,wire} hooks{start}
 capsule guests exports{find=guests.find,list=guests.list,load=guests.load} governs{} config{all,which} hooks{}
-capsule hand exports{change=hand.change,clear=hand.clear,copy=hand.copy,drafts=hand.drafts,earlier=hand.earlier,edit=hand.edit,editing=hand.editing,look=hand.look,send=hand.send} governs{} config{paste,shelf} hooks{start}
-capsule harness exports{agents=harness.agentsOf,find=harness.find,follow=harness.follow,grow=harness.grow,hostLooked=harness.heardLook,hostSays=harness.hostSays,machines=harness.machines,next=harness.next,press=harness.press,pressed=harness.pressed,read=harness.read,row=thread.rowOf,send=harness.send,starts=harness.startsOf,state=harness.state,tell=harness.tell,wait=harness.wait,why=harness.why,worksOn=harness.worksOn} governs{} config{acts,agent,allowed,choose,joined,limits,list,live,queue,rule,server,threads,timers} hooks{start}
-capsule host exports{} governs{} config{agents,bring,check,grow,listen,name,next,offers,places,read,save,says,wait} hooks{start}
+capsule hand exports{added=hand.added,attach=hand.attach,change=hand.change,clear=hand.clear,copy=hand.copy,detach=hand.detach,drafts=hand.drafts,earlier=hand.earlier,edit=hand.edit,editing=hand.editing,look=hand.look,send=hand.send} governs{} config{paste,shelf,wire} hooks{start}
+capsule harness exports{agents=harness.agentsOf,find=harness.find,follow=harness.follow,grow=harness.grow,hostLooked=harness.heardLook,hostSays=harness.hostSays,later=harness.later,machines=harness.machines,next=harness.next,press=harness.press,pressed=harness.pressed,read=harness.read,row=thread.rowOf,send=harness.send,starts=harness.startsOf,state=harness.state,stuck=harness.stuck,tell=harness.tell,wait=harness.wait,why=harness.why,worksOn=harness.worksOn} governs{} config{acts,agent,allowed,choose,count,joined,limits,list,live,queue,rule,server,threads,timers} hooks{start}
+capsule host exports{} governs{} config{agents,bring,check,count,give,grow,listen,name,next,offers,places,read,save,says,wait} hooks{start}
 capsule hub exports{bring=hub.bringBoth,open=hub.openPlace,save=hub.saveBoth} governs{} config{bring,open,save,talk} hooks{}
 capsule hubGit exports{carry=hub.carry,talk=hub.talk} governs{} config{git,project,store,url} hooks{}
 capsule joins exports{claim=joins.claim,invite=joins.invite,join=joins.join,known=joins.known,names=joins.names,remove=joins.remove} governs{} config{book,own,url} hooks{}
 capsule keys exports{read=keys.read,save=keys.save} governs{} config{dir} hooks{}
 capsule kit exports{file=kit.fileOf,find=kit.find,install=kit.install,load=kit.load,look=kit.look} governs{} config{arch,dir,get,given,parts,there} hooks{}
-capsule link exports{} governs{} config{agents,allowed,find,git,grow,join,known,looked,next,offer,pressed,projects,read,says,state,use,wait,worksOn} hooks{start}
+capsule link exports{} governs{} config{agents,allowed,count,counted,find,git,grow,join,known,later,looked,next,offer,pressed,projects,read,says,state,use,wait,worksOn} hooks{start}
 capsule link.git exports{serve=link.git.serve} governs{} config{home,newest,project,store,talk} hooks{}
-capsule linkClient exports{agents=linkClient.agents,find=linkClient.find,grow=linkClient.grow,looked=linkClient.looked,next=linkClient.next,offer=linkClient.offer,pressed=linkClient.pressed,read=linkClient.read,says=linkClient.says,state=linkClient.stateOf,use=linkClient.use,wait=linkClient.wait} governs{} config{key,learn,tell,url,wire} hooks{}
+capsule linkClient exports{agents=linkClient.agents,counted=linkClient.counted,find=linkClient.find,grow=linkClient.grow,later=linkClient.later,looked=linkClient.looked,next=linkClient.next,offer=linkClient.offer,pressed=linkClient.pressed,read=linkClient.read,says=linkClient.says,state=linkClient.stateOf,use=linkClient.use,wait=linkClient.wait} governs{} config{key,learn,tell,url,wire} hooks{}
 capsule linkGate exports{} governs{} config{alone,known,projects,send,signIn} hooks{start}
 capsule linkKeys exports{read=linkKeys.read} governs{} config{key,url,wire} hooks{}
 capsule lock exports{} governs{} config{file} hooks{start}
 capsule mediator exports{act=mediator.act,list=mediator.list,look=mediator.look,offer=mediator.offer,use=mediator.use} governs{} config{key,servers,wire} hooks{}
 capsule memory exports{limits=memory.limits,list=memory.list,live=memory.live,queue=memory.queue,threads=memory.threads,timers=memory.timers} governs{} config{yard} hooks{}
-capsule messages exports{here=messages.here,hush=messages.hush,key=messages.key,want=messages.want} governs{} config{book,find,limits,live,phones,read,server,state,url,wire} hooks{start}
+capsule messages exports{here=messages.here,hush=messages.hush,key=messages.key,want=messages.want} governs{} config{alarms,book,find,limits,live,phones,read,server,state,url,wire} hooks{start}
 capsule models exports{send=models.send} governs{} config{accounts,limits,news,providers,signIn,wire} hooks{}
 capsule nats exports{live=nats.live} governs{} config{url} hooks{start}
 capsule npm exports{find=npm.find,get=npm.get,isThere=npm.isThere} governs{} config{lock,registry,wire} hooks{}
-capsule otlp exports{add=otlp.add} governs{} config{headers,url,who,wire} hooks{close,start}
+capsule numbers exports{add=numbers.add,count=numbers.countOne} governs{} config{keep} hooks{start}
+capsule otlp exports{add=otlp.add} governs{} config{count,headers,url,who,wire} hooks{close,start}
 capsule page exports{api=page.api,board=page.board} governs{} config{} hooks{}
-capsule page.api exports{answer=rpc.answer,phone.here=page.api/phone.here,phone.hush=page.api/phone.hush,phone.key=page.api/phone.key,phone.want=page.api/phone.want,plainRuns=rpc.plainRuns,stream=rpc.stream,thread.send=page.api/thread.send,thread.tell=page.api/thread.tell} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
-capsule page.board exports{drop=remoteData.drop,faults=remoteData.faults,grows=page.grows,invalidate=remoteData.invalidate,issues=page.issues,lines=page.lines,rows=page.rows,starts=page.starts,states=remoteData.states,threads=page.threads} governs{grows,issues,lines,rows,starts,threads} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
-capsule page.board.wire exports{answer=remoteData.answer,grows.ask=page.board.wire/grows.ask,grows=page.board.wire/grows,issues=page.board.wire/issues,lines.ask=page.board.wire/lines.ask,lines=page.board.wire/lines,plainRuns=remoteData.plainRuns,rows.ask=page.board.wire/rows.ask,rows=page.board.wire/rows,starts=page.board.wire/starts,stream=remoteData.stream,threads.ask=page.board.wire/threads.ask,threads=page.board.wire/threads} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule page.api exports{answer=rpc.answer,phone.here=page.api/phone.here,phone.hush=page.api/phone.hush,phone.key=page.api/phone.key,phone.want=page.api/phone.want,plainRuns=rpc.plainRuns,stream=rpc.stream,thread.pick=page.api/thread.pick,thread.send=page.api/thread.send,thread.tell=page.api/thread.tell} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule page.board exports{alarms=page.alarms,drop=remoteData.drop,faults=remoteData.faults,grows=page.grows,invalidate=remoteData.invalidate,issues=page.issues,lines=page.lines,rows=page.rows,starts=page.starts,states=remoteData.states,threads=page.threads} governs{alarms,grows,issues,lines,rows,starts,threads} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
+capsule page.board.wire exports{alarms=page.board.wire/alarms,answer=remoteData.answer,grows.ask=page.board.wire/grows.ask,grows=page.board.wire/grows,issues=page.board.wire/issues,lines.ask=page.board.wire/lines.ask,lines=page.board.wire/lines,plainRuns=remoteData.plainRuns,rows.ask=page.board.wire/rows.ask,rows=page.board.wire/rows,starts=page.board.wire/starts,stream=remoteData.stream,threads.ask=page.board.wire/threads.ask,threads=page.board.wire/threads} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule pageDoor exports{} governs{} config{path,socket} hooks{start}
 capsule papers exports{book=papers.book} governs{} config{dir} hooks{}
 capsule paste exports{take=paste.take} governs{} config{} hooks{}
@@ -909,14 +993,16 @@ capsule shelf exports{objects=shelf.objects} governs{} config{dir} hooks{}
 capsule sqlite exports{everything=sqlite.everything,limits=sqlite.limits,list=sqlite.list,queue=sqlite.queue,threads=sqlite.threads,timers=sqlite.timers} governs{} config{file} hooks{}
 capsule tab exports{held=tab.held} governs{} config{tell} hooks{start}
 capsule told exports{arrive=told.arrive,away=told.away,here=told.here,look=told.look,state=told.state,turnOff=told.turnOff,turnOn=told.turnOn} governs{} config{phone} hooks{}
-capsule tools exports{serve=tools.serve} governs{} config{agents,asks,find,offer,read,state,use,wish} hooks{}
+capsule tools exports{serve=tools.serve} governs{} config{agents,asks,find,later,offer,read,state,talk,use,wish} hooks{}
 capsule traces exports{} governs{} config{also,dir} hooks{close,start}
 capsule vault exports{carry=vault.carry,talk=vault.talk} governs{} config{git,home,objects,project,projects,store} hooks{start}
 capsule warm exports{round=warm.round} governs{} config{claude,codex,guests,needs,works} hooks{start}
 capsule wishes exports{asksOf=wishes.asksOf,listen=wishes.listen,listenAsk=wishes.listenAsk,tell=wishes.tell} governs{} config{} hooks{}
+hook alarms#start reads{} writes{} runs{alarms.look,stores.openBell} wraps{} uses{alarms.ear}
 hook api#start reads{} writes{} runs{?,api.allowed,api.match} wraps{} uses{}
 hook bridge#start reads{} writes{} runs{bridge.round,stores.openBell} wraps{} uses{}
-hook desk#start reads{} writes{page.issues.set} runs{desk.lookAgain} wraps{} uses{desk.ear}
+hook desk#start reads{} writes{page.issues.set} runs{desk.lookAgain,desk.seeAlarms} wraps{} uses{desk.ear}
+hook files#start reads{} writes{} runs{files.serve} wraps{} uses{}
 hook github#start reads{} writes{} runs{github.answer,github.no} wraps{} uses{}
 hook hand#start reads{} writes{hand.drafts.setMany,hand.seen.set} runs{} wraps{} uses{}
 hook harness#start reads{} writes{} runs{harness.callOutside,relay.round,stores.openBell} wraps{} uses{harness.calls,harness.crewEar}
@@ -926,6 +1012,7 @@ hook linkGate#start reads{} writes{} runs{?,linkGate.answer} wraps{} uses{}
 hook lock#start reads{} writes{} runs{} wraps{} uses{lock.held}
 hook messages#start reads{} writes{} runs{messages.round,stores.openBell} wraps{} uses{messages.ear}
 hook nats#start reads{} writes{} runs{nats.keep} wraps{} uses{}
+hook numbers#start reads{} writes{} runs{numbers.handOver} wraps{} uses{}
 hook otlp#close reads{} writes{} runs{otlp.flush} wraps{} uses{}
 hook otlp#start reads{} writes{} runs{otlp.flush} wraps{} uses{}
 hook phones#start reads{} writes{} runs{phones.ask,phones.signIn,phones.ways} wraps{} uses{}
@@ -939,6 +1026,7 @@ serve cmds/serve.ts#phone.here runs{messages.here} onStart{desk.signedIn} onSucc
 serve cmds/serve.ts#phone.hush runs{messages.hush} onStart{desk.signedIn} onSuccess{} onError{} onFinish{} retry{}
 serve cmds/serve.ts#phone.key runs{messages.key} onStart{desk.signedIn} onSuccess{} onError{} onFinish{} retry{}
 serve cmds/serve.ts#phone.want runs{desk.wantMessages} onStart{desk.signedIn} onSuccess{} onError{} onFinish{} retry{}
+serve cmds/serve.ts#thread.pick runs{desk.pick} onStart{desk.signedIn} onSuccess{} onError{} onFinish{} retry{}
 serve cmds/serve.ts#thread.send runs{desk.sendTask} onStart{desk.signedIn} onSuccess{} onError{} onFinish{} retry{}
 serve cmds/serve.ts#thread.tell runs{desk.tellThread} onStart{desk.signedIn} onSuccess{} onError{} onFinish{} retry{}
 copy .flatMap(||(past.wordsOf)) host.past tools.callRead
@@ -946,4 +1034,4 @@ copy if(cli.pathOf cli.call if(cli.print)) cli.hosts cli.phones
 outside . files{1} lines{37}
 outside docs files{10} lines{697}
 outside model files{16} lines{2107}
-outside tests files{59} lines{11432}
+outside tests files{62} lines{12409}

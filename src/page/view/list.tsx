@@ -6,7 +6,7 @@ import { groups, hand } from "@/page/hand";
 import { told } from "@/page/told";
 import { wayShape } from "@/ways";
 
-import { Go, Logo, Time, Why, Write } from "./parts";
+import { Files, Go, Logo, Time, When, Why, Write } from "./parts";
 
 // The first screen: what needs you comes first.
 
@@ -79,6 +79,8 @@ export function Start() {
               <span>{ways[0]?.name}</span>
             )}
           </span>
+          <Files to="" />
+          <When to="" />
           <Go name="Start" disabled={send.isPending} />
         </div>
       </Write>
@@ -121,6 +123,27 @@ function Issues() {
   ) : null;
 }
 
+/** What is wrong with Turnyard itself, and what you can do. */
+function Alarms() {
+  return (
+    <>
+      {(useData(board.alarms) ?? []).map(({ id, title, text, threads }) => (
+        <section key={id} className="alarm" aria-label={title}>
+          <b>{title}</b>
+          <p>{text}</p>
+          <p>
+            {threads.map((thread) => (
+              <Link key={thread} to="/t/$thread" params={{ thread }}>
+                {thread}
+              </Link>
+            ))}
+          </p>
+        </section>
+      ))}
+    </>
+  );
+}
+
 export function List() {
   const all = useData(groups);
   return (
@@ -130,6 +153,7 @@ export function List() {
         <Tell />
       </header>
       <main className="list">
+        <Alarms />
         {all?.length === 0 ? <p className="empty">Nothing here. Write the first task.</p> : null}
         {all?.map(({ name, rows }) => (
           <section key={name} aria-label={name} data-state={name}>

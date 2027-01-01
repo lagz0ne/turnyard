@@ -20,6 +20,7 @@ import { accounts } from "@/host/accounts";
 import { bases } from "@/host/bases";
 import { boxes } from "@/host/boxes";
 import { bwrap } from "@/host/bwrap";
+import { copies } from "@/host/copies";
 import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
@@ -37,6 +38,7 @@ import { linkClient } from "@/link/client";
 import { enter } from "@/link/enter";
 import { hub, hubGit } from "@/link/hub";
 import { linkKeys } from "@/link/keys";
+import { numbers } from "@/numbers";
 import { lock } from "@/stores/lock";
 import { memory } from "@/stores/memory";
 import { traces } from "@/traces";
@@ -80,9 +82,6 @@ await run(async ({ env, stdout, signal }) => {
     which: (name) => Bun.which(name, { PATH }),
   });
   const { url, name, key } = server;
-  const collects = createScope({ signal }).run(collector, {
-    input: { url: collectorUrl, headers: collectorHeaders, who: { version, name }, wire: fetch },
-  });
   const work = projects({ all: {} });
   const line = linkClient({
     url,
@@ -90,6 +89,16 @@ await run(async ({ env, stdout, signal }) => {
     wire: fetch,
     learn: work.learn,
     tell: (trouble) => stdout.write(`${trouble ?? `"${name}" works for ${url}.`}\n`),
+  });
+  const counts = numbers({ keep: line.counted });
+  const collects = createScope({ signal }).run(collector, {
+    input: {
+      url: collectorUrl,
+      headers: collectorHeaders,
+      who: { version, name },
+      wire: fetch,
+      count: counts.count,
+    },
   });
   const machine = { PATH, HOME, DOCKER_HOST };
   const tool = docker({ home, env: machine });
@@ -133,6 +142,7 @@ await run(async ({ env, stdout, signal }) => {
   });
   const gateDir = join(home, "gate");
   const wanted = wishes();
+  const between = hubGit({ url, git: place.git, store: place.store, project: work.find });
   const own = tools({
     agents: line.agents,
     wish: wanted.tell,
@@ -141,9 +151,10 @@ await run(async ({ env, stdout, signal }) => {
     state: line.state,
     read: line.read,
     offer: line.offer,
+    later: line.later,
+    talk: between.talk,
     use: line.use,
   });
-  const between = hubGit({ url, git: place.git, store: place.store, project: work.find });
   const origin = remote({
     home,
     project: work.find,
@@ -192,6 +203,12 @@ await run(async ({ env, stdout, signal }) => {
     save: safe.save,
     bring: safe.bring,
   });
+  const added = copies({
+    home,
+    project: work.find,
+    store: place.store,
+    talk: between.talk,
+  });
   const inside = boxes({
     ready: runner.ready,
     start: runner.start,
@@ -199,6 +216,7 @@ await run(async ({ env, stdout, signal }) => {
     door: gateDir,
     project: work.find,
     place: files.open,
+    given: added.folderOf,
     gate: watched.open,
     pick: payer.pick,
     way: watched.openWay,
@@ -230,6 +248,7 @@ await run(async ({ env, stdout, signal }) => {
     agents: [player.work, coder.work, other.work, third.work],
     save: files.save,
     bring: files.bring,
+    give: added.give,
     check: inside.check,
     listen: wanted.listen,
     next: line.next,
@@ -237,6 +256,7 @@ await run(async ({ env, stdout, signal }) => {
     read: line.read,
     says: line.says,
     grow: line.grow,
+    count: counts.count,
   });
   const looker = probe({
     name,
@@ -270,6 +290,7 @@ await run(async ({ env, stdout, signal }) => {
       traces({ dir: join(home, "traces"), also: collects.add }),
       work,
       line,
+      counts,
       tool,
       fast,
       place,
@@ -288,6 +309,7 @@ await run(async ({ env, stdout, signal }) => {
       watched,
       ground,
       safe,
+      added,
       files,
       inside,
       program,

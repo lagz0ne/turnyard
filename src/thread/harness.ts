@@ -1,6 +1,7 @@
 import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { countSlot } from "@/numbers/shape";
 import { serverName } from "@/stores/alone";
 import { openBell } from "@/stores/bell";
 import { limitsSlot, listSlot, liveSlot, queueSlot, threadsSlot, timersSlot } from "@/stores/slots";
@@ -23,19 +24,22 @@ import { machines, press, pressed } from "./looks";
 import { LEASE, REPAIR, SAVED, TAKES } from "./numbers";
 import { relayRound } from "./relay";
 import { saidShape } from "./said";
-import type {
-  Body,
-  Effect,
-  Input,
-  Line,
-  No,
-  Origin,
-  Rule,
-  Saved,
-  Task,
-  Thread,
-  Word,
+import {
+  type Body,
+  copiesShape,
+  type Effect,
+  type Input,
+  laterShape,
+  type Line,
+  type No,
+  type Origin,
+  type Rule,
+  type Saved,
+  type Task,
+  type Thread,
+  type Word,
 } from "./shapes";
+import { stuck } from "./stuck";
 import { homeOf, rowOf } from "./view";
 import { why } from "./why";
 
@@ -56,6 +60,7 @@ const newTask = z.object({
   text: z.optional(z.string()),
   how: z.optional(z.enum(["next", "now"])),
   notBefore: z.optional(z.number()),
+  files: z.optional(copiesShape),
   /** For a thread that is new. */
   project: z.optional(z.string()),
   agent: z.optional(z.string()),
@@ -65,6 +70,8 @@ const newTask = z.object({
   take: z.optional(z.string()),
   /** Makes a new thread that knows another one up to the end of this task. None: the last one. */
   branch: z.optional(z.object({ thread: z.string(), after: z.optional(z.string()) })),
+  /** The agent of the thread `by` wrote it. */
+  other: z.optional(z.boolean()),
   /** Strangers can write in this thread, and read its answers. */
   outside: z.optional(z.boolean()),
   /** How its agent works. */
@@ -250,9 +257,9 @@ const taskOf = operation({
   label: "harness.taskOf",
   input: newTask,
   run: (_, { input, clock }): Task => {
-    const { id, by, text = "", how = "next", notBefore, check: run } = input;
+    const { id, by, text = "", how = "next", notBefore, other, files, check: run } = input;
     const check = run === undefined ? undefined : { run };
-    return { id, by, text, how, at: clock.currentTimeMillis(), notBefore, check };
+    return { id, by, text, how, at: clock.currentTimeMillis(), notBefore, other, files, check };
   },
 });
 
@@ -296,6 +303,24 @@ export const send = operation({
   },
 });
 
+/** An agent goes on at a later time. None: the task is there. Or why not. You see this task in its thread, and can change or drop it. */
+export const later = operation({
+  label: "harness.later",
+  input: laterShape,
+  depends: { threads: threadsSlot.required, send },
+  run: async (
+    { threads, send },
+    { input: { thread, id, text, minutes }, clock },
+  ): Promise<string | undefined> => {
+    if (!(await threads.load(thread))) return `There is no thread "${thread}".`;
+
+    const notBefore = clock.currentTimeMillis() + minutes * 60_000;
+    const input = { thread, id, by: thread, other: true, text, notBefore };
+    const got = await send.run({ input });
+    return got.kind === "no" ? got.why : undefined;
+  },
+});
+
 /** Why this thread cannot have this account or this machine. None: it can. */
 const refusal = operation({
   label: "harness.refusal",
@@ -324,6 +349,18 @@ export const tell = operation({
   },
 });
 
+/** When a thread could start: after its last step, or after the time that it had to wait for. */
+const couldStart = operation({
+  label: "harness.couldStart",
+  input: z.object({ thread: z.string() }),
+  depends: { list: listSlot.required, threads: threadsSlot.required },
+  run: async ({ list, threads }, { input: { thread: id }, clock }) => {
+    const [row] = await list.find({ id });
+    const thread = await threads.load(id);
+    return Math.max(row?.at ?? clock.currentTimeMillis(), thread?.notBefore ?? 0);
+  },
+});
+
 /** Takes one thread for a host, when both are there: a thread and a free place. */
 const takeOne = operation({
   label: "harness.takeOne",
@@ -333,9 +370,11 @@ const takeOne = operation({
     limits: limitsSlot.required,
     lanesOf,
     change,
+    couldStart,
+    count: countSlot.required,
   },
   run: async (deps, { input: { host, most }, clock }): Promise<Thread | undefined> => {
-    const { queue, limits, lanesOf, change } = deps;
+    const { queue, limits, lanesOf, change, couldStart, count } = deps;
     const lanes = lanesOf.run({ input: { host } });
     while ((await limits.who(host)).length < most) {
       const id = await queue.take(lanes);
@@ -345,8 +384,13 @@ const takeOne = operation({
       const until = clock.currentTimeMillis() + LEASE;
       if (!(await limits.take({ name: host, who: id, until, most }))) return undefined;
 
+      const since = await couldStart.run({ input: { thread: id } });
       const got = await change.run({ input: { id, input: { kind: "take", host } } });
-      if (got.kind === "step") return got.thread;
+      if (got.kind === "step") {
+        const value = Math.max(0, clock.currentTimeMillis() - since);
+        count.run({ input: { name: "start", value } });
+        return got.thread;
+      }
       if (got.thread?.lease.host !== host) await limits.give({ name: host, who: id });
     }
     return undefined;
@@ -688,9 +732,12 @@ export const harness = capsule({
     choose: chooseSlot.required,
     /** The name of this server: only one of them looks for work that got lost. */
     server: serverName.required,
+    /** Counts how well it goes. */
+    count: countSlot.required,
   },
   exports: {
     send,
+    later,
     tell,
     read,
     state,
@@ -709,6 +756,7 @@ export const harness = capsule({
     pressed,
     machines,
     press,
+    stuck,
   },
   hooks: {
     async start({ load, run, settle, next, closing, log, defer }) {

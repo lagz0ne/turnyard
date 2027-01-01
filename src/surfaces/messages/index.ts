@@ -8,7 +8,7 @@ import { mailboxShape } from "@/surfaces/mailbox";
 import { ROWS } from "@/thread/hint";
 
 import { changeKept, readKept } from "./kept";
-import { findNews, findSlot, type News, readSlot, stateSlot } from "./news";
+import { alarmsSlot, findNews, findSlot, type News, readSlot, stateSlot } from "./news";
 import { sendNote, url, wire } from "./send";
 
 // Messages to your phone. A thread that needs you, or has no more work, tells you once: on the page
@@ -137,10 +137,11 @@ const hush = operation({
   },
 });
 
-/** Where you are: you see this thread, you are on another page, or you are away. */
+/** Where you are: you see this thread, you are on another page, or you are away. With no thread, you
+ * see it only in the list. */
 const whereYouAre = operation({
   label: "messages.whereYouAre",
-  input: z.object({ thread: z.string() }),
+  input: z.object({ thread: z.optional(z.string()) }),
   depends: { pages },
   run: ({ pages }, { input: { thread }, clock }) => {
     const now = clock.currentTimeMillis();
@@ -163,13 +164,8 @@ const tellPhones = operation({
     const kept = await readKept.run();
     if (!kept) return true;
 
-    const { thread, n, at, title, text, kind } = news;
-    const note = {
-      id: `${thread} ${n}`,
-      thread,
-      title: kind === "asks" ? title : `Done: ${title}`,
-      text,
-    };
+    const { key, thread, n, at, title, text } = news;
+    const note = { id: `${key} ${n}`, thread, title, text };
     const all = await Promise.all(
       kept.boxes
         .filter((box) => box.at < at)
@@ -197,7 +193,7 @@ const handle = operation({
 
     await changeKept.run({
       input: {
-        change: (kept) => ({ ...kept, told: { ...kept.told, [news.thread]: news.n } }),
+        change: (kept) => ({ ...kept, told: { ...kept.told, [news.key]: news.n } }),
       },
     });
     return AGAIN;
@@ -241,6 +237,8 @@ export const messages = capsule({
     read: readSlot.required,
     live: liveSlot.required,
     phones: phonesSlot.required,
+    /** What is wrong with Turnyard itself. */
+    alarms: alarmsSlot.required,
     limits: limitsSlot.required,
     /** The name of this server: only one of them tells your phone. */
     server: serverName.required,

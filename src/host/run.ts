@@ -1,8 +1,10 @@
 import { operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { countSlot } from "@/numbers/shape";
 import type { Grown } from "@/thread/hint";
-import type { Body, Call, Joined, Saved, Thread } from "@/thread/shapes";
+import { WHOLE } from "@/thread/numbers";
+import type { Body, Call, Joined, Saved, Task, Thread } from "@/thread/shapes";
 import { checkOf } from "@/thread/view";
 
 import { agentSlot, type Heard, type Said, type Talk } from "./agent";
@@ -34,6 +36,11 @@ export const checkSlot = tag<
   >
 >({ label: "host.check" });
 
+/** Puts the files that a person added where the agent can read them. */
+export const giveSlot = tag<Operation.Handle<Promise<void>, { thread: Thread; task: Task }>>({
+  label: "host.give",
+});
+
 /** From now on, this run hears what its container wants. It answers a stop. */
 export const listenSlot = tag<Operation.Handle<() => void, { thread: string; hears: Hears }>>({
   label: "host.listen",
@@ -60,11 +67,13 @@ const startAgent = operation({
 const hear = operation({
   label: "run.hear",
   input: z.object({ lease: z.custom<Lease>(), after: z.number() }),
-  depends: { linesAfter },
-  run: async ({ linesAfter }, { input: { lease, after } }) => {
+  depends: { linesAfter, give: giveSlot.required },
+  run: async ({ linesAfter, give }, { input: { lease, after } }) => {
     await lease.when((thread) => !thread.turn?.effect);
     for (const task of lease.thread().waiting) {
-      if (task.how === "now") await lease.say({ kind: "took", task: task.id });
+      if (task.how !== "now") continue;
+      await give.run({ input: { thread: lease.thread(), task } });
+      await lease.say({ kind: "took", task: task.id });
     }
 
     const heard: Heard = { words: [] };
@@ -99,13 +108,17 @@ const whyOf = operation({
 const trySave = operation({
   label: "run.trySave",
   input: z.object({ thread: z.custom<Thread>(), done: z.boolean() }),
-  depends: { save: saveSlot.required },
-  run: async ({ save }, { input: { thread, done }, clock }) => {
+  depends: { save: saveSlot.required, count: countSlot.required },
+  run: async ({ save, count }, { input: { thread, done }, clock }) => {
     // A task that brought work in is done: from now on both threads have it.
     const also = done ? thread.turn?.task.from?.save : undefined;
     for (let left = 2; ; left -= 1) {
+      const began = clock.currentTimeMillis();
       const got = await save.settle({ input: { thread, also } });
-      if (got.status === "success") return got.value;
+      if (got.status === "success") {
+        count.run({ input: { name: "save", value: clock.currentTimeMillis() - began } });
+        return got.value;
+      }
       if (left === 0) throw got.status === "failed" ? got.error : got.reason;
 
       await clock.sleep(1000);
@@ -143,13 +156,61 @@ const passOn = operation({
   },
 });
 
+/** Since when it talks with the agent, and if that said no word yet. Then the text that grows now, and
+ * when the pages got all of it. */
+type Talked = { readonly began: number; silent: boolean; text: string; told: number };
+
+/** Counts the first word of a run, and its tokens. */
+const countSaid = operation({
+  label: "run.countSaid",
+  input: z.object({ said: z.custom<Said>(), talked: z.custom<Talked>() }),
+  depends: { count: countSlot.required },
+  run: ({ count }, { input: { said, talked }, clock }) => {
+    if (said.kind === "used") {
+      const { fresh, written, cached, out } = said;
+      count.run({ input: { name: "read", value: fresh + written + cached } });
+      count.run({ input: { name: "cached", value: cached } });
+      count.run({ input: { name: "wrote", value: out } });
+    }
+    if (!talked.silent || !["grow", "text", "end"].includes(said.kind)) return;
+
+    talked.silent = false;
+    count.run({ input: { name: "first", value: clock.currentTimeMillis() - talked.began } });
+  },
+});
+
+/** Text grows, or the agent does something else. */
+const passGrown = operation({
+  label: "run.passGrown",
+  input: z.object({
+    thread: z.string(),
+    said: z.custom<Extract<Said, { kind: "grow" | "now" }>>(),
+    talked: z.custom<Talked>(),
+  }),
+  depends: { grow: growSlot.required },
+  run: async ({ grow }, { input: { thread, said, talked }, clock }) => {
+    if (said.kind === "now") {
+      await grow.settle({ input: { all: [{ thread, text: "", now: said.text }] } });
+      return;
+    }
+
+    talked.text += said.text;
+    const isTime = clock.currentTimeMillis() - talked.told >= WHOLE;
+    if (isTime) talked.told = clock.currentTimeMillis();
+    const whole = isTime ? talked.text : undefined;
+    await grow.settle({ input: { all: [{ thread, text: said.text, whole }] } });
+  },
+});
+
 /** Talks with the agent until it has said its last word. None: the lease is over. */
 const talkWith = operation({
   label: "run.talkWith",
   input: z.object({ lease: z.custom<Lease>(), talk: z.custom<Talk>(), trace: z.string() }),
-  depends: { hear, passOn, grow: growSlot.required },
-  run: async (deps, { input: { lease, talk, trace } }): Promise<Last | undefined> => {
-    const { hear, passOn, grow } = deps;
+  depends: { hear, passOn, passGrown, countSaid },
+  run: async (deps, { input: { lease, talk, trace }, clock }): Promise<Last | undefined> => {
+    const { hear, passOn, passGrown, countSaid } = deps;
+    const began = clock.currentTimeMillis();
+    const talked = { began, silent: true, text: "", told: began };
 
     let { last: after } = lease.thread();
     let heard: Heard = { words: [] };
@@ -159,6 +220,7 @@ const talkWith = operation({
       const { done, value: said } = await talk.next(heard);
       if (lease.over.aborted) return undefined;
       if (done) return { kind: "fault", why: "The agent stopped and did not say why." };
+      countSaid.run({ input: { said, talked } });
 
       switch (said.kind) {
         case "ask":
@@ -166,11 +228,8 @@ const talkWith = operation({
         case "end":
           return said;
         case "grow":
-          await grow.settle({ input: { all: [{ thread: id, text: said.text }] } });
-          heard = { words: [] };
-          continue;
         case "now":
-          await grow.settle({ input: { all: [{ thread: id, text: "", now: said.text }] } });
+          await passGrown.run({ input: { thread: id, said, talked } });
           heard = { words: [] };
           continue;
         case "used":
@@ -182,8 +241,11 @@ const talkWith = operation({
           hears = true;
           await passOn.run({ input: { lease, said, trace } });
           break;
-        case "session":
         case "text":
+          talked.text = "";
+          await passOn.run({ input: { lease, said, trace } });
+          break;
+        case "session":
         case "did":
         case "work":
         case "summary":
@@ -204,10 +266,10 @@ type Join = Extract<Body, { kind: "joined" }>;
 const bringIn = operation({
   label: "run.bringIn",
   input: z.object({ lease: z.custom<Lease>(), from: z.string() }),
-  depends: { bring: bringSlot.required, linesAfter },
+  depends: { bring: bringSlot.required, linesAfter, count: countSlot.required },
   run: async (
-    { bring, linesAfter },
-    { input: { lease, from } },
+    { bring, linesAfter, count },
+    { input: { lease, from }, clock },
   ): Promise<Pick<Join, "files" | "both">> => {
     const thread = lease.thread();
     const after = (thread.turn?.from ?? 1) - 1;
@@ -215,7 +277,9 @@ const bringIn = operation({
     const had = lines.map((line) => line.body).find((body): body is Join => body.kind === "joined");
     if (had) return had;
 
+    const began = clock.currentTimeMillis();
     const { files, both, saved } = await bring.run({ input: { thread, from } });
+    count.run({ input: { name: "take", value: clock.currentTimeMillis() - began } });
     if (saved) await lease.say({ kind: "saved", ...saved });
     await lease.say({ kind: "joined", files, both });
     return { files, both };
@@ -300,11 +364,13 @@ const workWith = operation({
     startAgent,
     talkWith,
     wishFor,
+    give: giveSlot.required,
     listen: listenSlot.required,
   },
   run: async (deps, { input: { lease, trace } }) => {
-    const { bringIn, mayStart, startAgent, talkWith, wishFor, listen } = deps;
-    const { from } = lease.thread().turn?.task ?? {};
+    const { bringIn, mayStart, startAgent, talkWith, wishFor, give, listen } = deps;
+    const task = lease.thread().turn?.task;
+    const from = task?.from;
     if (from) {
       const { files, both } = await bringIn.run({ input: { lease, from: from.save } });
       if (from.alone && !both.length) {
@@ -314,6 +380,8 @@ const workWith = operation({
     }
 
     if (!(await mayStart.run({ input: { lease } }))) return undefined;
+
+    if (task) await give.run({ input: { thread: lease.thread(), task } });
 
     // One after the other: a thread has one open call.
     let last: Promise<unknown> = Promise.resolve();

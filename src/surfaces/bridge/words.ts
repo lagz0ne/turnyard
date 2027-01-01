@@ -1,6 +1,7 @@
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { flat } from "@/parts";
 import type { Question } from "@/thread/shapes";
 
 import type { Comment } from "./hub";
@@ -98,10 +99,10 @@ export const questionText = operation({
 export const endText = operation({
   label: "bridge.endText",
   input: z.object({ end: z.string(), text: z.string() }),
-  depends: { calm },
-  run: ({ calm }, { input: { end, text } }) => {
+  depends: { calm, flat },
+  run: ({ calm, flat }, { input: { end, text } }) => {
     if (end !== "done") return `This task is over: ${end}.`;
-    return calm.run({ input: text }) || "Done.";
+    return calm.run({ input: flat.run({ input: { text } }) }) || "Done.";
   },
 });
 

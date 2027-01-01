@@ -9,6 +9,8 @@ import {
 } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import type { Alarm } from "@/alarms/shape";
+import { piecesOf, taskOf } from "@/parts";
 import type { Live, Row } from "@/stores/slots";
 import type { Mailbox } from "@/surfaces/mailbox";
 import type { Changed } from "@/thread/change";
@@ -19,12 +21,14 @@ import { childrenOf, goesTo } from "@/thread/view";
 import { inWay } from "@/ways";
 
 import {
+  alarms,
   api,
   board,
   grows,
   issues,
   type LineView,
   PAGE,
+  pickId,
   type RowView,
   type Said,
   type Start,
@@ -92,6 +96,8 @@ const usual = tag<string>({ label: "desk.usual" });
 const startsSlot = tag<
   Op<Promise<readonly { agent: string; accounts: string[] }[]>, { project: string }>
 >({ label: "desk.starts" });
+
+const alarmsSlot = tag<Op<Promise<readonly Alarm[]>, void>>({ label: "desk.alarms" });
 
 const withIssues = tag<boolean>({ label: "desk.issues" });
 
@@ -254,6 +260,44 @@ const tell = operation({
   },
 });
 
+/** The part that somebody used. None: there is no such part in this line. */
+const partIn = operation({
+  label: "desk.partIn",
+  input: z.object({ thread: z.string(), line: z.number(), at: z.number() }),
+  depends: { read: readSlot.required, piecesOf },
+  run: async ({ read, piecesOf }, { input: { thread, line, at } }) => {
+    const [found] = await read.run({ input: { thread, after: line - 1, most: 1 } });
+    if (found?.body.kind !== "text" && found?.body.kind !== "close") return undefined;
+
+    return piecesOf
+      .run({ input: { text: found.body.text } })
+      .flatMap((piece) => (piece.kind === "choice" || piece.kind === "form" ? [piece] : []))
+      .find((part) => part.at === at);
+  },
+});
+
+/** What you said with a part is the next task. */
+const pick = operation({
+  label: "desk.pick",
+  input: api["thread.pick"].input,
+  depends: { send: sendSlot.required, viewer: viewer.required, said, partIn, taskOf },
+  run: async (
+    { send, viewer, said, partIn, taskOf },
+    { input: { thread, line, at, values } },
+  ): Promise<Said> => {
+    const part = await partIn.run({ input: { thread, line, at } });
+    if (!part) return { kind: "no", why: "This is not there any more." };
+
+    const made = taskOf.run({ input: { part, values } });
+    if (made.kind === "wrong") return { kind: "no", why: "Fill in each field." };
+
+    const id = pickId.parse({ line, at });
+    const got = await send.run({ input: { thread, id, text: made.text, by: viewer.name } });
+    if (got.kind === "same") return { kind: "no", why: "You used this already." };
+    return said.run({ input: got });
+  },
+});
+
 /** The phone that asks wants messages. */
 const want = operation({
   label: "desk.wantMessages",
@@ -267,9 +311,18 @@ const grew = operation({
   label: "desk.grew",
   input: grownShape,
   depends: { grows: grows.controller },
-  run: ({ grows }, { input: { thread, text, now = "" } }) => {
+  run: ({ grows }, { input: { thread, text, whole, now = "" } }) => {
     const { text: had = "" } = grows.of({ thread }).get() ?? {};
-    grows.set({ thread, text: had + text, now });
+    grows.set({ thread, text: whole ?? had + text, now });
+  },
+});
+
+/** What is wrong with Turnyard now. */
+const seeAlarms = operation({
+  label: "desk.seeAlarms",
+  depends: { all: alarmsSlot.required, alarms: alarms.controller },
+  run: async ({ all, alarms }) => {
+    alarms.set(await all.run());
   },
 });
 
@@ -277,9 +330,12 @@ const grew = operation({
 const heard = operation({
   label: "desk.heard",
   input: hintShape,
-  depends: { old: board.invalidate, grows: grows.controller, grew },
-  run: async ({ old, grows, grew }, { input }: { input: Hint }) => {
+  depends: { old: board.invalidate, grows: grows.controller, grew, seeAlarms },
+  run: async ({ old, grows, grew, seeAlarms }, { input }: { input: Hint }) => {
     switch (input.kind) {
+      case "alarms":
+        await seeAlarms.run();
+        return;
       case "row":
         await old.run({ input: { rows: { id: input.thread } } });
         return;
@@ -305,9 +361,10 @@ const heard = operation({
 /** Some words got lost: each page reads again what it shows. */
 const allOld = operation({
   label: "desk.allOld",
-  depends: { old: board.invalidate, lookAgain },
-  run: async ({ old, lookAgain }) => {
-    await Promise.all([old.run({ input: { rows: {}, threads: {}, lines: {} } }), lookAgain.run()]);
+  depends: { old: board.invalidate, lookAgain, seeAlarms },
+  run: async ({ old, lookAgain, seeAlarms }) => {
+    const parts = { rows: {}, threads: {}, lines: {} };
+    await Promise.all([old.run({ input: parts }), lookAgain.run(), seeAlarms.run()]);
   },
 });
 
@@ -345,12 +402,15 @@ export const desk = capsule({
     /** What the machines of a project can run. */
     starts: startsSlot.required,
     issues: withIssues.required,
+    alarms: alarmsSlot.required,
   },
-  exports: { signedIn, loadRows, loadThreads, loadLines, send, tell, want },
+  exports: { signedIn, loadRows, loadThreads, loadLines, send, tell, pick, want },
   hooks: {
     async start({ next, load, run, config }) {
       const words = { role: "worker", explain: "Says what changed to the pages" } as const;
       await run(lookAgain, {}, words);
+      await run(seeAlarms, {}, words);
+
       load(issues, words).set(config.issues);
       await load(ear, words);
       return next();

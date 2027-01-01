@@ -2,11 +2,12 @@ import { z } from "zod/mini";
 
 import { projectShape } from "@/host/projects";
 import { offerShape } from "@/mediator/shapes";
+import { sumsShape } from "@/numbers/shape";
 import { rowShape } from "@/stores/slots";
 import { factShape } from "@/thread/crew";
 import { askShape } from "@/thread/harness";
 import { grownShape } from "@/thread/hint";
-import { lineShape, savedShape, threadShape, wordShape } from "@/thread/shapes";
+import { laterShape, lineShape, savedShape, threadShape, wordShape } from "@/thread/shapes";
 
 // What a machine and its server say to each other, as JSON over HTTPS. The machine asks, always.
 // The server never calls it, so the machine needs no open port.
@@ -51,13 +52,16 @@ export const asks = {
       }),
     ]),
   }),
-  grow: z.object({ all: z.array(grownShape) }),
+  /** `took`: so long the piece before this one was on its way. */
+  grow: z.object({ all: z.array(grownShape), took: z.optional(z.number()) }),
   looked: z.object({ facts: z.array(factShape), press: z.number() }),
+  counted: z.object({ sums: sumsShape }),
   pressed: z.object({ after: z.number() }),
   state: z.object(inThread),
   find: z.object({ project: z.string() }),
   agents: z.object({ project: z.string() }),
   offer: z.object({ project: z.string() }),
+  later: laterShape,
   use: z.object({
     project: z.string(),
     name: z.string(),
@@ -80,6 +84,9 @@ export const nextAnswer = z.discriminatedUnion("kind", [
   /** None, when nobody waits. */
   z.object({ kind: z.literal("threads"), threads: z.array(threadShape) }),
 ]);
+
+/** Why it cannot be. None: the task is there. */
+export const laterAnswer = z.object({ why: z.optional(z.string()) });
 
 export const threadAnswer = z.object({ thread: z.optional(threadShape) });
 

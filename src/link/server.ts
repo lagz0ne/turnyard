@@ -4,11 +4,12 @@ import { z } from "zod/mini";
 
 import type { Projects } from "@/host/projects";
 import type { Offer, Used } from "@/mediator/shapes";
+import { countSlot, type Sums } from "@/numbers/shape";
 import type { Row } from "@/stores/slots";
 import type { Fact } from "@/thread/crew";
 import type { Ask, HostHears, HostSays } from "@/thread/harness";
 import type { Grown } from "@/thread/hint";
-import type { Line, Thread } from "@/thread/shapes";
+import type { Later, Line, Thread } from "@/thread/shapes";
 import { homeOf } from "@/thread/view";
 
 import {
@@ -59,6 +60,8 @@ const saysSlot = tag<Op<Promise<HostHears>, { thread: string; host: string; says
 
 const growSlot = tag<Op<Promise<void>, { all: Grown[] }>>({ label: "link.grow" });
 
+const laterSlot = tag<Op<Promise<string | undefined>, Later>>({ label: "link.later" });
+
 const worksOnSlot = tag<Op<Promise<readonly string[]>, { host: string }>>({
   label: "link.worksOn",
 });
@@ -66,6 +69,8 @@ const worksOnSlot = tag<Op<Promise<readonly string[]>, { host: string }>>({
 const lookedSlot = tag<Op<Promise<void>, { host: string; facts: Fact[]; press: number }>>({
   label: "link.looked",
 });
+
+const countedSlot = tag<Op<Promise<void>, { sums: Sums }>>({ label: "link.counted" });
 
 const pressedSlot = tag<
   Op<Promise<number>, { host: string; after: number; most: number; until: AbortSignal }>
@@ -199,9 +204,10 @@ const says = operation({
 const grow = operation({
   label: "link.callGrow",
   input: asked,
-  depends: { worksOn: worksOnSlot.required, grow: growSlot.required },
-  run: async ({ worksOn, grow }, { input: { host, body } }) => {
-    const { all } = asks.grow.parse(body);
+  depends: { worksOn: worksOnSlot.required, grow: growSlot.required, count: countSlot.required },
+  run: async ({ worksOn, grow, count }, { input: { host, body } }) => {
+    const { all, took } = asks.grow.parse(body);
+    if (took !== undefined) count.run({ input: { name: "delay", value: took } });
     const here = new Set(await worksOn.run({ input: { host } }));
     await grow.run({ input: { all: all.filter(({ thread }) => here.has(thread)) } });
     return Response.json({});
@@ -214,6 +220,17 @@ const looked = operation({
   depends: { looked: lookedSlot.required },
   run: async ({ looked }, { input: { host, body } }) => {
     await looked.run({ input: { ...asks.looked.parse(body), host } });
+    return Response.json({});
+  },
+});
+
+/** The numbers of a machine. */
+const counted = operation({
+  label: "link.callCounted",
+  input: asked,
+  depends: { counted: countedSlot.required },
+  run: async ({ counted }, { input: { body } }) => {
+    await counted.run({ input: asks.counted.parse(body) });
     return Response.json({});
   },
 });
@@ -273,6 +290,21 @@ const offer = operation({
   },
 });
 
+/** An agent there goes on at a later time. */
+const later = operation({
+  label: "link.callLater",
+  input: asked,
+  depends: { worksOn: worksOnSlot.required, later: laterSlot.required },
+  run: async ({ worksOn, later }, { input: { host, body } }) => {
+    const input = asks.later.parse(body);
+    const here = await worksOn.run({ input: { host } });
+    const why = here.includes(input.thread)
+      ? await later.run({ input })
+      : "This machine does not work on this thread.";
+    return Response.json({ why });
+  },
+});
+
 const use = operation({
   label: "link.callUse",
   input: asked,
@@ -292,11 +324,13 @@ const calls: Readonly<Record<Call, Op<Promise<Response>, Asked>>> = {
   says,
   grow,
   looked,
+  counted,
   pressed,
   state,
   find,
   agents,
   offer,
+  later,
   use,
 };
 
@@ -440,12 +474,16 @@ export const linkServer = capsule({
     /** The threads that a machine works on. */
     worksOn: worksOnSlot.required,
     looked: lookedSlot.required,
+    /** The numbers of a machine, and one of ours about the line to it. */
+    counted: countedSlot.required,
+    count: countSlot.required,
     pressed: pressedSlot.required,
     state: stateSlot.required,
     find: findSlot.required,
     agents: agentsSlot.required,
     /** The tools of other servers. */
     offer: offerSlot.required,
+    later: laterSlot.required,
     use: useSlot.required,
     git: gitSlot.required,
   },

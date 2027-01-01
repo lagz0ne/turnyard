@@ -1,11 +1,12 @@
 import { operation, resource, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { countSlot } from "@/numbers/shape";
 import { ringNear } from "@/stores/bell";
 import { limitsSlot, liveSlot, threadsSlot } from "@/stores/slots";
 
 import { decide } from "./decide";
-import { tellAll } from "./hint";
+import { ENDS, tellAll } from "./hint";
 import type { Effect, Input, Step, Thread } from "./shapes";
 import { atRest } from "./view";
 
@@ -39,9 +40,18 @@ export type Changed =
 const after = operation({
   label: "harness.after",
   input: z.object({ before: z.optional(z.custom<Thread>()), step: z.custom<Step>() }),
-  depends: { live: liveSlot.required, limits: limitsSlot.required, calls, news, tellAll, ringNear },
-  run: async ({ live, limits, calls, news, tellAll, ringNear }, { input: { before, step } }) => {
-    const { thread, act, tell } = step;
+  depends: {
+    live: liveSlot.required,
+    limits: limitsSlot.required,
+    count: countSlot.required,
+    calls,
+    news,
+    tellAll,
+    ringNear,
+  },
+  run: async (deps, { input: { before, step } }) => {
+    const { live, limits, count, calls, news, tellAll, ringNear } = deps;
+    const { thread, act, tell, lines } = step;
     const host = before?.lease.host;
     if (act) {
       calls.push({ thread: thread.id, effect: act });
@@ -50,6 +60,9 @@ const after = operation({
     if (host !== undefined && thread.lease.host === undefined) {
       await limits.give({ name: host, who: thread.id });
       await live.say("work", "");
+      const broke = lines.some(({ body }) => body.kind === "fault");
+      count.run({ input: { name: "broke", value: Number(broke) } });
+      await live.say(ENDS, JSON.stringify({ thread: thread.id, broke }));
     }
 
     await live.say(`thread ${thread.id}`, "");
