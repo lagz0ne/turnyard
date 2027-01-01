@@ -164,6 +164,17 @@ gate.refuse value writes{}
 gate.sendOn value writes{}
 gate.signed value writes{}
 gate.tunnel value writes{}
+github.answer value writes{}
+github.ask value writes{}
+github.back value writes{}
+github.leave value writes{}
+github.made value writes{}
+github.makeApp value writes{}
+github.no value writes{}
+github.read value writes{}
+github.returned value writes{}
+github.start value writes{}
+github.write value writes{}
 hand.change value writes{hand.drafts}
 hand.clear value writes{hand.drafts}
 hand.copy value writes{}
@@ -241,8 +252,8 @@ kit.parts value writes{}
 kit.place value writes{}
 lease.isMine value writes{}
 lease.open value writes{}
+phones.admit value writes{}
 phones.ask value writes{}
-phones.enter value writes{}
 phones.forget value writes{}
 phones.hashOf value writes{}
 phones.invite value writes{}
@@ -251,6 +262,7 @@ phones.list value writes{}
 phones.paper value writes{}
 phones.read value writes{}
 phones.signIn value writes{}
+phones.ways value writes{}
 phones.write value writes{}
 probe.askPart value writes{}
 probe.factOf value writes{}

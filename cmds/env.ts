@@ -11,6 +11,8 @@ export const envShape = z.object({
   TURNYARD_PORT: z._default(z.coerce.number(), 4717),
   /** The address of the page as your phone sees it, such as `https://box.tail1234.ts.net`. */
   TURNYARD_PUBLIC: z.optional(z.url({ protocol: /^https?$/ })),
+  /** The only GitHub account that can sign in to the page. None: only links of `turnyard phone`. */
+  TURNYARD_GITHUB: z.optional(z.string().check(z.regex(/^[a-z\d](-?[a-z\d])*$/i))),
   /** How many agents can work at the same time. */
   TURNYARD_PLACES: z._default(z.coerce.number(), PLACES),
   /** The agent of a thread, when the task does not name one: `claude` or `script`. */

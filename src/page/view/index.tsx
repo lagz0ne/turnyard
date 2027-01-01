@@ -17,9 +17,10 @@ function Frame() {
     return (
       <main className="out">
         <title>Turnyard</title>
-        <h1>Sign in</h1>
-        <p>Run this where Turnyard runs, and open its link here:</p>
-        <pre>turnyard phone "my phone"</pre>
+        <h1>Turnyard</h1>
+        <form action="/in">
+          <button className="main">Sign in</button>
+        </form>
       </main>
     );
   }

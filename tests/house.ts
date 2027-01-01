@@ -27,6 +27,7 @@ import { desk } from "@/page/desk";
 import { memory } from "@/stores/memory";
 import { api } from "@/surfaces/api";
 import { cli } from "@/surfaces/cli";
+import { github } from "@/surfaces/github";
 import { pageDoor } from "@/surfaces/page-door";
 import { phones } from "@/surfaces/phones";
 import { harness } from "@/thread/harness";
@@ -68,6 +69,28 @@ const makePaper = () => {
   };
 };
 
+/** Who can sign in with GitHub, and the GitHub to ask. */
+type Github = { person: string; hub: { url: string; wire: typeof fetch } };
+
+/** The ways to sign in to the page. */
+const makeDoors = (home: string, by?: Github) => {
+  const url = "http://127.0.0.1";
+  const doors = phones({ file: join(home, "phones.json"), url, github: Boolean(by) });
+  if (!by) return { doors, people: [] };
+
+  const people = github({
+    file: join(home, "github.json"),
+    url,
+    person: by.person,
+    site: by.hub.url,
+    api: by.hub.url,
+    wire: by.hub.wire,
+    admit: doors.admit,
+    paper: doors.paper,
+  });
+  return { doors, people: [people] };
+};
+
 export const makeHouse = async (
   options: {
     rule?: Rule;
@@ -89,6 +112,7 @@ export const makeHouse = async (
     slowWords?: number;
     /** What the command `docker` gets, in place of the real one. */
     docker?: Record<string, string>;
+    github?: Github;
   } = {},
 ) => {
   const provider = providerOf(options);
@@ -183,7 +207,7 @@ export const makeHouse = async (
     looked: core.hostLooked,
     pressed: core.pressed,
   });
-  const doors = phones({ file: join(home, "phones.json"), url: "http://127.0.0.1" });
+  const { doors, people } = makeDoors(home, options.github);
   const table = desk({
     send: core.send,
     tell: core.tell,
@@ -214,6 +238,7 @@ export const makeHouse = async (
     socket,
     table,
     doors,
+    ...people,
   ];
   const calls = api({
     key: KEY,
@@ -234,8 +259,18 @@ export const makeHouse = async (
     port: 0,
     hostname: "127.0.0.1",
     websocket: front,
-    handlers: [doors, calls],
-    paths: ["/in", "/threads", "/threads/*", "/hosts", "/hosts/*", "/phones", "/phones/*"],
+    handlers: [doors, ...people, calls],
+    paths: [
+      "/in",
+      "/github",
+      "/github/*",
+      "/threads",
+      "/threads/*",
+      "/hosts",
+      "/hosts/*",
+      "/phones",
+      "/phones/*",
+    ],
     stdout: { write: () => true },
   });
   const seen = exits({ file: process.env.TINKER_EXITS });

@@ -19,6 +19,7 @@ const env = {
   TURNYARD_HOME: home,
   TURNYARD_PORT: "4721",
   TURNYARD_PUBLIC: url,
+  TURNYARD_GITHUB: "lagz0ne",
   USER: "you",
 };
 
@@ -78,6 +79,9 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   await page.goto(url);
   await shows("Sign in");
   await look(page, "signed-out");
+  await press("Sign in");
+  await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
+  await look(page, "ways");
   const { link } = JSON.parse(await call("phone", "my phone", "--json"));
   await page.goto(link);
   await look(page, "link");

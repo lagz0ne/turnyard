@@ -156,6 +156,24 @@ Scan the picture with the camera. The link works once, in the next 10 minutes. T
 - Words from an agent never run as code in the page, and it loads no picture from outside.
 - It sends no message to your phone yet. You must open it.
 
+## Put it on a public address
+
+Without Tailscale you can give the page an address of your own, such as `turnyard.example.com`. Then you sign in with GitHub, and only your account gets in:
+
+```sh
+TURNYARD_PUBLIC=https://turnyard.example.com \
+TURNYARD_GITHUB=<your GitHub name> \
+  turnyard serve
+```
+
+Send that address to port 4717 of this machine, over HTTPS, with WebSockets. A [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) or a proxy such as Caddy does this.
+
+- **The first time,** tap "Make it on GitHub". GitHub makes a small app in your account, and sends you back. You copy no secret. The app can read nothing of yours.
+- **Nobody can be faster than you.** The server takes the app only when your account made it. Later it lets in only your account, also when somebody takes your old name.
+- **Start again:** delete `github.json` in `~/.turnyard`, and the app in the [settings of GitHub](https://github.com/settings/apps).
+- The API is at the same address. It needs the key of the server for each call.
+- Who is signed in can start agents on this machine. So turn on two-factor sign-in at GitHub.
+
 ## Work moves between threads
 
 After each run, the host saves the files of the thread as a Git commit of its own. Your branch and your commits do not change.
@@ -187,6 +205,7 @@ turnyard branch shop-1 shop-3 \
 | `TURNYARD_HOME`                | The folder for all data.                                     | `~/.turnyard`      |
 | `TURNYARD_PORT`                | The port, only on this machine.                              | 4717               |
 | `TURNYARD_PUBLIC`              | The address of the page, if you open it from another device. | only this machine  |
+| `TURNYARD_GITHUB`              | The one GitHub account that can sign in to the page.         | only links         |
 | `TURNYARD_PLACES`              | How many agents work at once.                                | 3                  |
 | `TURNYARD_AGENT`               | `claude` or `script`, for a thread that names no agent.      | `script`           |
 | `TURNYARD_CLAUDE_MODEL`        | The model of Claude Code.                                    | its own choice     |
@@ -202,7 +221,7 @@ The server reads `turnyard.json` when it starts. It makes a key in `key`, in its
 - `src/agents/`: Claude Code, and the script.
 - `image/`: what an agent finds in its container.
 - `src/page/`: the page: what it shows, and what it can do.
-- `src/surfaces/`: the API, the command line, and the sign-in of phones.
+- `src/surfaces/`: the API, the command line, and the sign-in of phones and with GitHub.
 - `cmds/`: the start files. Only they name a store, an agent or a surface.
 - `model/`: runs `decide` in each order of events, with proofs.
 - `docs/page/`: makes the page of the spec: `bun docs/page/build.ts`.

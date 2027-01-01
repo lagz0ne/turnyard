@@ -28,6 +28,7 @@ import { lock } from "@/stores/lock";
 import { memory } from "@/stores/memory";
 import { sqlite } from "@/stores/sqlite";
 import { api } from "@/surfaces/api";
+import { github } from "@/surfaces/github";
 import { pageDoor } from "@/surfaces/page-door";
 import { phones } from "@/surfaces/phones";
 import { harness } from "@/thread/harness";
@@ -43,6 +44,7 @@ await run(async ({ env, stdout, signal }) => {
     TURNYARD_HOME: home,
     TURNYARD_PORT: port,
     TURNYARD_PUBLIC: publicUrl,
+    TURNYARD_GITHUB: person,
     TURNYARD_PLACES: places,
     TURNYARD_AGENT: agent,
     TURNYARD_CLAUDE_MODEL: model,
@@ -159,7 +161,21 @@ await run(async ({ env, stdout, signal }) => {
     pressed: core.pressed,
   });
   const open = publicUrl ?? `http://127.0.0.1:${port}`;
-  const doors = phones({ file: join(home, "phones.json"), url: open });
+  const doors = phones({ file: join(home, "phones.json"), url: open, github: Boolean(person) });
+  const people = person
+    ? [
+        github({
+          file: join(home, "github.json"),
+          url: open,
+          person,
+          site: "https://github.com",
+          api: "https://api.github.com",
+          wire: fetch,
+          admit: doors.admit,
+          paper: doors.paper,
+        }),
+      ]
+    : [];
   const table = desk({
     send: core.send,
     tell: core.tell,
@@ -191,6 +207,7 @@ await run(async ({ env, stdout, signal }) => {
     socket,
     table,
     doors,
+    ...people,
   ];
   const calls = api({
     key,
@@ -212,9 +229,18 @@ await run(async ({ env, stdout, signal }) => {
     // Only this machine. A page or a phone comes in through your own proxy.
     hostname: "127.0.0.1",
     websocket: front,
-    handlers: [doors, calls],
+    handlers: [doors, ...people, calls],
     pages: { "/*": index },
-    paths: ["/in", "/threads", "/threads/*", "/hosts", "/hosts/*", "/phones", "/phones/*"],
+    paths: [
+      "/in",
+      ...(person ? ["/github", "/github/*"] : []),
+      "/threads",
+      "/threads/*",
+      "/hosts",
+      "/hosts/*",
+      "/phones",
+      "/phones/*",
+    ],
     stdout,
   });
   return createScope({

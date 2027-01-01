@@ -7,11 +7,14 @@ import { z } from "zod/mini";
 
 // Who can open the page. You ask for a link on the machine of the server, and open it on your
 // phone. It works once, and for ten minutes. The phone then has a cookie that no script can read.
-// The server keeps only the hash of it, so its file signs in nobody.
+// The server keeps only the hash of it, so its file signs in nobody. Another way to sign in, such as
+// GitHub, ends here too: it gives a name, and gets the cookie.
 
 const file = tag<string>({ label: "phones.file" });
 /** The address of the page, as your phone sees it. */
 const url = tag<string>({ label: "phones.url" });
+/** You can sign in with GitHub too. */
+const github = tag<boolean>({ label: "phones.github" });
 
 /** How long a link works. */
 const LINK = 10 * 60_000;
@@ -111,22 +114,30 @@ const known = operation({
   },
 });
 
-/** Uses up a link. The answer is the pass of the new phone. */
-const enter = operation({
-  label: "phones.enter",
-  input: z.object({ code: z.string() }),
-  depends: { links, write, hashOf },
-  run: async ({ links, write, hashOf }, { input: { code }, clock }) => {
-    const link = links.get(code);
-    links.delete(code);
-    const at = clock.currentTimeMillis();
-    if (!link || link.until < at) return undefined;
-
-    const pass = `${crypto.randomUUID()}${crypto.randomUUID()}`;
-    const hash = hashOf.run({ input: pass });
-    const phone = { id: hash.slice(0, 8), name: link.name, at, hash };
+/** Signs in the phone that asks. Call it only when you know who that is. */
+const admit = operation({
+  label: "phones.admit",
+  input: z.object({ name: z.string() }),
+  depends: { write, hashOf, url: url.required },
+  run: async ({ write, hashOf, url }, { input: { name }, clock }) => {
+    const value = `${crypto.randomUUID()}${crypto.randomUUID()}`;
+    const hash = hashOf.run({ input: value });
+    const phone = { id: hash.slice(0, 8), name, at: clock.currentTimeMillis(), hash };
     await write.run({ input: { change: (kept) => [...kept, phone] } });
-    return pass;
+
+    const cookie = new Bun.Cookie({
+      name: COOKIE,
+      value,
+      path: "/",
+      httpOnly: true,
+      sameSite: "lax",
+      secure: url.startsWith("https:"),
+      maxAge: STAYS,
+    });
+    return new Response(null, {
+      status: 303,
+      headers: { location: "/", "set-cookie": cookie.toString(), "cache-control": "no-store" },
+    });
   },
 });
 
@@ -167,38 +178,40 @@ const ask = operation({
   },
 });
 
+/** Each way to sign in that this server has. */
+const ways = operation({
+  label: "phones.ways",
+  depends: { paper, github: github.required },
+  run: ({ paper, github }) => {
+    const button = `<form action="/github"><button>Sign in with GitHub</button></form>`;
+    const body = `${github ? button : ""}<p>${github ? "Or run" : "Run"} this where Turnyard runs, and
+open its link here:</p><p><code>turnyard phone "my phone"</code></p>`;
+    return paper.run({ input: { status: 200, body } });
+  },
+});
+
+/** Uses up a link. */
 const signIn = operation({
   label: "phones.signIn",
   input: z.object({ code: z.string() }),
-  depends: { enter, paper, url: url.required },
-  run: async ({ enter, paper, url }, { input }) => {
-    const value = await enter.run({ input });
-    if (!value) {
-      const body = `<p>This link is over, or someone used it. Make a new one on the machine of the
-server:</p><p><code>turnyard phone</code></p>`;
-      return paper.run({ input: { status: 403, body } });
+  depends: { links, admit, paper },
+  run: async ({ links, admit, paper }, { input: { code }, clock }) => {
+    const link = links.get(code);
+    links.delete(code);
+    if (link && link.until >= clock.currentTimeMillis()) {
+      return admit.run({ input: { name: link.name } });
     }
 
-    const cookie = new Bun.Cookie({
-      name: COOKIE,
-      value,
-      path: "/",
-      httpOnly: true,
-      sameSite: "lax",
-      secure: url.startsWith("https:"),
-      maxAge: STAYS,
-    });
-    return new Response(null, {
-      status: 303,
-      headers: { location: "/", "set-cookie": cookie.toString(), "cache-control": "no-store" },
-    });
+    const body = `<p>This link is over, or someone used it. Make a new one on the machine of the
+server:</p><p><code>turnyard phone</code></p>`;
+    return paper.run({ input: { status: 403, body } });
   },
 });
 
 export const phones = capsule({
   label: "phones",
-  config: { file: file.required, url: url.required },
-  exports: { invite, list, forget, known },
+  config: { file: file.required, url: url.required, github: github.required },
+  exports: { invite, list, forget, known, admit, paper },
   hooks: {
     async start({ next }): Promise<Handler> {
       await next();
@@ -208,7 +221,8 @@ export const phones = capsule({
           const { pathname, searchParams } = new URL(request.url);
           if (pathname !== "/in") return undefined;
           if (request.method !== "POST") {
-            return scope.run(ask, { input: { code: searchParams.get("code") ?? "" } });
+            const code = searchParams.get("code");
+            return code ? scope.run(ask, { input: { code } }) : scope.run(ways);
           }
 
           const code = new URLSearchParams(await request.text()).get("code") ?? "";

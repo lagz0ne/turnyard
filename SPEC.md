@@ -796,7 +796,8 @@ With many servers, a collector keeps all faults, all slow runs, and one of ten o
 
 <details><summary>Exact</summary>
 
-- Sign-in is OpenID Connect. A pass is for one thread and one lease.
+- Sign-in of one person: a link from the machine, or GitHub for the one account in the settings, by its number. The app at GitHub belongs to that person. For a team, sign-in is OpenID Connect.
+- A pass is for one thread and one lease.
 - Keys are sealed on disk. Only the gate on the server and the mediator open them, in memory.
 - The container reaches our server, the package servers that you list, and, with a plan, the gate on its host.
 - The mediator calls only listed servers, no private addresses, and follows no redirect to another host.
