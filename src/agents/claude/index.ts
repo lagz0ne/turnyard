@@ -56,6 +56,13 @@ Your subagents and background commands belong to the task: it is done when they 
 The network reaches only these addresses: ${hosts.join(", ") || "none"}.`,
 });
 
+/** A short name for these words: a run shows which ones it had. */
+const nameOfWords = operation({
+  label: "claude.nameOfWords",
+  input: z.object({ words: z.string() }),
+  run: (_, { input: { words } }) => createHash("sha256").update(words).digest("hex").slice(0, 8),
+});
+
 /** The same id for the same task, so that its words go to the session once. */
 const wordId = operation({
   label: "claude.wordId",
@@ -174,11 +181,13 @@ const optionsOf = operation({
     box: z.custom<Box>(),
     lines: z.custom<readonly Line[]>(),
     hearing: z.custom<Hearing>(),
+    /** What we add to its own prompt. */
+    words: z.string(),
     /** How its session starts: a new one, the old one, or a branch. */
     start: z.custom<Pick<Options, "resume" | "sessionId" | "forkSession" | "resumeSessionAt">>(),
   }),
-  depends: { model, about, guard },
-  run: ({ model, about, guard }, { input: { box, lines, hearing, start } }): Options => {
+  depends: { model, guard },
+  run: ({ model, guard }, { input: { box, lines, hearing, words, start } }): Options => {
     const first: HookCallback = (raw) =>
       guard.run({ input: { call: callShape.parse(raw), lines, hearing } });
 
@@ -196,13 +205,14 @@ const optionsOf = operation({
         CLAUDE_CODE_MAX_RETRIES: "2",
         // It says when it is really done, also after work in the background.
         CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
+        // An answer of a person often takes more than five minutes. A plan has one hour already.
+        CLAUDE_CODE_PROMPT_CACHE_TTL: "1h",
+        // Only the skills of the project.
+        CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: "1",
       },
       settingSources: ["project"],
-      systemPrompt: {
-        type: "preset",
-        preset: "claude_code",
-        append: about.run({ input: { hosts: box.hosts, remote: box.remote } }),
-      },
+      skills: "all",
+      systemPrompt: { type: "preset", preset: "claude_code", append: words },
       tools: [
         "Read",
         "Glob",
@@ -214,6 +224,7 @@ const optionsOf = operation({
         "AskUserQuestion",
         "Agent",
         "TaskStop",
+        "Skill",
       ],
       permissionMode: "acceptEdits",
       // With no such function, the program takes its question tool away.
@@ -229,7 +240,7 @@ type Word = NonNullable<SDKUserMessage["uuid"]>;
 
 type Program = {
   readonly messages: ReturnType<Kit["query"]>;
-  readonly tell: (task: Task, note?: string) => Promise<void>;
+  readonly tell: (task: Task, around?: { before?: string; after?: string }) => Promise<void>;
   /** Words of ours. They have a name too, so that we hear when it reads them. */
   readonly say: (text: string, word: Word) => Promise<void>;
 };
@@ -271,14 +282,30 @@ const start = operation({
       });
     return {
       messages,
-      tell: async ({ id, text }, note = "") => {
+      tell: async ({ id, text }, { before = "", after = "" } = {}) => {
         const word = wordId.run({ input: { thread, task: id } });
         hearing.unread.add(word);
-        await write(`${text}${note}`, word);
+        await write(`${before}${text}${after}`, word);
       },
       say: write,
     };
   },
+});
+
+/** For a session that starts with no memory of its thread. */
+const memoryOf = operation({
+  label: "claude.memoryOf",
+  input: z.object({ past: z.string() }),
+  run: (
+    _,
+    { input: { past } },
+  ) => `(You worked in this thread before, but your session is lost. This is what the thread kept, with the oldest first. Your folder has the files as they are now.
+
+${past}
+
+The task comes now.)
+
+`,
 });
 
 /** What it must know about the work of another thread that came in. */
@@ -332,17 +359,20 @@ const brief = operation({
     thread: z.string(),
     lines: z.custom<readonly Line[]>(),
     known: z.string(),
+    /** What the thread had before, for a session that knows nothing of it. */
+    past: z.string(),
     hearing: z.custom<Hearing>(),
   }),
-  depends: { wordId, noteOf, newsOf },
-  run: async ({ wordId, noteOf, newsOf }, { input, random }) => {
-    const { program, thread, lines, known, hearing } = input;
+  depends: { wordId, memoryOf, noteOf, newsOf },
+  run: async ({ wordId, memoryOf, noteOf, newsOf }, { input, random }) => {
+    const { program, thread, lines, known, past, hearing } = input;
     const tasks = lines.flatMap(({ body }) => (body.kind === "task" ? [body.task] : []));
     const fresh = tasks.filter(
       (task) => !known.includes(wordId.run({ input: { thread, task: task.id } })),
     );
     for (const task of fresh) {
-      await program.tell(task, noteOf.run({ input: { task, lines } }));
+      const before = task === fresh[0] && past ? memoryOf.run({ input: { past } }) : "";
+      await program.tell(task, { before, after: noteOf.run({ input: { task, lines } }) });
     }
 
     if (fresh.length) return;
@@ -390,13 +420,20 @@ const listen = operation({
 /** Talks with the program until its last word. */
 const converse = operation({
   label: "claude.converse",
-  input: z.object({ program: z.custom<Program>(), hearing: z.custom<Hearing>() }),
+  input: z.object({
+    program: z.custom<Program>(),
+    hearing: z.custom<Hearing>(),
+    used: z.custom<Box["used"]>(),
+  }),
   depends: { listen },
-  run: async function* ({ listen }, { input: { program, hearing } }): Talk {
+  run: async function* ({ listen }, { input: { program, hearing, used } }): Talk {
     for (;;) {
       const heard = await listen.run({ input: { program, hearing } });
       if (!heard) return;
       for (const said of heard) {
+        const tokens = used();
+        const last = ["ask", "fault", "end"].includes(said.kind);
+        if (last && tokens.size) yield { kind: "used", ...tokens };
         const { words } = yield said;
         for (const task of words) await program.tell(task);
       }
@@ -410,6 +447,8 @@ const play = operation({
   depends: {
     box: boxSlot.required,
     kit: kitSlot.required,
+    about,
+    nameOfWords,
     findSession,
     startOf,
     optionsOf,
@@ -429,8 +468,12 @@ const play = operation({
       const start = await deps.startOf.run({
         input: { box, thread, session, old: known !== undefined },
       });
+      const words = deps.about.run({ input: { hosts: box.hosts, remote: box.remote } });
+      // A session keeps the words that it started with.
+      const goesOn = "resume" in start;
+      const prompt = goesOn ? undefined : deps.nameOfWords.run({ input: { words } });
       // The thread knows the session before the program does anything.
-      yield { kind: "session", session };
+      yield { kind: "session", session, prompt };
       for (const lost of deps.lostWorks.run({ input: { lines } })) yield lost;
 
       const hearing: Hearing = {
@@ -446,15 +489,16 @@ const play = operation({
         linger: deps.linger,
       };
       const options = deps.optionsOf.run({
-        input: { box, lines, hearing, start },
+        input: { box, lines, hearing, words, start },
       });
       const program = deps.start.run({
         input: { thread: thread.id, options, hearing, box, kit, until },
       });
+      const past = goesOn ? "" : await input.past();
       const briefing = deps.brief.settle({
-        input: { program, thread: thread.id, lines, known: known?.text ?? "", hearing },
+        input: { program, thread: thread.id, lines, known: known?.text ?? "", past, hearing },
       });
-      yield* deps.converse.run({ input: { program, hearing } });
+      yield* deps.converse.run({ input: { program, hearing, used: box.used } });
       await briefing;
     } finally {
       await box.end();

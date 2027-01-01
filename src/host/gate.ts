@@ -9,6 +9,8 @@ import { pipeline } from "node:stream/promises";
 import { capsule, operation, resource, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import type { Tokens } from "@/thread/shapes";
+
 import type { SignIn } from "./accounts";
 import type { Caller } from "./wishes";
 
@@ -44,7 +46,12 @@ export type Grant = {
   readonly run?: Run;
 };
 
-type Passes = Map<string, Grant>;
+/** With all tokens of its run. */
+type Counted = Run & { readonly used: Used };
+
+type Known = { readonly hosts: readonly string[]; readonly run?: Counted };
+
+type Passes = Map<string, Known>;
 
 /** An agent needs only these. With them it cannot read or change the account. */
 const paths = ["/v1/messages", "/v1/messages/count_tokens"];
@@ -140,6 +147,69 @@ const signed = operation({
   },
 });
 
+/** It grows while the run works. */
+type Used = { -readonly [K in keyof Tokens]: Tokens[K] };
+
+const number = z.optional(z.nullable(z.number()));
+
+const usageShape = z.object({
+  input_tokens: number,
+  cache_creation_input_tokens: number,
+  cache_read_input_tokens: number,
+  output_tokens: number,
+});
+
+/** An answer says its tokens at its start, and again at its end. */
+const saidShape = z.union([
+  z.object({ message: z.object({ usage: usageShape }) }),
+  z.object({ usage: usageShape }),
+]);
+
+/** What one line of an answer adds. A number that comes again takes the place of the old one. */
+const countLine = operation({
+  label: "gate.countLine",
+  input: z.object({ line: z.string(), call: z.custom<Used>(), used: z.custom<Used>() }),
+  run: (_, { input: { line, call, used } }) => {
+    if (!line.includes('"usage"')) return;
+    const words = z.safeParse(saidShape, JSON.parse(line.replace(/^data: /, ""))).data;
+    if (!words) return;
+
+    const usage = "message" in words ? words.message.usage : words.usage;
+    const now = {
+      fresh: usage.input_tokens ?? call.fresh,
+      written: usage.cache_creation_input_tokens ?? call.written,
+      cached: usage.cache_read_input_tokens ?? call.cached,
+      out: usage.output_tokens ?? call.out,
+    };
+    used.fresh += now.fresh - call.fresh;
+    used.written += now.written - call.written;
+    used.cached += now.cached - call.cached;
+    used.out += now.out - call.out;
+    used.size = Math.max(used.size, now.fresh + now.written + now.cached);
+    Object.assign(call, now);
+  },
+});
+
+/** The same answer. On its way, its tokens count. */
+const counted = operation({
+  label: "gate.counted",
+  input: z.object({ body: z.custom<ReadableStream<Uint8Array>>(), used: z.custom<Used>() }),
+  depends: { countLine },
+  run: async function* ({ countLine }, { input: { body, used } }) {
+    const call: Used = { fresh: 0, written: 0, cached: 0, out: 0, size: 0 };
+    const text = new TextDecoder();
+    let rest = "";
+    for await (const bytes of body) {
+      const lines = (rest + text.decode(bytes, { stream: true })).split("\n");
+      rest = lines.pop() ?? "";
+      // Before the agent has them: it can end its run with these words.
+      for (const line of lines) countLine.settle({ input: { line, call, used } });
+      yield bytes;
+    }
+    countLine.settle({ input: { line: rest, call, used } });
+  },
+});
+
 /** Sends the call on, with the sign-in in place of the pass. */
 const sendOn = operation({
   label: "gate.sendOn",
@@ -147,11 +217,12 @@ const sendOn = operation({
     ask: z.custom<IncomingMessage>(),
     answer: z.custom<ServerResponse>(),
     path: z.string(),
-    account: z.string(),
+    run: z.custom<Counted>(),
   }),
-  depends: { wire: wire.required, signIn: signInSlot.required, signed, refuse },
-  run: async (deps, { input: { ask, answer, path, account } }) => {
-    const { wire, signIn, signed, refuse } = deps;
+  depends: { wire: wire.required, signIn: signInSlot.required, signed, counted, refuse },
+  run: async (deps, { input: { ask, answer, path, run } }) => {
+    const { account, used } = run;
+    const { wire, signIn, signed, counted, refuse } = deps;
     const headers = new Headers();
     for (const [name, value] of Object.entries(ask.headers)) {
       if (typeof value === "string" && !own.includes(name)) headers.set(name, value);
@@ -178,7 +249,7 @@ const sendOn = operation({
       got.status,
       Object.fromEntries(back.filter(([name]) => name !== "content-encoding")),
     );
-    if (got.body) await pipeline(got.body, answer);
+    if (got.body) await pipeline(counted.run({ input: { body: got.body, used } }), answer);
     else answer.end();
   },
 });
@@ -186,7 +257,7 @@ const sendOn = operation({
 const callIn = {
   ask: z.custom<IncomingMessage>(),
   answer: z.custom<ServerResponse>(),
-  run: z.custom<Run>(),
+  run: z.custom<Counted>(),
 };
 
 const callGit = operation({
@@ -225,7 +296,7 @@ const callModel = operation({
       return refuse.run({ input: { answer, status: 403, why } });
     }
 
-    const sent = await sendOn.settle({ input: { ask, answer, path, account: run.account } });
+    const sent = await sendOn.settle({ input: { ask, answer, path, run } });
     if (sent.status !== "failed") return;
     const why = sent.error instanceof Error ? sent.error.message : "";
     refuse.run({ input: { answer, status: 502, why: `The gate got no answer. ${why}` } });
@@ -317,6 +388,8 @@ export type Pass = {
   readonly pass: string;
   /** An API key and a plan come in different ways. An agent must know which one it has. */
   readonly kind: "key" | "plan";
+  /** All tokens of the run until now. */
+  readonly used: () => Tokens;
   readonly end: () => void;
 };
 
@@ -331,8 +404,10 @@ const open = operation({
     const { kind: from } = await signIn.run({ input: { name: grant.run.account } });
     const kind = from === "plan" ? "plan" : "key";
     const pass = `sk-ant-${kind === "key" ? "api03" : "oat01"}-pass-${random.uuid()}`;
-    passes.set(pass, grant);
-    return { pass, kind, end: () => void passes.delete(pass) };
+    const used: Used = { fresh: 0, written: 0, cached: 0, out: 0, size: 0 };
+    passes.set(pass, { ...grant, run: { ...grant.run, used } });
+
+    return { pass, kind, used: () => ({ ...used }), end: () => void passes.delete(pass) };
   },
 });
 
@@ -341,7 +416,7 @@ const openWay = operation({
   label: "gate.openWay",
   input: z.object({ hosts: z.array(z.string()) }),
   depends: { passes: door },
-  run: async ({ passes }, { input: { hosts }, random }): Promise<Omit<Pass, "kind">> => {
+  run: async ({ passes }, { input: { hosts }, random }): Promise<Omit<Pass, "kind" | "used">> => {
     const pass = random.uuid();
     passes.set(pass, { hosts });
     return { pass, end: () => void passes.delete(pass) };

@@ -211,12 +211,30 @@ const hearInit = operation({
   },
 });
 
+type Told = Extract<SDKMessage, { type: "system" }>;
+
+/** What the program says about itself. */
+const hearSelf = operation({
+  label: "claude.hearSelf",
+  input: z.object({ message: z.custom<Told>(), hearing: z.custom<Hearing>() }),
+  depends: { hearInit, hearBeside },
+  run: ({ hearInit, hearBeside }, { input: { message, hearing } }): Said[] => {
+    if (message.subtype === "init") return hearInit.run({ input: { message, hearing } });
+    if (message.subtype !== "compact_boundary") {
+      return hearBeside.run({ input: { message, hearing } });
+    }
+
+    const { pre_tokens: before, post_tokens: after } = message.compact_metadata;
+    return [{ kind: "summary", before, after }];
+  },
+});
+
 /** Text that grows, and notes about the state of the program. */
 const hearNote = operation({
   label: "claude.hearNote",
   input: z.object({ message: z.custom<SDKMessage>(), hearing: z.custom<Hearing>() }),
-  depends: { hearPiece, hearInit, hearBeside },
-  run: ({ hearPiece, hearInit, hearBeside }, { input: { message, hearing } }): Said[] => {
+  depends: { hearPiece, hearSelf },
+  run: ({ hearPiece, hearSelf }, { input: { message, hearing } }): Said[] => {
     if (message.type === "stream_event") {
       return message.parent_tool_use_id ? [] : hearPiece.run({ input: { event: message.event } });
     }
@@ -226,10 +244,7 @@ const hearNote = operation({
       hearing.resets = status === "rejected" ? resetsAt * 1000 : 0;
     }
 
-    if (message.type !== "system") return [];
-    return message.subtype === "init"
-      ? hearInit.run({ input: { message, hearing } })
-      : hearBeside.run({ input: { message, hearing } });
+    return message.type === "system" ? hearSelf.run({ input: { message, hearing } }) : [];
   },
 });
 

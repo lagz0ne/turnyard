@@ -1,10 +1,11 @@
 import { operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { Body, Call, Joined, Line, Saved, Thread } from "@/thread/shapes";
+import type { Body, Call, Joined, Saved, Thread } from "@/thread/shapes";
 
 import { agentSlot, type Heard, type Said, type Talk } from "./agent";
-import { type Lease, openLease, readSlot } from "./lease";
+import { type Lease, openLease } from "./lease";
+import { linesAfter, pastOf } from "./past";
 import type { Hears, Told } from "./wishes";
 
 // One run: one start of an agent, for one turn of a thread.
@@ -28,31 +29,17 @@ export const listenSlot = tag<Operation.Handle<() => void, { thread: string; hea
   label: "host.listen",
 });
 
-/** All lines after this one. */
-const linesAfter = operation({
-  label: "run.linesAfter",
-  input: z.object({ thread: z.string(), after: z.number() }),
-  depends: { read: readSlot.required },
-  run: async ({ read }, { input: { thread, after } }) => {
-    const lines: Line[] = [];
-    for (;;) {
-      const next = await read.run({ input: { thread, after: lines.at(-1)?.n ?? after } });
-      if (!next.length) return lines;
-      lines.push(...next);
-    }
-  },
-});
-
 /** Starts the agent that the thread wants. */
 const startAgent = operation({
   label: "run.startAgent",
   input: z.object({ thread: z.custom<Thread>(), until: z.instanceof(AbortSignal) }),
-  depends: { agents: agentSlot.all, linesAfter },
-  run: async ({ agents, linesAfter }, { input: { thread, until } }): Promise<Talk> => {
+  depends: { agents: agentSlot.all, linesAfter, pastOf },
+  run: async ({ agents, linesAfter, pastOf }, { input: { thread, until } }): Promise<Talk> => {
     const after = (thread.turn?.from ?? 1) - 1;
     const lines = await linesAfter.run({ input: { thread: thread.id, after } });
+    const past = () => pastOf.run({ input: { thread } });
     for (const agent of agents) {
-      const talk = agent.run({ input: { thread, lines, until } });
+      const talk = agent.run({ input: { thread, lines, past, until } });
       if (talk) return talk;
     }
     throw new Error(`This host has no agent "${thread.agent}".`);
@@ -116,6 +103,8 @@ const talkWith = operation({
         case "text":
         case "did":
         case "work":
+        case "used":
+        case "summary":
         case "want":
           await lease.say(said);
           break;

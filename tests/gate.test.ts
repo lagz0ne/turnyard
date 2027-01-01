@@ -238,3 +238,37 @@ test("a pass with no account gets only the listed addresses", async () => {
   expect(await through(`127.0.0.1:${port}`)).toMatch(/200 OK[^]*far$/);
   expect(await through("127.0.0.1:1")).toContain("403");
 });
+
+test("it counts the tokens of each answer, in pieces or as a whole", async () => {
+  const usage = { input_tokens: 5, cache_creation_input_tokens: 20, cache_read_input_tokens: 300 };
+  const start = { type: "message_start", message: { usage: { ...usage, output_tokens: 1 } } };
+  const end = { type: "message_delta", usage: { output_tokens: 40 } };
+  const text = [start, { type: "ping" }, end, { usage: "nonsense" }]
+    .map((one) => `data: ${JSON.stringify(one)}\n\n`)
+    .join("");
+  const bytes = new TextEncoder().encode(`${text}data: {"usage" broken\n\n`);
+  const inPieces = () =>
+    new ReadableStream({
+      start: (to) => {
+        for (let at = 0; at < bytes.length; at += 7) to.enqueue(bytes.slice(at, at + 7));
+        to.close();
+      },
+    });
+  const provider = makeProvider(async (request) =>
+    (await request.text()) === "whole"
+      ? Response.json({ usage: { input_tokens: 1000, output_tokens: 2 } })
+      : new Response(inPieces()),
+  );
+  const { save, open, call } = await begin(provider.url);
+  await save("work", "sk-ant-api03-mine");
+  const { pass, used } = await open("work");
+
+  expect(used()).toEqual({ fresh: 0, written: 0, cached: 0, out: 0, size: 0 });
+  // The agent gets all of it, as it was.
+  const got = await call(pass);
+  expect(await got.text()).toBe(new TextDecoder().decode(bytes));
+  expect(used()).toEqual({ fresh: 5, written: 20, cached: 300, out: 40, size: 325 });
+
+  await (await call(pass, undefined, undefined, undefined, "whole")).text();
+  expect(used()).toEqual({ fresh: 1005, written: 20, cached: 300, out: 42, size: 1000 });
+});

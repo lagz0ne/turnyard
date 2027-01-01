@@ -307,6 +307,8 @@ const word = operation({
       case "text":
       case "did":
       case "work":
+      case "used":
+      case "summary":
         return step.run({ input: { thread, now, bodies: [word], tell: false } });
       case "saved":
       case "unsaved":

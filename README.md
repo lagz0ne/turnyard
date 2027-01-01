@@ -127,8 +127,11 @@ turnyard hosts --look
 - **It sees only its own thread:** its clone in `~/.turnyard/threads` and its home folder in `~/.turnyard/agents`. What it installs outside these two is gone after the run.
 - An address in `hosts` can also take data out. Add only the ones that you trust.
 - **`git push` waits for your yes.** You see the branch and its commits. Then our server pushes, once, with the Git sign-in of this machine. Without a push, the work stays here. An agent can add commits to a branch, but it cannot delete a branch or write over one.
+- **What it knows:** the rules in `AGENTS.md` or `CLAUDE.md` of the project, and the skills in `.claude/skills`.
+- **What it costs:** after each run you see the tokens, and how much came from the cache.
+- **A thread that gets long:** Claude Code makes a summary by itself, and the thread says so. Send `/compact` as a task to do it now.
 - **Subagents and background commands belong to the task.** You see each one start and end, and the steps of a subagent have its name in front. The task is done when they are done. What still runs ten minutes after the last words of the agent is stopped, and so is everything when the agent asks you something.
-- It has no skills or MCP servers yet.
+- It has no MCP servers yet.
 
 ## Use it from your phone
 

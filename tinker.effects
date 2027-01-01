@@ -58,12 +58,15 @@ claude.hearOutcome value writes{}
 claude.hearPiece value writes{}
 claude.hearRead value writes{}
 claude.hearResult value writes{}
+claude.hearSelf value writes{}
 claude.hearStarted value writes{}
 claude.hearState value writes{}
 claude.hearWhole value writes{}
 claude.listen value writes{}
 claude.lostWorks value writes{}
+claude.memoryOf value writes{}
 claude.nameOf value writes{}
+claude.nameOfWords value writes{}
 claude.newsOf value writes{}
 claude.noteOf value writes{}
 claude.optionsOf value writes{}
@@ -103,10 +106,12 @@ cli.sendTask value writes{}
 cli.show value writes{}
 cli.showHost value writes{}
 cli.simple value writes{}
+cli.startOf value writes{}
 cli.status value writes{}
 cli.stop value writes{}
 cli.take value writes{}
 cli.timeOf value writes{}
+cli.tokensOf value writes{}
 cli.waitFor value writes{}
 cli.waitSent value writes{}
 cli.watch value writes{}
@@ -153,6 +158,8 @@ folders.storesOf value writes{}
 folders.workOf value writes{}
 gate.callGit value writes{}
 gate.callModel value writes{}
+gate.countLine value writes{}
+gate.counted value writes{}
 gate.grantOf value writes{}
 gate.hear value writes{}
 gate.nameAccount value writes{}
@@ -237,6 +244,7 @@ harness.tellAll value writes{}
 harness.wait value writes{}
 harness.why value writes{}
 harness.wrongIn value writes{}
+host.past value writes{}
 host.run value writes{page.grows}
 host.run value writes{}
 kit.fetchPart value writes{}
@@ -252,6 +260,8 @@ kit.parts value writes{}
 kit.place value writes{}
 lease.isMine value writes{}
 lease.open value writes{}
+past.linesAfter value writes{}
+past.wordsOf value writes{}
 phones.admit value writes{}
 phones.ask value writes{}
 phones.forget value writes{}
@@ -289,8 +299,6 @@ remote.startGit value writes{}
 remote.wishFor value writes{}
 run.bringIn value writes{}
 run.hear value writes{}
-run.linesAfter value writes{}
-run.saveAfter value writes{page.grows}
 run.saveAfter value writes{}
 run.startAgent value writes{}
 run.talkWith ask writes{page.grows}

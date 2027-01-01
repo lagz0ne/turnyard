@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import type { LineView } from "@/page/contract";
 import { type Block, blocks } from "@/page/hand";
+import type { Tokens } from "@/thread/shapes";
 
 import { Copy, Time, Words } from "./parts";
 
@@ -11,6 +12,18 @@ import { Copy, Time, Words } from "./parts";
 /** A small remark that you can skip. */
 function Note({ children }: { children: ReactNode }) {
   return <p className="note">{children}</p>;
+}
+
+const short = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+
+/** What a run read and wrote. */
+function Used({ tokens: { fresh, written, cached, out, size } }: { tokens: Tokens }) {
+  return (
+    <Note>
+      Context {short.format(size)} tokens · new {short.format(fresh + written)} · from the cache{" "}
+      {short.format(cached)} · written {short.format(out)}
+    </Note>
+  );
 }
 
 function Steps({ steps }: { steps: Extract<Block, { kind: "steps" }>["steps"] }) {
@@ -90,6 +103,10 @@ function Line({ line: { at, body } }: { line: LineView }) {
           {body.name} {body.what} · {body.state}
         </Note>
       );
+    case "used":
+      return <Used tokens={body} />;
+    case "summary":
+      return <Note>Its context got too long. It goes on with a summary.</Note>;
     case "saved":
       return body.left.length ? <Note>Saved, without {body.left.join(", ")}</Note> : null;
     case "unsaved":

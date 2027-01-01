@@ -160,14 +160,16 @@ type Thread = {
 | Line | What it holds |
 |---|---|
 | `task` | The task, when its turn starts. |
-| `run` | Lease, agent, version, model, prompt version, account. |
+| `run` | Lease, agent, version, model, account. |
+| `session` | The agent's own session, and the version of our prompt that it starts with. |
 | `text`, `part` | A whole block of what the agent writes. |
 | `did` | A tool call that the agent made itself. |
 | `wanted`, `outcome` | An effect: before it, and after it. |
 | `question`, `answer` | The id, the choices, who answered. |
 | `saved`, `unsaved` | The files after a run, and what stayed behind. Or why there is no save. |
 | `joined` | The files that came from another thread, or the places that both changed. |
-| `used` | Tokens: fresh, to the cache, from the cache, out. |
+| `used` | The tokens of a run, with its subagents: fresh, to the cache, from the cache, out, and the size of the largest call. |
+| `summary` | The agent made its context short. |
 | `fault` | Why a run broke, and which try it was. |
 | `close` | Done with its result, stopped, skipped, or dropped. |
 
@@ -483,7 +485,8 @@ type Agent = {
 type Step =
   // what really runs
   | { kind: "opened"; version; model }
-  | { kind: "session"; id }
+  // prompt: for a new session
+  | { kind: "session"; id; prompt? }
   | { kind: "text"; block; add }
   | { kind: "part"; block; part }
   | { kind: "did"; call; name;
@@ -494,6 +497,7 @@ type Step =
   | { kind: "work"; id; name;
       what; state; tokens? }
   | { kind: "used"; tokens }
+  | { kind: "summary"; before; after }
   | { kind: "end"; point? }
   | { kind: "fault"; why;
       again?: number };
@@ -509,7 +513,7 @@ type Step =
 **Each adapter**
 
 - reports the model that really runs, not the one we asked for;
-- gives the session only when a new program can go on from it. Until then a new run starts from the text of the thread;
+- gives the session only when a new program can go on from it. When there is none, or it is lost, a new run starts from the text of the thread: its last 40,000 characters;
 - passes the choices of a question on as they are, and gives back the exact one;
 - counts background work as part of the turn;
 - keeps the point after each task, if the agent can branch there;
@@ -533,8 +537,9 @@ acp({
 **Prompts and skills**
 
 - Our prompts are files in Git: one shared text, and a small addition for each agent. The rules of a project stay in its `AGENTS.md`.
+- The provider's cache lives one hour where we can choose, because you often need more than five minutes for an answer.
 - A changed prompt runs first on 10 to 20 fixed tasks, and then only in new threads.
-- The project's skills come with its repository. Ours are `SKILL.md` folders on the host.
+- The project's skills come with its repository, and the agent can use them. It does not see the ones that come with the agent's program. Ours are `SKILL.md` folders on the host.
 - When a provider is full, we wait as long as it says, or 10 seconds, then twice as long each time.
 
 </details>

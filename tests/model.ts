@@ -73,6 +73,8 @@ const answerOf = (step: string): { text: string; uses: readonly Use[] } => {
       });
       return { text: "I get help.", uses };
     }
+    case "skill":
+      return { text: "", uses: [{ name: "Skill", input: { skill: rest } }] };
     case "write": {
       const [file_path = "", ...content] = words;
       return {
@@ -110,7 +112,12 @@ const streamOf = (model: string, { text, uses }: ReturnType<typeof answerOf>) =>
       delta: { type: "input_json_delta", partial_json: JSON.stringify(input) },
     })),
   ];
-  const usage = { input_tokens: 1, output_tokens: 1 };
+  const usage = {
+    input_tokens: 10,
+    cache_creation_input_tokens: 200,
+    cache_read_input_tokens: 3000,
+    output_tokens: 1,
+  };
   const events = [
     {
       type: "message_start",
@@ -133,7 +140,7 @@ const streamOf = (model: string, { text, uses }: ReturnType<typeof answerOf>) =>
     {
       type: "message_delta",
       delta: { stop_reason: uses.length ? "tool_use" : "end_turn", stop_sequence: null },
-      usage: { output_tokens: 1 },
+      usage: { output_tokens: 40 },
     },
     { type: "message_stop" },
   ];

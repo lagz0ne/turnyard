@@ -4,7 +4,7 @@ import { basename, dirname } from "node:path";
 import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { Thread } from "@/thread/shapes";
+import type { Thread, Tokens } from "@/thread/shapes";
 
 import type { Work } from "./docker";
 import type { Place } from "./folders";
@@ -178,6 +178,8 @@ export type Box = {
   readonly url: string;
   readonly pass: string;
   readonly kind: Pass["kind"];
+  /** All tokens of this run until now. */
+  readonly used: () => Tokens;
   /** What each program in the container needs. */
   readonly env: Readonly<Record<string, string>>;
   readonly start: (program: Program) => ChildProcessWithoutNullStreams;
@@ -209,6 +211,7 @@ const open = operation({
     const {
       pass,
       kind,
+      used,
       end: endPass,
     } = await deps.gate.run({
       input: { grant: { hosts, run: { account, thread } } },
@@ -227,6 +230,7 @@ const open = operation({
       url,
       pass,
       kind,
+      used,
       env: {
         ...place.env,
         ...deps.gitEnv.run({ input: { code: place.code, url, pass } }),

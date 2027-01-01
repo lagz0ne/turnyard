@@ -6,7 +6,14 @@ import { z } from "zod/mini";
 
 import { rowShape } from "@/stores/slots";
 import { factShape } from "@/thread/looks";
-import { type Body, type Line, lineShape, type Thread, threadShape } from "@/thread/shapes";
+import {
+  type Body,
+  type Line,
+  lineShape,
+  type Thread,
+  threadShape,
+  type Tokens,
+} from "@/thread/shapes";
 import type { Why } from "@/thread/why";
 
 // The command line. It only calls the API, so it can do what each other surface can do.
@@ -111,24 +118,47 @@ const status = operation({
   },
 });
 
+/** What a run read and wrote. New text costs the most, and text from the cache very little. */
+const tokensOf = operation({
+  label: "cli.tokensOf",
+  input: z.object({ tokens: z.custom<Tokens>() }),
+  run: (_, { input: { tokens } }) => {
+    const { fresh, written, cached, out, size } = tokens;
+    return `tokens: ${fresh + written} new, ${cached} from the cache, ${out} written, context ${size}`;
+  },
+});
+
+/** A session that goes on has no words of ours to name: it keeps its old ones. */
+const startOf = operation({
+  label: "cli.startOf",
+  input: z.object({ prompt: z.optional(z.string()) }),
+  run: (_, { input: { prompt } }) =>
+    prompt === undefined ? "  (starts)" : `  (starts, with our words ${prompt})`,
+});
+
 /** One line of a thread, for a person. */
 const show = operation({
   label: "cli.show",
   input: z.object({ thread: z.string(), body: z.custom<Body>() }),
-  run: (_, { input: { thread, body } }): string => {
+  depends: { tokensOf, startOf },
+  run: ({ tokensOf, startOf }, { input: { thread, body } }): string => {
     switch (body.kind) {
       case "task":
         return `> ${body.task.text}`;
       case "run":
         return `  (${body.agent} ${body.version}, ${body.model}, on ${body.host})`;
       case "session":
-        return "  (starts)";
+        return startOf.run({ input: { prompt: body.prompt } });
       case "text":
         return body.text;
       case "did":
         return `  ${body.by ? `[${body.by}] ` : ""}${body.name} ${body.input}: ${body.end}`;
       case "work":
         return `  ${body.name} ${body.what} ${body.state === "started" ? "..." : body.state}`;
+      case "used":
+        return `  (${tokensOf.run({ input: { tokens: body } })})`;
+      case "summary":
+        return "  (its context got too long: it goes on with a summary)";
       case "saved":
         return `  (saved ${body.commit.slice(0, 8)}${body.left.length ? `, without ${body.left.join(", ")}` : ""})`;
       case "unsaved":

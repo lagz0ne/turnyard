@@ -93,6 +93,12 @@ const originShape = z.object({ thread: z.string(), task: z.string(), ...markShap
 
 export type Origin = z.infer<typeof originShape>;
 
+const sessionShape = z.object({
+  session: z.string(),
+  /** Which words of ours it starts with. None: it goes on with the ones that it has. */
+  prompt: z.optional(z.string()),
+});
+
 const didShape = z.object({
   name: z.string(),
   input: z.string(),
@@ -112,6 +118,22 @@ export const workShape = z.object({
 
 export type Work = z.infer<typeof workShape>;
 
+/** The tokens of all model calls of a run, also those of its subagents. */
+export const tokensShape = z.object({
+  /** Read, and not in the cache. */
+  fresh: z.number(),
+  written: z.number(),
+  cached: z.number(),
+  out: z.number(),
+  /** What the largest call read: so long is the context. */
+  size: z.number(),
+});
+
+export type Tokens = z.infer<typeof tokensShape>;
+
+/** The agent made its context short. It knows its old words only from a summary. */
+const summaryShape = z.object({ before: z.number(), after: z.optional(z.number()) });
+
 /** One thing that happened. It never changes. */
 export const bodyShape = z.discriminatedUnion("kind", [
   /** A task came to the agent: its turn starts, or its words came in the turn that runs. */
@@ -127,12 +149,14 @@ export const bodyShape = z.discriminatedUnion("kind", [
     trace: z.string(),
   }),
   /** The agent starts, with this session of its own. */
-  z.object({ kind: z.literal("session"), session: z.string() }),
+  z.object({ kind: z.literal("session"), ...sessionShape.shape }),
   z.object({ kind: z.literal("text"), text: z.string() }),
   /** A tool call that the agent made itself. */
   z.object({ kind: z.literal("did"), ...didShape.shape }),
   /** A subagent or a background command of the agent starts or ends. */
   z.object({ kind: z.literal("work"), ...workShape.shape }),
+  z.object({ kind: z.literal("used"), ...tokensShape.shape }),
+  z.object({ kind: z.literal("summary"), ...summaryShape.shape }),
   /** Before a call to the outside. */
   z.object({ kind: z.literal("wanted"), effect: z.string(), ...callShape.shape }),
   /** After it. */
@@ -227,9 +251,11 @@ export const wordShape = z.discriminatedUnion("kind", [
     model: z.string(),
     trace: z.string(),
   }),
-  z.object({ kind: z.literal("session"), session: z.string() }),
+  z.object({ kind: z.literal("session"), ...sessionShape.shape }),
   z.object({ kind: z.literal("text"), text: z.string() }),
   z.object({ kind: z.literal("did"), ...didShape.shape }),
+  z.object({ kind: z.literal("used"), ...tokensShape.shape }),
+  z.object({ kind: z.literal("summary"), ...summaryShape.shape }),
   /** A subagent or a background command of the agent starts or ends. */
   z.object({ kind: z.literal("work"), ...workShape.shape }),
   /** The agent gets the words of a "now" task. */

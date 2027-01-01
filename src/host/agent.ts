@@ -1,6 +1,6 @@
 import { tag, type Operation } from "@tinkered/core";
 
-import type { Call, Line, Task, Thread, Work } from "@/thread/shapes";
+import type { Call, Line, Task, Thread, Tokens, Work } from "@/thread/shapes";
 
 // What an agent is for the host. An adapter turns a real agent into this.
 
@@ -14,7 +14,12 @@ export type Said =
       readonly model: string;
     }
   /** Its own session, before it does anything. The thread keeps it for the next run. */
-  | { readonly kind: "session"; readonly session: string }
+  | {
+      readonly kind: "session";
+      readonly session: string;
+      /** Which words of ours a new session starts with. */
+      readonly prompt?: string | undefined;
+    }
   /** Text that still grows. The whole of it comes as `text` later. */
   | { readonly kind: "grow"; readonly text: string }
   | { readonly kind: "text"; readonly text: string }
@@ -29,6 +34,14 @@ export type Said =
     }
   /** A subagent or a background command starts or ends. */
   | ({ readonly kind: "work" } & Work)
+  /** All tokens of this run. */
+  | ({ readonly kind: "used" } & Tokens)
+  /** It made its context short. */
+  | {
+      readonly kind: "summary";
+      readonly before: number;
+      readonly after?: number | undefined;
+    }
   /** It wants a call to the outside, and waits for the outcome. */
   | { readonly kind: "want"; readonly call: Call }
   // After one of these it does not work any more.
@@ -49,6 +62,8 @@ export type Job = {
   readonly thread: Thread;
   /** All lines of this turn. An agent that starts again reads here what it did. */
   readonly lines: readonly Line[];
+  /** What the thread had before, as text. For an agent that starts with no session to go on from. */
+  readonly past: () => Promise<string>;
   /** When it ends, the agent stops at once. */
   readonly until: AbortSignal;
 };
