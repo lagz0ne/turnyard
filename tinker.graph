@@ -573,4 +573,4 @@ serve cmds/serve.ts#thread.tell runs{desk.tellThread} onStart{desk.signedIn} onS
 outside . files{1} lines{36}
 outside docs files{10} lines{699}
 outside model files{16} lines{1599}
-outside tests files{35} lines{6067}
+outside tests files{35} lines{6068}
