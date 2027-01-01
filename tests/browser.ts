@@ -24,6 +24,9 @@ const env = {
   NODE_EXTRA_CA_CERTS: join(home, "door.crt"),
 };
 
+const projects = { home: { account: "work" }, shop: { account: "work" } };
+await Bun.write(join(home, "turnyard.json"), JSON.stringify({ projects }));
+
 const [key, cert] = [join(home, "door.key"), join(home, "door.crt")];
 
 await Bun.$`openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=127.0.0.1 \
@@ -174,6 +177,8 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   await page
     .getByLabel("What do you want done?")
     .fill("ask Which color? | red | blue; say Painted");
+  await page.getByLabel("Project").selectOption("shop");
+  await page.getByRole("button", { name: "Tasks from GitHub issues" }).waitFor();
   await look(page, "new");
   await press("Start");
   await press("blue");
@@ -181,6 +186,7 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   await shows("blue");
   await page.getByText("rests", { exact: true }).waitFor();
   await look(page, "done");
+  must((await call("list", "--json")).includes('"project":"shop"'), "the project of the thread");
   await page.getByRole("button", { name: "Copy" }).first().click();
   await shows("Copied");
   must(

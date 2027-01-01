@@ -1,8 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
 
-import { projects } from "@/page/contract";
-import type { RowView } from "@/page/contract";
+import { board, type RowView } from "@/page/contract";
 import { groups, hand } from "@/page/hand";
 import { told } from "@/page/told";
 
@@ -26,7 +25,7 @@ function Row({ row }: { row: RowView }) {
 
 /** A new thread. */
 function Start() {
-  const names = useData(projects);
+  const names = useData(board.projects) ?? [];
   const send = useRun(hand.send);
   const go = useNavigate();
   return (
@@ -91,6 +90,15 @@ function Tell() {
   );
 }
 
+/** You pick the repositories at GitHub. */
+function Issues() {
+  return useData(board.issues) ? (
+    <form action="/github/tasks">
+      <button className="quiet">Tasks from GitHub issues</button>
+    </form>
+  ) : null;
+}
+
 export function List() {
   const all = useData(groups);
   return (
@@ -113,6 +121,7 @@ export function List() {
             </ul>
           </section>
         ))}
+        <Issues />
       </main>
       <Start />
     </>

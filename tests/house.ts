@@ -27,6 +27,7 @@ import { desk } from "@/page/desk";
 import { memory } from "@/stores/memory";
 import { sqlite } from "@/stores/sqlite";
 import { api } from "@/surfaces/api";
+import { bridge } from "@/surfaces/bridge";
 import { cli } from "@/surfaces/cli";
 import { github } from "@/surfaces/github";
 import { messages } from "@/surfaces/messages";
@@ -105,6 +106,7 @@ const makeDoors = (home: string, by?: Github) => {
     wire: by.hub.wire,
     admit: doors.admit,
     paper: doors.paper,
+    known: doors.known,
   });
   return { doors, people: [people] };
 };
@@ -229,6 +231,21 @@ export const makeHouse = async (
     pressed: core.pressed,
   });
   const { doors, people } = makeDoors(home, options.github);
+  const bridges = people.map(({ tasksApp }) =>
+    bridge({
+      file: join(home, "bridge.json"),
+      projects: { home: { repo: "https://github.com/lagz0ne/shop.git" }, bare: {} },
+      app: tasksApp,
+      api: options.github?.hub.url ?? "",
+      wire: options.github?.hub.wire ?? fetch,
+      send: core.send,
+      tell: core.tell,
+      state: core.state,
+      read: core.read,
+      live: here.live,
+      pace: 20,
+    }),
+  );
   const ringer = messages({
     file: join(home, "messages.json"),
     url: "https://turnyard.example",
@@ -250,6 +267,7 @@ export const makeHouse = async (
     known: doors.known,
     want: ringer.want,
     projects: ["home"],
+    issues: Boolean(options.github),
   });
   const socket = ws.server({
     path: "/rpc",
@@ -279,6 +297,7 @@ export const makeHouse = async (
     ringer,
     doors,
     ...people,
+    ...bridges,
   ];
   const calls = api({
     key: KEY,

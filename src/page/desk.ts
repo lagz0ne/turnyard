@@ -20,6 +20,7 @@ import {
   api,
   board,
   grows,
+  issues,
   type LineView,
   PAGE,
   projects,
@@ -70,6 +71,7 @@ const knownSlot = tag<Op<Promise<Viewer | undefined>, { cookie: string | null }>
 const wantSlot = tag<Op<Promise<Said>, { phone: string; box: Mailbox }>>({ label: "desk.want" });
 
 const names = tag<readonly string[]>({ label: "desk.projects" });
+const withIssues = tag<boolean>({ label: "desk.issues" });
 
 /** Who taps. */
 const viewer = tag<Viewer>({ label: "desk.viewer" });
@@ -221,12 +223,14 @@ export const desk = capsule({
     known: knownSlot.required,
     want: wantSlot.required,
     projects: names.required,
+    issues: withIssues.required,
   },
   exports: { signedIn, loadRows, loadThreads, loadLines, send, tell, want },
   hooks: {
     async start({ next, load, config }) {
       const words = { role: "worker", explain: "Says what changed to the pages" } as const;
       load(projects, words).set(config.projects);
+      load(issues, words).set(config.issues);
       await load(ear, words);
       return next();
     },

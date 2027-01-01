@@ -425,6 +425,10 @@ $ turnyard read shop-1 --follow
 - In a terminal, the app and the command tell the terminal their state, with the open Program Status Protocol (OSC 7501): `working`, `blocked` with `question` or `permission`, `done`, `error`. A terminal that knows it, such as Rex, then shows which tab needs you. Other terminals ignore it.
 - We say "I have it" when the task is in the thread. Slack waits only 3 seconds.
 - The task id comes from the source: the Slack event, the GitHub comment, the CI run.
+- On a GitHub issue, `/turnyard` and your words make a task, `/answer` answers, `/stop` stops. Each issue is one thread. Eyes on your comment say "I have it".
+- There, only a comment of your own account counts. One that somebody changed, or that an app wrote, does not. The words of others go to the agent as information.
+- An issue hears only about its own tasks: a question, and the end. What you write on the page stays out of it.
+- We ask GitHub for new comments every 15 seconds. Our comment has a mark, so after a stop we find it and do not write it twice.
 - The key of a program says what it may do: send, read, answer. "Answer" is a separate choice.
 - For each follower, the thread notes the last line that it told. A line can come twice, and none gets lost.
 - A webhook of ours follows Standard Webhooks.

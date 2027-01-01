@@ -29,6 +29,7 @@ import { memory } from "@/stores/memory";
 import { sqlite } from "@/stores/sqlite";
 import { api } from "@/surfaces/api";
 import { assets } from "@/surfaces/assets";
+import { bridge } from "@/surfaces/bridge";
 import { github } from "@/surfaces/github";
 import { messages } from "@/surfaces/messages";
 import { pageDoor } from "@/surfaces/page-door";
@@ -166,20 +167,34 @@ await run(async ({ env, stdout, signal }) => {
   });
   const open = publicUrl ?? `http://127.0.0.1:${port}`;
   const doors = phones({ file: join(home, "phones.json"), url: open, github: Boolean(person) });
+  const hub = { api: "https://api.github.com", wire: fetch };
   const people = person
     ? [
         github({
+          ...hub,
           file: join(home, "github.json"),
           url: open,
           person,
           site: "https://github.com",
-          api: "https://api.github.com",
-          wire: fetch,
           admit: doors.admit,
           paper: doors.paper,
+          known: doors.known,
         }),
       ]
     : [];
+  const bridges = people.map(({ tasksApp }) =>
+    bridge({
+      ...hub,
+      file: join(home, "bridge.json"),
+      projects: settings.data.projects,
+      app: tasksApp,
+      send: core.send,
+      tell: core.tell,
+      state: core.state,
+      read: core.read,
+      live: here.live,
+    }),
+  );
   const ringer = messages({
     file: join(home, "messages.json"),
     url: open,
@@ -201,6 +216,7 @@ await run(async ({ env, stdout, signal }) => {
     known: doors.known,
     want: ringer.want,
     projects: Object.keys(settings.data.projects),
+    issues: Boolean(person),
   });
   const socket = ws.server({
     path: "/rpc",
@@ -231,6 +247,7 @@ await run(async ({ env, stdout, signal }) => {
     ringer,
     doors,
     ...people,
+    ...bridges,
   ];
   const calls = api({
     key,

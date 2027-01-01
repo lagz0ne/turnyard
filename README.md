@@ -7,6 +7,7 @@ You write tasks. Coding agents do them, one at a time in each thread. What needs
 - The core, the API and the command line.
 - The real Claude Code, in a container for each thread. A gate keeps your sign-in outside it, and a Git push waits for your yes.
 - The page for your phone.
+- Tasks from the issues of your GitHub repositories.
 
 See [SPEC.md](SPEC.md) for all steps.
 
@@ -179,6 +180,27 @@ Send that address to port 4717 of this machine, over HTTPS, with WebSockets. A [
 - The API is at the same address. It needs the key of the server for each call.
 - Who is signed in can start agents on this machine. So turn on two-factor sign-in at GitHub.
 
+## Give it work from a GitHub issue
+
+You need the sign-in with GitHub from above, and a project in `turnyard.json` whose `repo` is at GitHub. Then tap "Tasks from GitHub issues" under the list. GitHub makes a second small app in your account, and asks you for its repositories. Now write a comment on an issue or a pull request:
+
+```text
+/turnyard Fix the slow search
+```
+
+Eyes on your comment say that a thread has the task. A question and the result come back as comments. You answer there, on the page or in the terminal:
+
+```text
+/answer 2
+/stop
+```
+
+- **Only your own comments count.** One that you changed, or that an app wrote in your name, does not count. What other people write there goes to the agent as information.
+- **Who can read the issue can read the result.** What you write to the same thread on the page stays out of the issue.
+- The thread is `<project>-issue-<number>`. Each issue has one, so the agent still knows the last task.
+- Turnyard asks GitHub every 15 seconds. A comment from a time when it was off still counts.
+- The app reads and writes issues, and not your code. Its key is in `github.json` in `~/.turnyard`.
+
 ## Work moves between threads
 
 After each run, the host saves the files of the thread as a Git commit of its own. Your branch and your commits do not change.
@@ -226,7 +248,7 @@ The server reads `turnyard.json` when it starts. It makes a key in `key`, in its
 - `src/agents/`: Claude Code, and the script.
 - `image/`: what an agent finds in its container.
 - `src/page/`: the page: what it shows, and what it can do.
-- `src/surfaces/`: the API, the command line, the messages to phones, and the sign-in of phones and with GitHub.
+- `src/surfaces/`: the API, the command line, the messages to phones, the tasks from GitHub issues, and the sign-in of phones and with GitHub.
 - `cmds/`: the start files. Only they name a store, an agent or a surface.
 - `model/`: runs `decide` in each order of events, with proofs.
 - `docs/page/`: makes the page of the spec: `bun docs/page/build.ts`.

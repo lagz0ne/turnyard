@@ -176,6 +176,9 @@ main {
   font-weight: 400;
   color: var(--mute);
 }
+.list form {
+  padding: 16px var(--pad);
+}
 .list li a {
   display: grid;
   gap: 2px;

@@ -77,7 +77,10 @@ export const grows = data({
 /** The names of the projects, for a new thread. */
 export const projects = data<readonly string[]>({ label: "page.projects", initial: [] });
 
-export const board = remoteData({ rows, threads, lines, grows, projects });
+/** This server can take tasks from the issues of your repositories. */
+export const issues = data<boolean>({ label: "page.issues", initial: false });
+
+export const board = remoteData({ rows, threads, lines, grows, projects, issues });
 
 const said = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("done") }),
