@@ -31,6 +31,8 @@ const stateRow = z.nullable(z.object({ state: z.string() }));
 const bodyRow = z.object({ n: z.number(), at: z.number(), body: z.string() });
 const postRow = z.object({ id: z.string(), rev: z.number() });
 
+const idRow = z.object({ id: z.string() });
+
 const threads = resource({
   label: "sqlite.threads",
   depends: { db },
@@ -54,6 +56,8 @@ const threads = resource({
     const read = db.query(`SELECT n, at, body FROM lines WHERE thread = $id AND n > $after
       ORDER BY n LIMIT $most`);
     const outbox = db.query("SELECT id, tell AS rev FROM threads WHERE tell > told LIMIT ?");
+    const busy = db.query(`SELECT id FROM threads WHERE busy
+      AND ($all OR json_extract(state, '$.lease.host') IS NULL)`);
     const sent = db.query("UPDATE threads SET told = max(told, $rev) WHERE id = $id");
 
     const commit = db.transaction(({ thread, lines, tell, busy, task }: Commit) => {
@@ -83,9 +87,8 @@ const threads = resource({
       sent: async (post) => {
         sent.run(post);
       },
-      again: async () => {
-        db.run("UPDATE threads SET tell = rev, told = 0 WHERE busy");
-      },
+      busy: async (which) =>
+        busy.all({ all: Number(which === "all") }).map((each) => idRow.parse(each).id),
     };
   },
 });
@@ -183,15 +186,15 @@ const list = resource({
       ($id, $rev, $title, $project, $agent, $state, $at) ON CONFLICT DO UPDATE SET
       rev = $rev, title = $title, project = $project, agent = $agent, state = $state, at = $at
       WHERE rev <= $rev`);
-    const find = db.query(`SELECT * FROM list WHERE $project IS NULL OR project = $project
-      ORDER BY at DESC`);
+    const find = db.query(`SELECT * FROM list WHERE ($project IS NULL OR project = $project)
+      AND ($id IS NULL OR id = $id) ORDER BY at DESC`);
 
     return {
       put: async (row) => {
         put.run(row);
       },
-      find: async ({ project = null }: { project?: string | null }) =>
-        find.all({ project }).map((each) => rowShape.parse(each)),
+      find: async ({ project, id }) =>
+        find.all({ project: project ?? null, id: id ?? null }).map((each) => rowShape.parse(each)),
     };
   },
 });

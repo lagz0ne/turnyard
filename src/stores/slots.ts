@@ -14,7 +14,7 @@ export type Commit = {
   readonly lines: readonly Line[];
   /** The other stores must hear about this step. */
   readonly tell: boolean;
-  /** It has work, or a question. `again` tells these once more. */
+  /** It has work, or a question. */
   readonly busy: boolean;
   /** A task that is new. */
   readonly task?: string;
@@ -33,8 +33,8 @@ export type Threads = {
   readonly outbox: (most: number) => Promise<readonly Post[]>;
   /** They heard about this step, and about each one before it. */
   readonly sent: (post: Post) => Promise<void>;
-  /** Puts each busy thread in the outbox again. */
-  readonly again: () => Promise<void>;
+  /** The busy threads: all of them, or the ones that no machine has now. */
+  readonly busy: (which: "all" | "free") => Promise<readonly string[]>;
 };
 
 /** Threads that want a host. A thread is in it once. It can lose one. */
@@ -89,7 +89,10 @@ export type Row = z.infer<typeof rowShape>;
 export type List = {
   /** An older step never replaces a newer one. */
   readonly put: (row: Row) => Promise<void>;
-  readonly find: (what: { project?: string }) => Promise<readonly Row[]>;
+  readonly find: (what: {
+    project?: string | undefined;
+    id?: string | undefined;
+  }) => Promise<readonly Row[]>;
 };
 
 /** Small papers with a name: who is signed in, which machines joined, our apps at GitHub. */

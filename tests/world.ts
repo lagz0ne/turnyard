@@ -227,7 +227,7 @@ export const makeWorld = async (
     });
 
     const { made, parts } = makeHands({ dead: false }, (call) => call());
-    const box = host({ name, places, ...made, next, wait, read, says, grow: live, now: live });
+    const box = host({ name, places, ...made, next, wait, read, says, grow: live });
     return createScope({ clock: time.clock, random, capsules: [box, ...parts] }).ready;
   };
 
@@ -261,7 +261,7 @@ export const makeWorld = async (
         read: (at: Parameters<typeof to.read>[0]) => through(() => to.read(at)),
         outbox: (most: number) => through(() => to.outbox(most)),
         sent: (at: Parameters<typeof to.sent>[0]) => through(() => to.sent(at)),
-        again: () => through(() => to.again()),
+        busy: (which: "all" | "free") => through(() => to.busy(which)),
       }),
     });
     const queue = resource({
@@ -347,6 +347,7 @@ export const makeWorld = async (
       agent: "script",
       rule: ruled,
       choose,
+      server: "here",
     });
     const { made, parts: own } = makeHands(life, through);
     const box = host({
@@ -358,7 +359,6 @@ export const makeWorld = async (
       read: core.read,
       says: core.hostSays,
       grow: core.grow,
-      now: core.now,
     });
     const parts = [store, core, box, ...own];
     const scope = await createScope({

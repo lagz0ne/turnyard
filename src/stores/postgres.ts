@@ -2,7 +2,7 @@ import { capsule, operation, resource, tag } from "@tinkered/core";
 import { SQL } from "bun";
 import { z } from "zod/mini";
 
-import { lineShape, threadShape } from "@/thread/shapes";
+import { lineShape, type Thread, threadShape } from "@/thread/shapes";
 
 import {
   type Book,
@@ -69,7 +69,7 @@ const prepare = operation({
     }),
 });
 
-const stateRows = z.array(z.object({ state: z.string() }));
+const stateRows = z.array(z.object({ state: z.nullable(z.string()) }));
 
 const bodyRows = z.array(
   z.object({ n: z.number(), at: z.coerce.number<string>(), body: z.string() }),
@@ -81,13 +81,43 @@ const threadRows = z.array(z.object({ thread: z.string() }));
 
 const placeRows = z.array(z.object({ who: z.string(), until: z.coerce.number<string>() }));
 
+/** So many threads are ready in the memory of a server. */
+const READY = 5000;
+
+/** The threads that this server read or wrote last, as they were. Postgres says each time if that is
+ * still so: then it does not send the thread again, and nobody has to read its JSON. */
+const ready = resource({
+  label: "postgres.ready",
+  factory: () => {
+    const all = new Map<string, Thread>();
+    return {
+      get: (id: string) => all.get(id),
+      put: (thread: Thread) => {
+        all.delete(thread.id);
+        all.set(thread.id, thread);
+        const [oldest] = all.keys();
+        if (all.size > READY && oldest !== undefined) all.delete(oldest);
+      },
+    };
+  },
+});
+
 const threads = resource({
   label: "postgres.threads",
-  depends: { db },
-  factory: ({ db }): Threads => ({
+  depends: { db, ready },
+  factory: ({ db, ready }): Threads => ({
     load: async (id) => {
-      const [row] = stateRows.parse(await db`SELECT state FROM turnyard.threads WHERE id = ${id}`);
-      return row && threadShape.parse(JSON.parse(row.state));
+      const had = ready.get(id);
+      const [row] = stateRows.parse(
+        await db`SELECT CASE WHEN rev = ${had?.rev ?? 0} THEN NULL ELSE state END AS state
+          FROM turnyard.threads WHERE id = ${id}`,
+      );
+      if (!row) return undefined;
+      if (row.state === null) return had;
+
+      const thread = threadShape.parse(JSON.parse(row.state));
+      ready.put(thread);
+      return thread;
     },
     has: async ({ id, task }) => {
       const rows = await db`SELECT 1 FROM turnyard.tasks WHERE thread = ${id} AND id = ${task}`;
@@ -114,7 +144,10 @@ const threads = resource({
         known AS (INSERT INTO turnyard.tasks SELECT step.id, ${task ?? null}::text FROM step
           WHERE ${task !== undefined})
         SELECT id FROM step`;
-      return rows.length > 0;
+      if (!rows.length) return false;
+
+      ready.put(thread);
+      return true;
     },
     read: async ({ id, after, most }) => {
       const rows = await db`SELECT n, at, body FROM turnyard.lines
@@ -131,8 +164,13 @@ const threads = resource({
     sent: async ({ id, rev }) => {
       await db`UPDATE turnyard.threads SET told = ${rev} WHERE id = ${id} AND told < ${rev}`;
     },
-    again: async () => {
-      await db`UPDATE turnyard.threads SET tell = rev, told = 0 WHERE busy`;
+    busy: async (which) => {
+      const rows = await db`SELECT id FROM turnyard.threads WHERE busy
+        AND (${which === "all"} OR state::json->'lease'->>'host' IS NULL)`;
+      return z
+        .array(z.object({ id: z.string() }))
+        .parse(rows)
+        .map(({ id }) => id);
     },
   }),
 });
@@ -218,11 +256,13 @@ const list = resource({
         rev = excluded.rev, project = excluded.project, at = excluded.at, shows = excluded.shows
         WHERE turnyard.list.rev <= excluded.rev`;
     },
-    find: async ({ project }) => {
+    find: async ({ project, id }) => {
       const rows =
-        project === undefined
-          ? await db`SELECT shows FROM turnyard.list ORDER BY at DESC`
-          : await db`SELECT shows FROM turnyard.list WHERE project = ${project} ORDER BY at DESC`;
+        id === undefined
+          ? await db`SELECT shows FROM turnyard.list
+              WHERE ${project ?? null}::text IS NULL OR project = ${project ?? null}::text
+              ORDER BY at DESC`
+          : await db`SELECT shows FROM turnyard.list WHERE id = ${id}`;
       return showsRows.parse(rows).map(({ shows }) => rowShape.parse(JSON.parse(shows)));
     },
   }),

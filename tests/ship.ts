@@ -191,7 +191,6 @@ export const makeShip = async (options: {
     read: line.read,
     says: line.says,
     grow: line.grow,
-    now: line.now,
   });
   const looker = probe({
     name,

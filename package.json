@@ -1,6 +1,6 @@
 {
   "name": "turnyard",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "private": true,
   "license": "UNLICENSED",
   "bin": {
@@ -10,6 +10,7 @@
   "scripts": {
     "smoke": "bun tests/smoke.ts dist/turnyard",
     "shared": "bun tests/shared.ts dist/turnyard && bun tests/update.ts dist/turnyard",
+    "load": "bun tests/load.ts dist/turnyard",
     "browser": "bun tests/browser.ts dist/turnyard",
     "build": "bun compile --aot-allow-code-from-disk --external @anthropic-ai/claude-agent-sdk cmds/turnyard.ts --outfile dist/turnyard",
     "start": "bun cmds/turnyard.ts serve",

@@ -36,8 +36,33 @@ const bringSlot = tag<Operation.Handle<Promise<Joined>, { thread: Thread; from: 
   label: "hub.bring",
 });
 
-/** The last call of each store: two at once stand in each other's way. */
-const turns = resource({ label: "hub.turns", factory: () => new Map<string, Promise<unknown>>() });
+/** The last call of each store: two at once stand in each other's way. And the calls that did not
+ * start yet: a second one that wants the same goes with it. They belong to the machine: a run that
+ * ends takes no call of another one with it. */
+const turns = resource({
+  label: "hub.turns",
+  depends: { git: gitSlot.required },
+  factory: ({ git }) => {
+    const last = new Map<string, Promise<unknown>>();
+    const waits = new Map<string, Promise<unknown>>();
+    return (folder: string, args: string[]) => {
+      const same = args.join(" ");
+      const open = waits.get(same);
+      if (open) return open;
+
+      const before = last.get(folder) ?? Promise.resolve();
+      const mine = before
+        .catch(() => undefined)
+        .then(() => {
+          waits.delete(same);
+          return git.run({ input: { args } });
+        });
+      waits.set(same, mine);
+      last.set(folder, mine);
+      return mine;
+    };
+  },
+});
 
 const SAVES = "refs/saves/*:refs/saves/*";
 
@@ -51,22 +76,18 @@ const talkOf = operation({
   }),
   depends: {
     url: url.required,
-    git: gitSlot.required,
     store: storeSlot.required,
     project: projectSlot.required,
     turns,
   },
-  run: async ({ url, git, store, turns, ...deps }, { input: { project, way, refs } }) => {
+  run: async ({ url, store, turns, ...deps }, { input: { project, way, refs } }) => {
     const { repo } = deps.project.run({ input: { name: project } });
     const folder = await store.run({ input: { project, repo } });
     const there = `${url}/link/git/${encodeURIComponent(project)}/saves`;
     const tags = way === "fetch" ? ["--no-tags"] : [];
     const args = ["-C", folder, way, "--quiet", ...tags, there, refs];
 
-    const before = turns.get(folder) ?? Promise.resolve();
-    const mine = before.catch(() => undefined).then(() => git.run({ input: { args } }));
-    turns.set(folder, mine);
-    await mine;
+    await turns(folder, args);
   },
 });
 
@@ -82,14 +103,14 @@ const talkSlot = tag<Operation.Handle<Promise<void>, { project: string; way: "fe
   label: "hub.way",
 });
 
-/** The place of a thread. The saves of each other machine are here first. */
+/** The place of a thread. The save that it starts from is here first. */
 const open = operation({
   label: "hub.openPlace",
   input: z.custom<PlaceOf>(),
   depends: { talk: talkSlot.required, open: openSlot.required },
   run: async ({ talk, open }, { input }) => {
-    const { project } = input.thread;
-    await talk.run({ input: { project, way: "fetch" } });
+    const { project, saved } = input.thread;
+    if (saved) await talk.run({ input: { project, way: "fetch" } });
     return open.run({ input });
   },
 });

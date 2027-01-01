@@ -92,10 +92,14 @@ const threads = resource({
       const kept = all.get(id);
       if (kept && kept.told < rev) all.set(id, { ...kept, told: rev });
     },
-    again: async () => {
-      const busy = [...all].filter(([, kept]) => kept.busy);
-      for (const [id, kept] of busy) all.set(id, { ...kept, tell: kept.rev, told: 0 });
-    },
+    busy: async (which) =>
+      [...all]
+        .filter(([, kept]) => kept.busy)
+        .filter(([, { state }]) => {
+          const { lease } = threadShape.parse(JSON.parse(state));
+          return which === "all" || lease.host === undefined;
+        })
+        .map(([id]) => id),
   }),
 });
 
@@ -187,9 +191,10 @@ const list = resource({
     put: async (row) => {
       if ((all.get(row.id)?.rev ?? 0) <= row.rev) all.set(row.id, row);
     },
-    find: async ({ project }) =>
+    find: async ({ project, id }) =>
       [...all.values()]
         .filter((row) => project === undefined || row.project === project)
+        .filter((row) => id === undefined || row.id === id)
         .toSorted((a, b) => b.at - a.at),
   }),
 });

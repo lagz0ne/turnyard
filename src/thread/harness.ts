@@ -1,12 +1,13 @@
 import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { serverName } from "@/stores/alone";
 import { openBell } from "@/stores/bell";
 import { limitsSlot, listSlot, liveSlot, queueSlot, threadsSlot, timersSlot } from "@/stores/slots";
 
 import { type Acted, actSlot, calls, change, type Changed } from "./change";
 import { ear, heardHost, heardLook, heardOf, offerShape } from "./crew";
-import { tellAll } from "./hint";
+import { ALL, grownShape, hintShape, tellAll } from "./hint";
 import {
   agentsOf,
   startsOf,
@@ -19,7 +20,7 @@ import {
   whyNotOn,
 } from "./hosts";
 import { machines, press, pressed } from "./looks";
-import { LEASE, REPAIR, SAVED } from "./numbers";
+import { LEASE, REPAIR, SAVED, TAKES } from "./numbers";
 import { relayRound } from "./relay";
 import { saidShape } from "./said";
 import type {
@@ -323,9 +324,9 @@ export const tell = operation({
   },
 });
 
-/** Takes the next thread for a host, when both are there: a thread and a free place. */
-const takeNext = operation({
-  label: "harness.takeNext",
+/** Takes one thread for a host, when both are there: a thread and a free place. */
+const takeOne = operation({
+  label: "harness.takeOne",
   input: z.object({ host: z.string(), most: z.number() }),
   depends: {
     queue: queueSlot.required,
@@ -349,6 +350,24 @@ const takeNext = operation({
       if (got.thread?.lease.host !== host) await limits.give({ name: host, who: id });
     }
     return undefined;
+  },
+});
+
+/** Takes the next threads for a host. The others go together when there is a first one: most
+ * times nobody waits. */
+const takeNext = operation({
+  label: "harness.takeNext",
+  input: z.object({ host: z.string(), most: z.number(), takes: z.number() }),
+  depends: { limits: limitsSlot.required, takeOne },
+  run: async ({ limits, takeOne }, { input: { takes, ...input } }): Promise<Thread[]> => {
+    const first = await takeOne.run({ input });
+    if (!first) return [];
+
+    const free = input.most - (await limits.who(input.host)).length;
+    const more = Array.from({ length: Math.max(0, Math.min(free, takes - 1)) }, () =>
+      takeOne.run({ input }),
+    );
+    return [first, ...(await Promise.all(more)).filter((thread) => thread !== undefined)];
   },
 });
 
@@ -377,30 +396,32 @@ export const askShape = z.object({
   offers: z.array(offerShape),
   /** The threads that it works on now. */
   has: z.array(z.string()),
+  /** It can take so many with one answer. */
+  takes: z.optional(z.number()),
 });
 
 export type Ask = z.infer<typeof askShape>;
 
-/** The next thread for a host. It waits for one until the signal ends. */
+/** The next threads for a host. It waits for one until the signal ends. */
 export const next = operation({
   label: "harness.next",
   input: z.extend(askShape, { host: z.string(), until: z.instanceof(AbortSignal) }),
   depends: { heardHost, giveBack, takeNext, openBell },
-  run: async (deps, { input }): Promise<Thread | undefined> => {
+  run: async (deps, { input }): Promise<Thread[]> => {
     const { heardHost, giveBack, takeNext, openBell } = deps;
-    const { host, places: most, offers, has, until } = input;
+    const { host, places: most, offers, has, takes = TAKES, until } = input;
     await heardHost.run({ input: { host, places: most, offers } });
     await giveBack.run({ input: { host, has } });
 
     const bell = openBell.run({ input: { topic: "work" } });
     try {
       while (!until.aborted) {
-        const thread = await takeNext.run({ input: { host, most } });
-        if (thread) return thread;
+        const threads = await takeNext.run({ input: { host, most, takes } });
+        if (threads.length) return threads;
 
         await bell.wait(REPAIR, until);
       }
-      return undefined;
+      return [];
     } finally {
       bell.end();
     }
@@ -438,23 +459,20 @@ export type HostHears =
   | { readonly kind: "step" | "same"; readonly thread: Thread }
   | { readonly kind: "no"; readonly why: string; readonly thread?: Thread | undefined };
 
-/** Text that still grows. Nobody keeps it: the whole of it comes as a line. */
+/** What some agents write and do now. Nobody keeps it: the whole text comes as a line. */
 export const grow = operation({
   label: "harness.grow",
-  input: z.object({ thread: z.string(), text: z.string() }),
-  depends: { live: liveSlot.required, tellAll },
-  run: async ({ live, tellAll }, { input: { thread, text } }) => {
-    await live.say(`thread ${thread}`, text);
-    if (text) await tellAll.run({ input: { kind: "grow", thread, text } });
-  },
+  input: z.object({ all: z.array(grownShape) }),
+  depends: { tellAll },
+  run: ({ tellAll }, { input }) => tellAll.run({ input: { kind: "grows", ...input } }),
 });
 
-/** What the agent of a thread does now. Nobody keeps it. */
-export const now = operation({
-  label: "harness.now",
-  input: z.object({ thread: z.string(), text: z.string() }),
-  depends: { tellAll },
-  run: ({ tellAll }, { input }) => tellAll.run({ input: { kind: "now", ...input } }),
+/** The threads that a machine works on now. */
+export const worksOn = operation({
+  label: "harness.worksOn",
+  input: z.object({ host: z.string() }),
+  depends: { limits: limitsSlot.required },
+  run: async ({ limits }, { input: { host } }) => (await limits.who(host)).map(({ who }) => who),
 });
 
 /** The rule for a word. Only a call to the outside has one. */
@@ -510,7 +528,7 @@ export const state = operation({
 
 export const find = operation({
   label: "harness.find",
-  input: z.object({ project: z.optional(z.string()) }),
+  input: z.object({ project: z.optional(z.string()), id: z.optional(z.string()) }),
   depends: { list: listSlot.required },
   run: ({ list }, { input }) => list.find(input),
 });
@@ -520,37 +538,88 @@ export type News =
   /** Text that still grows. The whole of it comes as a line later. */
   | { readonly kind: "grow"; readonly text: string };
 
+/** The text that grew for this thread, from a word about many threads. */
+const pieceOf = operation({
+  label: "harness.pieceOf",
+  input: z.object({ thread: z.string(), word: z.string() }),
+  run: (_, { input: { thread, word } }) => {
+    // Most words are about other threads, so look before you read.
+    if (!word.includes(JSON.stringify(thread))) return "";
+    const hint = hintShape.parse(JSON.parse(word));
+    if (hint.kind !== "grows") return "";
+    return hint.all.find((one) => one.thread === thread)?.text ?? "";
+  },
+});
+
+/** Hears the text of one thread that grows, until `end`. */
+const openGrowth = operation({
+  label: "harness.openGrowth",
+  input: z.object({ thread: z.string() }),
+  depends: { live: liveSlot.required, pieceOf, openBell },
+  run: ({ live, pieceOf, openBell }, { input: { thread } }) => {
+    const bell = openBell.run({ input: { topic: `thread ${thread}` } });
+    let rings: Promise<boolean> | undefined;
+    let words: string[] = [];
+    let more = Promise.withResolvers<void>();
+
+    const end = live.hear(ALL, (word) => {
+      const text = pieceOf.run({ input: { thread, word } });
+      if (!text) return;
+      words.push(text);
+      more.resolve();
+    });
+    return {
+      end: () => {
+        bell.end();
+        end();
+      },
+      /** Waits for a step of the thread, or for words. False: there are only words. */
+      comes: async (until: AbortSignal) => {
+        rings ??= bell.wait(1000, until).then(() => true);
+        const rang = await Promise.race([rings, more.promise.then(() => false)]);
+        if (rang) rings = undefined;
+        return rang;
+      },
+      take: () => {
+        const all = words;
+        words = [];
+        more = Promise.withResolvers<void>();
+        return all;
+      },
+    };
+  },
+});
+
 /** Each line after `after`, then each new one, until the signal ends. */
 export const follow = operation({
   label: "harness.follow",
   input: z.object({ thread: z.string(), after: z.number(), until: z.instanceof(AbortSignal) }),
-  depends: { read, openBell, live: liveSlot.required },
+  depends: { read, openGrowth },
   run: async function* (deps, { input: { thread, after, until } }): AsyncGenerator<News, void> {
-    const { read, openBell, live } = deps;
-    const topic = `thread ${thread}`;
-    const bell = openBell.run({ input: { topic } });
+    const { read, openGrowth } = deps;
+    const growth = openGrowth.run({ input: { thread } });
 
-    let growing: string[] = [];
-    const end = live.hear(topic, (word) => {
-      if (word) growing.push(word);
-    });
     try {
       let last = after;
+      let looks = true;
 
       while (!until.aborted) {
-        const lines = await read.run({ input: { thread, after: last } });
-        for (const line of lines) yield { kind: "line", line };
-        last = lines.at(-1)?.n ?? last;
-        // The words that came before these lines are in them.
-        const words = lines.length ? [] : growing;
-        growing = [];
+        const lines = looks ? await read.run({ input: { thread, after: last } }) : [];
+        for (const line of lines) {
+          last = line.n;
+          yield { kind: "line", line };
+        }
 
+        // The words that came before these lines are in them.
+        const words = growth.take();
+        if (lines.length) continue;
         for (const text of words) yield { kind: "grow", text };
-        if (!lines.length) await bell.wait(1000, until);
+
+        // New words need no look at the lines.
+        looks = await growth.comes(until);
       }
     } finally {
-      bell.end();
-      end();
+      growth.end();
     }
   },
 });
@@ -617,6 +686,8 @@ export const harness = capsule({
     rule: ruleSlot.required,
     /** Can a thread have this account on the machine of the server? */
     choose: chooseSlot.required,
+    /** The name of this server: only one of them looks for work that got lost. */
+    server: serverName.required,
   },
   exports: {
     send,
@@ -629,7 +700,7 @@ export const harness = capsule({
     next,
     wait,
     grow,
-    now,
+    worksOn,
     row: rowOf,
     hostSays,
     agents: agentsOf,
@@ -649,7 +720,7 @@ export const harness = capsule({
       const todo = await load(calls, { role: "state", explain: "Calls to make" });
 
       const relaying = async () => {
-        const bell = await run(openBell, { input: { topic: "outbox" } }, rings);
+        const bell = await run(openBell, { input: { topic: "outbox", near: true } }, rings);
         while (!closing.aborted) {
           const round = await settle(relayRound, {}, works);
           if (round.status !== "success") log.warn("relay: a store did not answer");
@@ -658,7 +729,7 @@ export const harness = capsule({
         bell.end();
       };
       const calling = async () => {
-        const bell = await run(openBell, { input: { topic: "calls" } }, rings);
+        const bell = await run(openBell, { input: { topic: "calls", near: true } }, rings);
         const open = new Set<Promise<unknown>>();
         while (!closing.aborted) {
           for (const input of todo.splice(0)) {

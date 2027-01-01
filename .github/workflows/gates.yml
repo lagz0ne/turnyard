@@ -38,6 +38,8 @@ jobs:
       - run: bun run browser
       # The program file with a real Postgres and a real NATS.
       - run: bun run shared
+      # Some turns at once, and one server dies.
+      - run: bun run load turns=60 pages=200 seconds=20 work=10 kill=1
 
   # The real agents once more, in the places that bubblewrap makes.
   bwrap:

@@ -9,12 +9,13 @@ import type { Line } from "@/thread/shapes";
 //
 //   say Hello; ask Which one? | red | blue; push main; wait 3s; fail; say Bye
 //   give say One | @b say Two
+//   tick 5s       (writes the time, five times in a second)
 
 const pace = tag<number>({ label: "script.pace", default: 0 });
 
 type Act = { readonly verb: string; readonly rest: string };
 
-const verbs = ["say", "ask", "push", "give", "wait", "fail"];
+const verbs = ["say", "ask", "push", "give", "wait", "tick", "fail"];
 
 /** The steps of a script. Words that are no script get one plain answer. */
 const steps = operation({
@@ -94,6 +95,17 @@ const act = operation({
         await clock.sleep(Number.parseFloat(rest) * 1000, input.until);
         yield { kind: "did", name: "wait", input: rest, end: "done" };
         break;
+      case "tick": {
+        const end = clock.currentTimeMillis() + Number.parseFloat(rest) * 1000;
+        const times: string[] = [];
+        for (let now = end; (now = clock.currentTimeMillis()) < end;) {
+          times.push(`${now} `);
+          yield { kind: "grow", text: `${now} ` };
+          await clock.sleep(200, input.until);
+        }
+        yield { kind: "text", text: times.join("") };
+        break;
+      }
       default:
         yield { kind: "fault", why: rest || "The script says: fail." };
     }

@@ -188,8 +188,19 @@ describe.each(backends)("%s", (_, fresh) => {
 
     await threads.sent({ id: "a", rev: 3 });
     expect(await threads.outbox(9)).toEqual([]);
-    await threads.again();
-    expect(await threads.outbox(9)).toEqual([{ id: "a", rev: 3 }]);
+  });
+
+  test("busy threads can be told again: all of them, or the free ones", async () => {
+    const { threads } = await (await fresh())();
+    await threads.commit(commit("a", 1));
+    await threads.commit(commit("b", 1, { busy: false }));
+    const { lease, ...rest } = thread("c", 1);
+    await threads.commit(
+      commit("c", 1, { thread: { ...rest, lease: { ...lease, host: "here" } } }),
+    );
+
+    expect((await threads.busy("all")).toSorted()).toEqual(["a", "c"]);
+    expect(await threads.busy("free")).toEqual(["a"]);
   });
 
   test("the queue gives the thread that waits longest, once", async () => {

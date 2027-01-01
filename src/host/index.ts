@@ -7,7 +7,7 @@ import type { Thread } from "@/thread/shapes";
 
 import { agentSlot } from "./agent";
 import { readSlot, saysSlot, waitSlot } from "./lease";
-import { bringSlot, checkSlot, growSlot, listenSlot, nowSlot, runOnce, saveSlot } from "./run";
+import { bringSlot, checkSlot, growSlot, listenSlot, runOnce, saveSlot } from "./run";
 
 const name = tag<string>({ label: "host.name" });
 
@@ -18,11 +18,11 @@ const places = tag<number>({ label: "host.places" });
 const offersSlot = tag<Operation.Handle<Promise<Offer[]>, void>>({ label: "host.offers" });
 
 const nextSlot = tag<
-  Operation.Handle<Promise<Thread | undefined>, Ask & { host: string; until: AbortSignal }>
+  Operation.Handle<Promise<Thread[]>, Ask & { host: string; until: AbortSignal }>
 >({ label: "host.next" });
 
 /**
- * A machine that runs agents. It asks the server for a thread when it has a free place, and the
+ * A machine that runs agents. It asks the server for threads when it has free places, and the
  * server never calls it. It keeps nothing: after a crash it starts empty.
  */
 export const host = capsule({
@@ -39,13 +39,12 @@ export const host = capsule({
     check: checkSlot.required,
     /** What its containers want from the outside. */
     listen: listenSlot.required,
-    // The six calls to the server.
+    // The five calls to the server.
     next: nextSlot.required,
     wait: waitSlot.required,
     read: readSlot.required,
     says: saysSlot.required,
     grow: growSlot.required,
-    now: nowSlot.required,
   },
   hooks: {
     async start({ config, next, settle, session, closing, clock, log, defer }) {
@@ -77,25 +76,27 @@ export const host = capsule({
         if (got.status === "success") return got.value;
 
         await clock.sleep(1000, closing).catch(() => undefined);
-        return undefined;
+        return [];
+      };
+
+      const begin = (thread: Thread) => {
+        const own = session({ trace: null }, runs);
+        // Its last run can still be ending. The thread is free before that.
+        const one = Promise.resolve(open.get(thread.id))
+          .then(() => own.settle(runOnce, { input: { thread, host, closing } }))
+          .then(async (got) => {
+            if (got.status !== "success") log.error("host: a run broke", { thread: thread.id });
+            await own.close();
+          })
+          .finally(() => {
+            if (open.get(thread.id) === one) open.delete(thread.id);
+          });
+        open.set(thread.id, one);
       };
 
       const work = async () => {
         while (!closing.aborted) {
-          const thread = await ask();
-          if (!thread) continue;
-
-          // Its last run can still be ending. The thread is free before that.
-          await open.get(thread.id);
-          const own = session({ trace: null }, runs);
-          const one = own
-            .settle(runOnce, { input: { thread, host, closing } })
-            .then(async (got) => {
-              if (got.status !== "success") log.error("host: a run broke", { thread: thread.id });
-              await own.close();
-            })
-            .finally(() => open.delete(thread.id));
-          open.set(thread.id, one);
+          for (const thread of await ask()) begin(thread);
         }
         await Promise.all(open.values());
       };

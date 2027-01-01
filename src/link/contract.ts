@@ -5,13 +5,18 @@ import { offerShape } from "@/mediator/shapes";
 import { rowShape } from "@/stores/slots";
 import { factShape } from "@/thread/crew";
 import { askShape } from "@/thread/harness";
+import { grownShape } from "@/thread/hint";
 import { lineShape, savedShape, threadShape, wordShape } from "@/thread/shapes";
 
 // What a machine and its server say to each other, as JSON over HTTPS. The machine asks, always.
 // The server never calls it, so the machine needs no open port.
 
 /** Both sides must speak the same one. It goes up when an old machine would not understand. */
-export const VERSION = "5";
+export const VERSION = "6";
+
+/** The one before it. The server still knows it, so you can update the servers first, and then the
+ * machines one by one. */
+export const BEFORE = "5";
 
 export const VERSION_HEADER = "x-turnyard-link";
 
@@ -46,8 +51,7 @@ export const asks = {
       }),
     ]),
   }),
-  grow: z.object({ ...inThread, text: z.string() }),
-  now: z.object({ ...inThread, text: z.string() }),
+  grow: z.object({ all: z.array(grownShape) }),
   looked: z.object({ facts: z.array(factShape), press: z.number() }),
   pressed: z.object({ after: z.number() }),
   state: z.object(inThread),
@@ -62,6 +66,9 @@ export const asks = {
   }),
 };
 
+/** What a machine of the version before says with `grow` and with `now`, for one thread. */
+export const oldWords = z.object({ ...inThread, text: z.string() });
+
 export type Call = keyof typeof asks;
 
 /** The projects of this machine. The code comes from the server too, so `repo` says only that there
@@ -70,8 +77,8 @@ export const settingsShape = z.record(z.string(), projectShape);
 
 export const nextAnswer = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("settings"), seen: z.string(), projects: settingsShape }),
-  z.object({ kind: z.literal("thread"), thread: threadShape }),
-  z.object({ kind: z.literal("none") }),
+  /** None, when nobody waits. */
+  z.object({ kind: z.literal("threads"), threads: z.array(threadShape) }),
 ]);
 
 export const threadAnswer = z.object({ thread: z.optional(threadShape) });

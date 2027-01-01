@@ -370,7 +370,7 @@ turnyard host
 - **Your model accounts stay where you signed in.** Each machine has its own, and the server does not get them.
 - **When a machine is off,** its threads wait, and `turnyard why` says so. When it is back, it goes on. If you do not want to wait, move the thread. Work after its last save stays on the old machine.
 - `turnyard hosts` shows all machines. `turnyard hosts --remove desk` ends the key of one.
-- The server and the machines need the same version of their link. If not, the machine says so and gets no work. Then update the older one.
+- Update the server first, and then the machines. The server also works with machines of the version before. Any other machine says that the versions are different, and gets no work.
 - A proxy in front of the server must let large files through. Some stop at 100 MB.
 
 ## Use it in a terminal app

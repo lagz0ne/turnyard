@@ -224,7 +224,6 @@ await run(async ({ env, stdout, signal }) => {
     read: line.read,
     says: line.says,
     grow: line.grow,
-    now: line.now,
   });
   const looker = probe({
     name,

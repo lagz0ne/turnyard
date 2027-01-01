@@ -5,6 +5,7 @@ import type { Projects } from "@/host/projects";
 import { type Used, usedShape } from "@/mediator/shapes";
 import { factShape } from "@/thread/crew";
 import { askShape, type HostHears, type HostSays } from "@/thread/harness";
+import { type Grown, grownShape } from "@/thread/hint";
 import type { Thread } from "@/thread/shapes";
 
 import {
@@ -33,6 +34,9 @@ const url = tag<string>({ label: "linkClient.url" });
 const key = tag<string>({ label: "linkClient.key" });
 
 const wire = tag<typeof fetch>({ label: "linkClient.wire" });
+
+/** The time between two calls with the text that grows. */
+const GATHER = 200;
 
 /** The settings of the server are other ones now. */
 const learnSlot = tag<Operation.Handle<void, { all: Projects }>>({ label: "linkClient.learn" });
@@ -139,21 +143,19 @@ const call = operation({
   },
 });
 
-/** The next thread. New settings come first, and then the host asks again at once. */
+/** The next threads. New settings come first, and then the host asks again at once. */
 const next = operation({
   label: "linkClient.next",
   input: z.extend(askShape, { host: z.string(), until: z.instanceof(AbortSignal) }),
   depends: { call, line, url: url.required, learn: learnSlot.required },
-  run: async (deps, { input }): Promise<Thread | undefined> => {
+  run: async (deps, { input }): Promise<Thread[]> => {
     const { call, line, url, learn } = deps;
     const { places, offers, has, until } = input;
     const body = { places, offers, has, seen: line.seen };
     const got = nextAnswer.parse(await call.run({ input: { name: "next", body, until } }));
     switch (got.kind) {
-      case "none":
-        return undefined;
-      case "thread":
-        return got.thread;
+      case "threads":
+        return got.threads;
       case "settings": {
         const all = Object.entries(got.projects).map(([name, project]) => {
           const repo = `${url}/link/git/${encodeURIComponent(name)}/code`;
@@ -161,7 +163,7 @@ const next = operation({
         });
         learn.run({ input: { all: Object.fromEntries(all) } });
         line.seen = got.seen;
-        return undefined;
+        return [];
       }
     }
   },
@@ -192,64 +194,73 @@ const read = operation({
     linesAnswer.parse(await call.run({ input: { name: "read", body: input } })).lines,
 });
 
-type Live = { readonly name: "grow" | "now"; readonly thread: string; readonly text: string };
+/** Makes one piece of all pieces of the same thread. */
+const joinGrown = operation({
+  label: "linkClient.joinGrown",
+  input: z.object({ all: z.array(grownShape) }),
+  run: (_, { input }) => {
+    const one = new Map<string, Grown>();
+    for (const { thread, text, now } of input.all) {
+      one.set(thread, { thread, text: (one.get(thread)?.text ?? "") + text, now });
+    }
+    return [...one.values()];
+  },
+});
 
-/** The words that grow, and wait for the line. Nobody keeps them: the whole text comes as a word. */
+const sendGrown = operation({
+  label: "linkClient.sendGrown",
+  input: z.object({ all: z.array(grownShape) }),
+  depends: { call, joinGrown },
+  run: async ({ call, joinGrown }, { input }) => {
+    const all = joinGrown.run({ input });
+    // It can get lost.
+    await call.settle({ input: { name: "grow", body: { all } } });
+  },
+});
+
+/** What the agents here write, until the server has it: of all threads together, and then it gathers
+ * for a moment. Nobody keeps it: the whole text comes as a word. It belongs to the machine and not to
+ * the run that wrote first, or the words of all others would stop with that run. */
 const growing = resource({
   label: "linkClient.growing",
-  factory: () => new Map<string, { waiting: Live[]; sends: Promise<void> }>(),
-});
+  depends: { sendGrown },
+  factory: ({ sendGrown }, { clock }) => {
+    let waiting: Grown[] = [];
+    let sends: Promise<unknown> = Promise.resolve();
+    let runs = false;
 
-/** Sends what waits, one call at a time. What comes in that time goes together in the next one. */
-const sendAll = operation({
-  label: "linkClient.sendAll",
-  input: z.object({ thread: z.string(), waiting: z.custom<Live[]>() }),
-  depends: { call },
-  run: async ({ call }, { input: { thread, waiting } }) => {
-    for (let all = waiting.splice(0); all.length; all = waiting.splice(0)) {
-      const grow = all.filter((one) => one.name === "grow");
-      const last = all.findLast((one) => one.name === "now");
-      const text = grow.map((one) => one.text).join("");
+    const send = (all: Grown[]) => (sends = sendGrown.settle({ input: { all } }));
 
-      if (grow.length) await call.settle({ input: { name: "grow", body: { thread, text } } });
-      if (last) {
-        await call.settle({ input: { name: "now", body: { thread, text: last.text } } });
+    const sendAll = async () => {
+      runs = true;
+      while (waiting.length) {
+        await send(waiting.splice(0));
+        await clock.sleep(GATHER);
       }
-    }
+      runs = false;
+    };
+
+    return {
+      add: (all: Grown[]) => {
+        waiting.push(...all);
+        if (!runs) void sendAll();
+      },
+      /** The server has each piece of this thread that it can get. */
+      sent: async (thread: string) => {
+        const mine = waiting.filter((one) => one.thread === thread);
+        waiting = waiting.filter((one) => one.thread !== thread);
+        await sends;
+        if (mine.length) await sendGrown.settle({ input: { all: mine } });
+      },
+    };
   },
 });
-
-const sendLive = operation({
-  label: "linkClient.sendLive",
-  input: z.custom<Live>(),
-  depends: { sendAll, growing },
-  run: ({ sendAll, growing }, { input }) => {
-    const { thread } = input;
-    const open = growing.get(thread);
-    if (open) return void open.waiting.push(input);
-
-    const waiting = [input];
-    const sends = sendAll.settle({ input: { thread, waiting } }).then(() => {
-      growing.delete(thread);
-    });
-    growing.set(thread, { waiting, sends });
-  },
-});
-
-const liveShape = z.object({ thread: z.string(), text: z.string() });
 
 const grow = operation({
   label: "linkClient.grow",
-  input: liveShape,
-  depends: { sendLive },
-  run: async ({ sendLive }, { input }) => sendLive.run({ input: { name: "grow", ...input } }),
-});
-
-const now = operation({
-  label: "linkClient.now",
-  input: liveShape,
-  depends: { sendLive },
-  run: async ({ sendLive }, { input }) => sendLive.run({ input: { name: "now", ...input } }),
+  input: z.object({ all: z.array(grownShape) }),
+  depends: { growing },
+  run: async ({ growing }, { input: { all } }) => growing.add(all),
 });
 
 const says = operation({
@@ -258,7 +269,7 @@ const says = operation({
   depends: { call, growing },
   run: async ({ call, growing }, { input: { thread, says } }): Promise<HostHears> => {
     // The whole text must not come before its last piece.
-    if (says.kind === "write") await growing.get(thread)?.sends;
+    if (says.kind === "write") await growing.sent(thread);
     const got = await call.run({ input: { name: "says", body: { thread, says } } });
     return saysAnswer.parse(got);
   },
@@ -354,7 +365,6 @@ export const linkClient = capsule({
     read,
     says,
     grow,
-    now,
     looked,
     pressed,
     state: stateOf,

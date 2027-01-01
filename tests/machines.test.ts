@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "vite-plus/test";
 
 import { projects } from "@/host/projects";
 import { linkClient } from "@/link/client";
-import { VERSION, VERSION_HEADER } from "@/link/contract";
+import { BEFORE, VERSION, VERSION_HEADER } from "@/link/contract";
 
 import { closeAll, closers } from "./coder";
 import { makeHouse } from "./house";
@@ -230,8 +230,8 @@ describe("a call to the server", () => {
       body: { kind: "no", why: "This thread is not on this machine." },
     });
 
-    expect((await call("grow", { thread: "a", text: "Mine" })).status).toBe(200);
-    expect((await call("now", { thread: "a", text: "Mine" })).status).toBe(200);
+    const all = [{ thread: "a", text: "Mine", now: "Mine" }];
+    expect((await call("grow", { all })).status).toBe(200);
     expect(house.does).not.toContain("Mine");
     expect((await call("wait", { thread: "a", rev: 0 })).body).toEqual({});
   });
@@ -264,6 +264,52 @@ describe("a call to the server", () => {
       why: "This thread is not on this machine.",
     });
     expect((await house.line(["hosts"])).out).toContain("ship");
+  });
+
+  test("the text that grows goes out together, and all of it before the line", async () => {
+    const calls: { name: string; body: unknown }[] = [];
+    const first = Promise.withResolvers<void>();
+    // A server that takes its time for the first call.
+    const wire = Object.assign(
+      async (...sent: Parameters<typeof fetch>) => {
+        const call = new Request(...sent);
+        const name = call.url.split("/").at(-1) ?? "";
+        calls.push({ name, body: await call.json() });
+        if (calls.length === 1) await first.promise;
+        return Response.json(name === "says" ? { kind: "no", why: "Only a test." } : {});
+      },
+      { preconnect: () => undefined },
+    );
+    const learn = projects({ all: {} }).learn;
+    const line = linkClient({ url: "http://a", key: "k", wire, learn, tell: () => undefined });
+    const capsules = [exits({ file: process.env.TINKER_EXITS }), line];
+    const scope = await createScope({ capsules }).ready;
+    closers.push(() => scope.close());
+
+    const grow = (thread: string, text: string, now?: string) =>
+      scope.run(line.grow, { input: { all: [{ thread, text, now }] } });
+    // The run that writes first ends at once. The words of the others still go out.
+    await scope.session((run) =>
+      run.run(line.grow, { input: { all: [{ thread: "a", text: "One " }] } }),
+    );
+    await grow("a", "", "Reads b.txt");
+    await grow("b", "Two ");
+    await grow("a", "three ");
+    await grow("a", "four");
+
+    const word = { kind: "text", text: "One three four" } as const;
+    const says = { kind: "write", lease: 1, n: 1, word } as const;
+    const said = scope.run(line.says, { input: { thread: "a", host: "ship", says } });
+    first.resolve();
+    expect(await said).toEqual({ kind: "no", why: "Only a test." });
+    await expect.poll(() => calls).toHaveLength(4);
+
+    expect(calls).toEqual([
+      { name: "grow", body: { all: [{ thread: "a", text: "One " }] } },
+      { name: "grow", body: { all: [{ thread: "a", text: "three four" }] } },
+      { name: "says", body: { thread: "a", says } },
+      { name: "grow", body: { all: [{ thread: "b", text: "Two " }] } },
+    ]);
   });
 
   test("for a tool of another server: none is there, or no answer comes", async () => {
@@ -304,6 +350,34 @@ describe("a call to the server", () => {
     expect(await call("next", "{")).toMatchObject({ status: 400 });
     expect(await call("next", {})).toMatchObject({ status: 400 });
     expect(await call("%E0", {})).toMatchObject({ status: 400 });
+  });
+
+  test("a machine of the version before works on: it gets one thread, and its words grow", async () => {
+    const { house, join } = await makeYard();
+    const { kept } = await join("ship");
+    for (const thread of ["a", "b"]) await house.line(["send", thread, "say hi", "--on", "ship"]);
+
+    const call = async (name: string, body: unknown) => {
+      const answer = await fetch(new URL(`link/${name}`, house.url), {
+        method: "POST",
+        headers: { authorization: `Bearer ${kept?.key}`, [VERSION_HEADER]: BEFORE },
+        body: JSON.stringify(body),
+      });
+      return { status: answer.status, body: await answer.json() };
+    };
+    const offers = [{ project: "home", agent: "script", accounts: [] }];
+    const ask = { places: 2, offers, has: [] };
+    const settings = (await call("next", ask)).body;
+    expect(settings).toMatchObject({ kind: "settings" });
+
+    const first = (await call("next", { ...ask, seen: settings.seen })).body;
+    expect(first).toMatchObject({ kind: "thread", thread: { id: "a", lease: { host: "ship" } } });
+    expect((await call("grow", { thread: "a", text: "One" })).status).toBe(200);
+    expect((await call("now", { thread: "a", text: "Reads b.txt" })).status).toBe(200);
+    expect(house.does).toEqual(["Reads b.txt"]);
+
+    expect((await call("now", { thread: "a" })).status).toBe(404);
+    expect((await call("next", "no")).status).toBe(400);
   });
 
   test("gets the settings first, with no address of a repository", async () => {

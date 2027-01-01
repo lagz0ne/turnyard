@@ -1,6 +1,7 @@
 import { operation, resource, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { ringNear } from "@/stores/bell";
 import { limitsSlot, liveSlot, threadsSlot } from "@/stores/slots";
 
 import { decide } from "./decide";
@@ -25,6 +26,10 @@ export const calls = resource({
   factory: (): { thread: string; effect: Effect }[] => [],
 });
 
+/** The threads that the other stores must hear about: this server wrote a step. They are gone when
+ * it dies: then another one finds them in the outbox. */
+export const news = resource({ label: "harness.news", factory: () => new Set<string>() });
+
 export type Changed =
   | (Omit<Step, "act" | "task" | "tell"> & { readonly thread: Thread })
   | { readonly kind: "same"; readonly thread: Thread }
@@ -34,13 +39,13 @@ export type Changed =
 const after = operation({
   label: "harness.after",
   input: z.object({ before: z.optional(z.custom<Thread>()), step: z.custom<Step>() }),
-  depends: { live: liveSlot.required, limits: limitsSlot.required, calls, tellAll },
-  run: async ({ live, limits, calls, tellAll }, { input: { before, step } }) => {
+  depends: { live: liveSlot.required, limits: limitsSlot.required, calls, news, tellAll, ringNear },
+  run: async ({ live, limits, calls, news, tellAll, ringNear }, { input: { before, step } }) => {
     const { thread, act, tell } = step;
     const host = before?.lease.host;
     if (act) {
       calls.push({ thread: thread.id, effect: act });
-      await live.say("calls", "");
+      ringNear.run({ input: { topic: "calls" } });
     }
     if (host !== undefined && thread.lease.host === undefined) {
       await limits.give({ name: host, who: thread.id });
@@ -50,7 +55,10 @@ const after = operation({
     await live.say(`thread ${thread.id}`, "");
     const { id, last } = thread;
     await tellAll.run({ input: { kind: "step", thread: id, after: before?.last ?? 0, last } });
-    if (tell) await live.say("outbox", "");
+    if (!tell) return;
+
+    news.add(id);
+    ringNear.run({ input: { topic: "outbox" } });
   },
 });
 

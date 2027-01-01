@@ -184,7 +184,7 @@ test("a follower gets each line once, and the text that grows between them", asy
 
   const word = next();
   await world.settle();
-  await scope.run(core.grow, { input: { thread: "a", text: "tw" } });
+  await scope.run(core.grow, { input: { all: [{ thread: "a", text: "tw" }] } });
   await world.settle();
   world.jump();
   expect(await word).toEqual({ kind: "grow", text: "tw" });
@@ -359,4 +359,28 @@ test("two machines: the files of a thread choose its machine", async () => {
     kind: "no",
     why: 'The project "home" is not on "ship". It is on: box.',
   });
+});
+
+test("a machine gets threads for all its free places with one question, eight at the most", async () => {
+  const { world, send, scope, core, state } = await calm({ places: 0 });
+  for (let n = 1; n <= 12; n += 1) await send(`t${n}`, "1", "say hi");
+  await world.settle();
+
+  const ask = async (places: number, has: string[]) => {
+    const offers = [{ project: "home", agent: "script", accounts: [] }];
+    const until = AbortSignal.timeout(300);
+    const input = { host: "box", places, offers, has, until };
+    return (await scope.run(core.next, { input })).map(({ id }) => id);
+  };
+  const first = await ask(3, []);
+  expect(first).toHaveLength(3);
+  expect(await ask(3, first)).toEqual([]);
+
+  const more = await ask(20, first);
+  expect(more).toHaveLength(8);
+  expect(new Set([...first, ...more]).size).toBe(11);
+
+  // The answer with these got lost: the machine does not know them, so they go out again.
+  expect(await ask(20, first)).toHaveLength(8);
+  expect(await state(first[0] ?? "")).toMatchObject({ lease: { host: "box" } });
 });

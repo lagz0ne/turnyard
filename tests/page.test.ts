@@ -438,3 +438,20 @@ test("a link that signs in a phone is good after a restart, and only once", asyn
   expect((await second.line(["phones"])).out).toContain("mine");
   expect((await enter(second.url, again)).cookie).toBe("");
 });
+
+test("two agents write at the same time, and each page shows its own text grow", async () => {
+  const { grow, open } = await makeBoth();
+  const [a, b] = [openThread(await open(), "a"), openThread(await open(), "b")];
+  const both = (one: string, two: string) =>
+    grow([
+      { thread: "a", text: one },
+      { thread: "b", text: two },
+    ]);
+
+  await both("One ", "Two ");
+  await expect.poll(a.grows).toMatchObject({ text: "One " });
+  await expect.poll(b.grows).toMatchObject({ text: "Two " });
+  await both("more", "too");
+  await expect.poll(a.grows).toMatchObject({ text: "One more" });
+  await expect.poll(b.grows).toMatchObject({ text: "Two too" });
+});

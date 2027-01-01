@@ -1,6 +1,7 @@
 import { operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import type { Grown } from "@/thread/hint";
 import type { Body, Call, Joined, Saved, Thread } from "@/thread/shapes";
 import { checkOf } from "@/thread/view";
 
@@ -11,12 +12,8 @@ import type { Hears, Told } from "./wishes";
 
 // One run: one start of an agent, for one turn of a thread.
 
-export const growSlot = tag<Operation.Handle<Promise<void>, { thread: string; text: string }>>({
+export const growSlot = tag<Operation.Handle<Promise<void>, { all: Grown[] }>>({
   label: "host.grow",
-});
-
-export const nowSlot = tag<Operation.Handle<Promise<void>, { thread: string; text: string }>>({
-  label: "host.now",
 });
 
 /** Saves the files of a thread. `also` is a save whose work is in them now. None: nothing new. */
@@ -150,9 +147,9 @@ const passOn = operation({
 const talkWith = operation({
   label: "run.talkWith",
   input: z.object({ lease: z.custom<Lease>(), talk: z.custom<Talk>(), trace: z.string() }),
-  depends: { hear, passOn, grow: growSlot.required, now: nowSlot.required },
+  depends: { hear, passOn, grow: growSlot.required },
   run: async (deps, { input: { lease, talk, trace } }): Promise<Last | undefined> => {
-    const { hear, passOn, ...live } = deps;
+    const { hear, passOn, grow } = deps;
 
     let { last: after } = lease.thread();
     let heard: Heard = { words: [] };
@@ -169,8 +166,11 @@ const talkWith = operation({
         case "end":
           return said;
         case "grow":
+          await grow.settle({ input: { all: [{ thread: id, text: said.text }] } });
+          heard = { words: [] };
+          continue;
         case "now":
-          await live[said.kind].settle({ input: { thread: id, text: said.text } });
+          await grow.settle({ input: { all: [{ thread: id, text: "", now: said.text }] } });
           heard = { words: [] };
           continue;
         case "used":

@@ -24,7 +24,12 @@ export const call = async (env: Env, ...args: string[]) => {
 
 /** A program that runs until you stop it, such as `serve`. It is ready after its first words. */
 export const start = async (env: Env, ...args: string[]) => {
-  const one = Bun.spawn([program, ...args], {
+  // With PROFILE=<folder>, a server writes there where its time went.
+  const { PROFILE } = process.env;
+  const profiled = ["bun", "--cpu-prof", `--cpu-prof-dir=${PROFILE}`, "cmds/turnyard.ts"];
+  const words = PROFILE && args[0] === "serve" ? profiled : [program];
+
+  const one = Bun.spawn([...words, ...args], {
     env: { ...process.env, ...env },
     stdout: "pipe",
     stderr: "inherit",

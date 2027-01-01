@@ -96,6 +96,7 @@ const begin = async ({
     agent: "script",
     rule: around.rule,
     choose: around.choose,
+    server: "here",
   });
   const wanted = wishes();
   const others = mediator({ servers, wire: far, key: around.key });

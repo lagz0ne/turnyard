@@ -12,7 +12,7 @@ import { z } from "zod/mini";
 import type { Live, Row } from "@/stores/slots";
 import type { Mailbox } from "@/surfaces/mailbox";
 import type { Changed } from "@/thread/change";
-import { ALL, type Hint, hintShape } from "@/thread/hint";
+import { ALL, grownShape, type Hint, hintShape } from "@/thread/hint";
 import type { Said as Told } from "@/thread/said";
 import type { Line, Thread } from "@/thread/shapes";
 import { childrenOf, goesTo } from "@/thread/view";
@@ -54,7 +54,7 @@ const tellSlot = tag<Op<Promise<Changed>, { thread: string; said: Told }>>({ lab
 
 const stateSlot = tag<Op<Promise<Thread | undefined>, { thread: string }>>({ label: "desk.state" });
 
-const findSlot = tag<Op<Promise<readonly Row[]>, { project?: string | undefined }>>({
+const findSlot = tag<Op<Promise<readonly Row[]>, { id?: string | undefined }>>({
   label: "desk.find",
 });
 
@@ -146,21 +146,50 @@ const signedIn = operation({
   },
 });
 
-const loadRows = operation({
-  label: "desk.loadRows",
+/** One read of the list, as the pages show it. */
+const readRows = operation({
+  label: "desk.readRows",
   input: z.object({ id: z.optional(z.string()) }),
   depends: { find: findSlot.required, state: stateSlot.required },
   run: async ({ find, state }, { input: { id } }): Promise<RowView[]> => {
-    const all = await find.run({ input: {} });
-    const mine = id === undefined ? all : all.filter((row) => row.id === id);
+    const all = await find.run({ input: { id } });
     return Promise.all(
-      mine.map(async (row) => {
+      all.map(async (row) => {
         if (row.state !== "needs you") return row;
         const thread = await state.run({ input: { thread: row.id } });
         return { ...row, ask: thread?.question?.ask };
       }),
     );
   },
+});
+
+/** A change tells each page that shows the list, and all of them ask at the same moment. So one read
+ * is for all. It starts after they asked, so none of them gets an old answer. It belongs to the
+ * server: a page that goes away ends it for nobody. */
+const reader = resource({
+  label: "desk.reader",
+  depends: { readRows },
+  factory: ({ readRows }) => {
+    const soon = new Map<string | undefined, Promise<RowView[]>>();
+    return (id: string | undefined) => {
+      const same = soon.get(id);
+      if (same) return same;
+
+      const mine = new Promise<void>((go) => setImmediate(go)).then(() => {
+        soon.delete(id);
+        return readRows.run({ input: { id } });
+      });
+      soon.set(id, mine);
+      return mine;
+    };
+  },
+});
+
+const loadRows = operation({
+  label: "desk.loadRows",
+  input: z.object({ id: z.optional(z.string()) }),
+  depends: { reader },
+  run: ({ reader }, { input: { id } }): Promise<RowView[]> => reader(id),
 });
 
 const loadThreads = operation({
@@ -233,29 +262,32 @@ const want = operation({
   run: ({ want, viewer }, { input }) => want.run({ input: { phone: viewer.id, box: input } }),
 });
 
+/** The text of one thread grew, or its agent does something else. */
+const grew = operation({
+  label: "desk.grew",
+  input: grownShape,
+  depends: { grows: grows.controller },
+  run: ({ grows }, { input: { thread, text, now = "" } }) => {
+    const { text: had = "" } = grows.of({ thread }).get() ?? {};
+    grows.set({ thread, text: had + text, now });
+  },
+});
+
 /** Says to the pages which parts are old. They read these parts again. */
 const heard = operation({
   label: "desk.heard",
   input: hintShape,
-  depends: { old: board.invalidate, grows: grows.controller },
-  run: async ({ old, grows }, { input }: { input: Hint }) => {
-    const { thread, kind } = input;
-    switch (kind) {
+  depends: { old: board.invalidate, grows: grows.controller, grew },
+  run: async ({ old, grows, grew }, { input }: { input: Hint }) => {
+    switch (input.kind) {
       case "row":
-        await old.run({ input: { rows: { id: thread } } });
+        await old.run({ input: { rows: { id: input.thread } } });
         return;
-      case "grow": {
-        const { text = "" } = grows.of({ thread }).get() ?? {};
-        grows.set({ thread, text: text + input.text, now: "" });
+      case "grows":
+        for (const one of input.all) grew.run({ input: one });
         return;
-      }
-      case "now": {
-        const { text = "" } = grows.of({ thread }).get() ?? {};
-        grows.set({ thread, text, now: input.text });
-        return;
-      }
       case "step": {
-        const { after, last } = input;
+        const { thread, after, last } = input;
         // The words that grew are in these lines.
         if (last > after) grows.delete({ thread });
         const news = Array.from({ length: last - after }, (_, i) => after + 1 + i);
@@ -286,8 +318,10 @@ const ear = resource({
   factory: ({ live, heard, allOld }, { defer }) => {
     defer(
       live.hear(ALL, (word) => {
-        if (word) void heard.settle({ input: hintShape.parse(JSON.parse(word)) });
-        else void allOld.settle();
+        if (!word) return void allOld.settle();
+        // A newer server can say what this one does not know yet.
+        const hint = hintShape.safeParse(JSON.parse(word));
+        if (hint.success) void heard.settle({ input: hint.data });
       }),
     );
     return true;

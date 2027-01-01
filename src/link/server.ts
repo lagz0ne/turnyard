@@ -7,10 +7,20 @@ import type { Offer, Used } from "@/mediator/shapes";
 import type { Row } from "@/stores/slots";
 import type { Fact } from "@/thread/crew";
 import type { Ask, HostHears, HostSays } from "@/thread/harness";
+import type { Grown } from "@/thread/hint";
 import type { Line, Thread } from "@/thread/shapes";
 import { homeOf } from "@/thread/view";
 
-import { asks, type Call, LONG, VERSION, VERSION_HEADER } from "./contract";
+import {
+  asks,
+  BEFORE,
+  type Call,
+  LONG,
+  nextAnswer,
+  oldWords,
+  VERSION,
+  VERSION_HEADER,
+} from "./contract";
 
 // The server's side of the link. Each call names its machine by its key, and never in words. A
 // machine reaches only the projects that name it, and writes only to the threads that it has.
@@ -31,7 +41,7 @@ const projectsSlot = tag<Op<Projects, { machine?: string | undefined }>>({
   label: "link.projects",
 });
 
-const nextSlot = tag<Op<Promise<Thread | undefined>, Ask & { host: string; until: AbortSignal }>>({
+const nextSlot = tag<Op<Promise<Thread[]>, Ask & { host: string; until: AbortSignal }>>({
   label: "link.next",
 });
 
@@ -47,9 +57,11 @@ const saysSlot = tag<Op<Promise<HostHears>, { thread: string; host: string; says
   label: "link.says",
 });
 
-const growSlot = tag<Op<Promise<void>, { thread: string; text: string }>>({ label: "link.grow" });
+const growSlot = tag<Op<Promise<void>, { all: Grown[] }>>({ label: "link.grow" });
 
-const nowSlot = tag<Op<Promise<void>, { thread: string; text: string }>>({ label: "link.now" });
+const worksOnSlot = tag<Op<Promise<readonly string[]>, { host: string }>>({
+  label: "link.worksOn",
+});
 
 const lookedSlot = tag<Op<Promise<void>, { host: string; facts: Fact[]; press: number }>>({
   label: "link.looked",
@@ -143,8 +155,8 @@ const next = operation({
     const settings = settingsOf.run({ input: { host } });
     if (settings.seen !== seen) return Response.json({ kind: "settings", ...settings });
 
-    const thread = await next.run({ input: { ...ask, host, until } });
-    return Response.json(thread ? { kind: "thread", thread } : { kind: "none" });
+    const threads = await next.run({ input: { ...ask, host, until } });
+    return Response.json({ kind: "threads", threads });
   },
 });
 
@@ -183,24 +195,15 @@ const says = operation({
   },
 });
 
+/** What the agents of a machine write. It counts for the threads that work there. */
 const grow = operation({
   label: "link.callGrow",
   input: asked,
-  depends: { has, grow: growSlot.required },
-  run: async ({ has, grow }, { input: { host, body } }) => {
-    const input = asks.grow.parse(body);
-    if (await has.run({ input: { host, thread: input.thread } })) await grow.run({ input });
-    return Response.json({});
-  },
-});
-
-const now = operation({
-  label: "link.callNow",
-  input: asked,
-  depends: { has, now: nowSlot.required },
-  run: async ({ has, now }, { input: { host, body } }) => {
-    const input = asks.now.parse(body);
-    if (await has.run({ input: { host, thread: input.thread } })) await now.run({ input });
+  depends: { worksOn: worksOnSlot.required, grow: growSlot.required },
+  run: async ({ worksOn, grow }, { input: { host, body } }) => {
+    const { all } = asks.grow.parse(body);
+    const here = new Set(await worksOn.run({ input: { host } }));
+    await grow.run({ input: { all: all.filter(({ thread }) => here.has(thread)) } });
     return Response.json({});
   },
 });
@@ -288,7 +291,6 @@ const calls: Readonly<Record<Call, Op<Promise<Response>, Asked>>> = {
   read,
   says,
   grow,
-  now,
   looked,
   pressed,
   state,
@@ -306,25 +308,88 @@ const callOne = operation({
   input: z.object({
     host: z.string(),
     name: z.string(),
-    request: z.instanceof(Request),
-    closing: z.instanceof(AbortSignal),
+    /** None: it was no JSON. */
+    body: z.unknown(),
+    until: z.instanceof(AbortSignal),
   }),
   depends: { ...calls, no },
-  run: async (deps, { input: { host, name, request, closing } }) => {
+  run: async (deps, { input: { host, name, body, until } }) => {
     const call = callShape.safeParse(name);
     if (!call.success) {
       return deps.no.run({ input: { status: 404, why: "There is no such call." } });
     }
 
-    // No JSON at all is a wrong word too.
-    const body: unknown = await request.json().catch(() => undefined);
     if (!asks[call.data].safeParse(body).success) {
       return deps.no.run({ input: { status: 400, why: "These are not the words of this call." } });
     }
 
-    const until = AbortSignal.any([request.signal, closing, AbortSignal.timeout(LONG)]);
     return deps[call.data].run({ input: { host, body, until } });
   },
+});
+
+/** The words of a machine of the version before, as this version says them. */
+const newWords = operation({
+  label: "link.newWords",
+  input: z.object({ name: z.string(), body: z.unknown() }),
+  run: (_, { input: { name, body } }) => {
+    const old = oldWords.safeParse(body).data;
+    if (name === "next") {
+      return { name, body: { ...z.looseObject({}).safeParse(body).data, takes: 1 } };
+    }
+    if (name === "grow" && old) return { name, body: { all: [old] } };
+    if (name === "now" && old) {
+      return { name: "grow", body: { all: [{ thread: old.thread, text: "", now: old.text }] } };
+    }
+    return { name, body };
+  },
+});
+
+/** A call of a machine of the version before. So the servers can be new first, and its agents go on. */
+const callOld = operation({
+  label: "link.callOld",
+  input: z.object({
+    host: z.string(),
+    name: z.string(),
+    body: z.unknown(),
+    until: z.instanceof(AbortSignal),
+  }),
+  depends: { newWords, callOne },
+  run: async ({ newWords, callOne }, { input }) => {
+    const answer = await callOne.run({ input: { ...input, ...newWords.run({ input }) } });
+    if (input.name !== "next" || !answer.ok) return answer;
+
+    const got = nextAnswer.parse(await answer.json());
+    if (got.kind === "settings") return Response.json(got);
+    const [thread] = got.threads;
+    return Response.json(thread ? { kind: "thread", thread } : { kind: "none" });
+  },
+});
+
+/** A call with its words, from a machine of this version or of the one before. */
+const callWith = operation({
+  label: "link.callWith",
+  input: z.object({
+    host: z.string(),
+    name: z.string(),
+    request: z.instanceof(Request),
+    closing: z.instanceof(AbortSignal),
+  }),
+  depends: { callOne, callOld },
+  run: async ({ callOne, callOld }, { input: { host, name, request, closing } }) => {
+    // No JSON at all is a wrong word too.
+    const body: unknown = await request.json().catch(() => undefined);
+    const until = AbortSignal.any([request.signal, closing, AbortSignal.timeout(LONG)]);
+    const isOld = request.headers.get(VERSION_HEADER) === BEFORE;
+    return (isOld ? callOld : callOne).run({ input: { host, name, body, until } });
+  },
+});
+
+/** This version of the link is one that the server knows. Git has its own protocol, so it says none. */
+const talks = operation({
+  label: "link.talks",
+  input: z.object({ name: z.string(), version: z.nullable(z.string()) }),
+  run: (_, { input: { name, version } }) =>
+    name === "git" || version === VERSION || version === BEFORE,
 });
 
 /** Git for one project. */
@@ -372,7 +437,8 @@ export const linkServer = capsule({
     read: readSlot.required,
     says: saysSlot.required,
     grow: growSlot.required,
-    now: nowSlot.required,
+    /** The threads that a machine works on. */
+    worksOn: worksOnSlot.required,
     looked: lookedSlot.required,
     pressed: pressedSlot.required,
     state: stateSlot.required,
@@ -391,8 +457,7 @@ export const linkServer = capsule({
         const say = (status: number, why: string) => scope.run(no, { input: { status, why } });
         const [name = "", project = "", ...rest] = parts;
         const header = request.headers.get("authorization");
-        // Git does not know our version, and its own protocol has one.
-        if (name !== "git" && request.headers.get(VERSION_HEADER) !== VERSION) {
+        if (!scope.run(talks, { input: { name, version: request.headers.get(VERSION_HEADER) } })) {
           return say(426, "This machine and its server have different versions of Turnyard.");
         }
         if (name === "join") return scope.run(callJoin, { input: { header } });
@@ -401,7 +466,8 @@ export const linkServer = capsule({
         const host = await scope.run(config.known, { input: { header } });
         if (host === undefined) return say(401, "The server does not know this machine.");
         if (name === "git") return scope.run(callGit, { input: { host, request, project, rest } });
-        return scope.run(callOne, { input: { host, name, request, closing } });
+
+        return scope.run(callWith, { input: { host, name, request, closing } });
       };
 
       return {

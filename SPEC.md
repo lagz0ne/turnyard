@@ -174,7 +174,7 @@ type Thread = {
 | `fault` | Why a run broke, and which try it was. |
 | `close` | Done with its result, stopped, skipped, or dropped. |
 
-Text that still grows is not a line. The host sends it each 0.2 seconds, and the whole block each 5 seconds.
+Text that still grows is not a line. The host sends it each 0.2 seconds, for all its threads together, and the whole block each 5 seconds.
 
 What the agent does now is not a line either: the tool that it calls, or the last words of its thinking. A page shows it until the next line comes.
 
@@ -943,7 +943,8 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | Background work after the last words | 10 minutes |
 | Tries when a run breaks | 5, and then a question. The wait doubles, from 10 seconds. |
 | Places on a host | 3, if you do not say another number |
-| Repair | each 5 seconds |
+| Repair | each 5 seconds; also the threads with an agent each 60 seconds |
+| Threads that a host gets with one question | 8 |
 | "You are here" | touched in the last 3 minutes, and not put away |
 | A message for a phone that is off | waits 1 day |
 | A message that did not go out | again after 30 seconds |

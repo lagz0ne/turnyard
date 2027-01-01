@@ -9,6 +9,17 @@ export const ALL = "threads";
 /** The list shows something new. Only a ring, for a loop that reads the list. */
 export const ROWS = "rows";
 
+/** What an agent writes now, and what it does. Nobody keeps it: the whole text comes as a line. */
+export const grownShape = z.object({
+  thread: z.string(),
+  /** The next piece of its text. */
+  text: z.string(),
+  /** What it does after this piece. None: it writes. */
+  now: z.optional(z.string()),
+});
+
+export type Grown = z.infer<typeof grownShape>;
+
 export const hintShape = z.discriminatedUnion("kind", [
   /** A step is written. It has the lines after `after`, up to `last`. */
   z.object({
@@ -19,10 +30,8 @@ export const hintShape = z.discriminatedUnion("kind", [
   }),
   /** The list shows something new for it. */
   z.object({ kind: z.literal("row"), thread: z.string() }),
-  /** Text that still grows. */
-  z.object({ kind: z.literal("grow"), thread: z.string(), text: z.string() }),
-  /** What its agent does now. */
-  z.object({ kind: z.literal("now"), thread: z.string(), text: z.string() }),
+  /** Text that still grows, of some threads together. */
+  z.object({ kind: z.literal("grows"), all: z.array(grownShape) }),
 ]);
 
 export type Hint = z.infer<typeof hintShape>;

@@ -184,6 +184,7 @@ await run(async ({ env, stdout, signal }) => {
     agent,
     rule: work.rule,
     choose: payer.choose,
+    server: name,
   });
   const own = tools({
     agents: core.agents,
@@ -272,7 +273,6 @@ await run(async ({ env, stdout, signal }) => {
     read: core.read,
     says: core.hostSays,
     grow: core.grow,
-    now: core.now,
   });
   const looker = probe({
     name,
@@ -428,7 +428,7 @@ await run(async ({ env, stdout, signal }) => {
     read: core.read,
     says: core.hostSays,
     grow: core.grow,
-    now: core.now,
+    worksOn: core.worksOn,
     looked: core.hostLooked,
     pressed: core.pressed,
     state: core.state,

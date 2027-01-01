@@ -54,7 +54,7 @@ import { messages } from "@/surfaces/messages";
 import { pageDoor } from "@/surfaces/page-door";
 import { phones } from "@/surfaces/phones";
 import { harness } from "@/thread/harness";
-import { ALL, hintShape } from "@/thread/hint";
+import { ALL, type Grown, hintShape } from "@/thread/hint";
 import { HERE } from "@/thread/numbers";
 import type { Rule } from "@/thread/shapes";
 import { traces } from "@/traces";
@@ -382,6 +382,7 @@ export const makeHouse = async (
     agent: usual,
     rule: work.rule,
     choose: payer.choose,
+    server: name,
   });
   const own = tools({
     agents: core.agents,
@@ -470,7 +471,6 @@ export const makeHouse = async (
     read: core.read,
     says: core.hostSays,
     grow: core.grow,
-    now: core.now,
   });
   const looker = probe({
     name,
@@ -600,7 +600,7 @@ export const makeHouse = async (
     read: core.read,
     says: core.hostSays,
     grow: core.grow,
-    now: core.now,
+    worksOn: core.worksOn,
     looked: core.hostLooked,
     pressed: core.pressed,
     state: core.state,
@@ -687,8 +687,12 @@ export const makeHouse = async (
     if (!word) return;
 
     const hint = hintShape.parse(JSON.parse(word));
-    if (hint.kind === "now") does.push(hint.text);
+    if (hint.kind !== "grows") return;
+    does.push(...hint.all.flatMap(({ now }) => now ?? []));
   });
+
+  /** What some agents write, in one message. */
+  const grow = (all: Grown[]) => scope.run(core.grow, { input: { all } });
 
   /** Another server changed the list, and its words got lost. Then the line is back, and it rings. */
   const missed = async (row: Row) => {
@@ -731,6 +735,7 @@ export const makeHouse = async (
   return {
     line,
     missed,
+    grow,
     ask,
     url,
     /** All that the agents said they do. */
