@@ -5,6 +5,7 @@ import { createScope } from "@tinkered/core";
 import { page } from "@/page";
 import { hand } from "@/page/hand";
 import { told } from "@/page/told";
+import { yard } from "@/page/yard";
 
 // A phone with the page open, without a browser: the same parts as `cmds/page/browser.tsx`.
 
@@ -53,6 +54,7 @@ export const makePhone = async (at: {
       }),
       page.board({ read: ws.client }),
       page.api({ remote: ws.client }),
+      yard,
       hand({
         shelf,
         paste: { writeText: async (text) => void pasted.push(text) },

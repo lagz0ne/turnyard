@@ -14,6 +14,7 @@ import { z } from "zod/mini";
 import { page } from "@/page";
 import { hand } from "@/page/hand";
 import { told } from "@/page/told";
+import { yard } from "@/page/yard";
 import { App } from "@/term";
 import { paints } from "@/term/parts";
 import { seat } from "@/term/seat";
@@ -50,6 +51,7 @@ await run(async ({ env, args, exit, signal }) => {
       }),
       page.board({ read: ws.client }),
       page.api({ remote: ws.client }),
+      yard,
       hand({
         shelf: {
           getItem: (name) => words.get(name) ?? null,

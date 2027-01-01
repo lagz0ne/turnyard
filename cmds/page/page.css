@@ -428,6 +428,85 @@ main {
   font-weight: 560;
 }
 
+.list > .yards {
+  display: block;
+  padding: 10px var(--pad);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--mute);
+  text-decoration: none;
+}
+.list > .yards.bad {
+  color: var(--red-text);
+  font-weight: 560;
+}
+
+.yard {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  width: 100%;
+  max-width: 48rem;
+  margin-inline: auto;
+  padding: 8px var(--pad) 24px;
+}
+.yard h2 {
+  padding: 20px 0 4px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.switch > button {
+  min-height: 32px;
+  font-size: 12px;
+}
+.yard section {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+.switch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 76px;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 40px;
+}
+.switch > span {
+  font: 450 11px/16px var(--mono);
+  color: var(--mute);
+}
+.switch > .bad {
+  color: var(--red-text);
+}
+.switch > [role="alert"] {
+  grid-column: 1 / -1;
+}
+.yard > .quiet {
+  margin: 4px 0 0 -8px;
+}
+.yard summary time {
+  color: var(--mute);
+}
+.yard dl {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+}
+.yard dl > div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 8px;
+}
+.yard dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--mute);
+}
+.yard .bad dd {
+  color: inherit;
+}
+
 .story {
   display: flex;
   flex-direction: column-reverse;

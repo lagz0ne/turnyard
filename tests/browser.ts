@@ -202,6 +202,29 @@ const drawn = async (page: Page, press: (name: string) => Promise<void>) => {
   await look(page, "drawn-used");
 };
 
+/** You pause all new work, and the list says so until it goes on. */
+const switches = async (page: Page, press: (name: string) => Promise<void>) => {
+  await page.getByRole("link", { name: "Machines and accounts" }).click();
+  await page.getByRole("region", { name: "here" }).waitFor();
+  await press("Look again now");
+  await page
+    .getByText(/parts work/)
+    .first()
+    .waitFor();
+
+  await press("Pause all new work");
+  await press("Pause own");
+  await page.getByRole("button", { name: "Resume own" }).waitFor();
+  await look(page, "machines");
+
+  await page.getByLabel("All threads").click();
+  await page.getByRole("link", { name: "Paused: all new work, own" }).click();
+  await press("Resume all new work");
+  await press("Resume own");
+  await page.getByRole("button", { name: "Pause own" }).waitFor();
+  await page.getByLabel("All threads").click();
+};
+
 /** A message comes to the real script of the page, and you tap it. */
 const messages = async (page: Page, press: (name: string) => Promise<void>) => {
   await press("Tell me on this phone");
@@ -378,6 +401,7 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   await page.getByRole("region", { name: "rests" }).waitFor();
   await page.getByRole("region", { name: 'The machine "desk" is away' }).waitFor();
   await look(page, "list");
+  await switches(page, press);
   await messages(page, press);
 
   // A wide screen shows the list beside the thread.

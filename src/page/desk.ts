@@ -11,10 +11,12 @@ import { z } from "zod/mini";
 
 import type { Alarm } from "@/alarms/shape";
 import { piecesOf, taskOf } from "@/parts";
+import type { Paused } from "@/pauses";
 import type { Live, Row } from "@/stores/slots";
 import type { Mailbox } from "@/surfaces/mailbox";
 import type { Changed } from "@/thread/change";
 import { ALL, grownShape, type Hint, hintShape } from "@/thread/hint";
+import type { Machines } from "@/thread/looks";
 import type { Said as Told } from "@/thread/said";
 import type { Line, Thread } from "@/thread/shapes";
 import { childrenOf, goesTo } from "@/thread/view";
@@ -29,12 +31,14 @@ import {
   issues,
   type LineView,
   PAGE,
+  paused,
   pickId,
   type RowView,
   type Said,
   type Start,
   starts,
   type ThreadView,
+  type YardView,
 } from "./contract";
 
 // The server's side of a page. It reads the stores when a page asks, and says what changed.
@@ -70,6 +74,16 @@ const readSlot = tag<
 const rowSlot = tag<Op<Row, { thread: Thread; now: number }>>({ label: "desk.row" });
 
 const liveSlot = tag<Resource.Handle<Live>>({ label: "desk.live" });
+
+const machinesSlot = tag<Op<Promise<Machines>, void>>({ label: "desk.machines" });
+/** Each machine looks at itself now. */
+const pressSlot = tag<Op<Promise<Machines>, void>>({ label: "desk.press" });
+
+const pausesSlot = tag<Op<Promise<readonly Paused[]>, void>>({ label: "desk.pauses" });
+
+const turnSlot = tag<
+  Op<Promise<void>, { kind: Paused["kind"]; name: string; by: string; on: boolean }>
+>({ label: "desk.turn" });
 
 /** A phone or computer that is signed in. */
 type Viewer = { readonly id: string; readonly name: string };
@@ -319,6 +333,58 @@ const grew = operation({
   },
 });
 
+/** What you paused, for the top of each page. */
+const seePauses = operation({
+  label: "desk.seePauses",
+  depends: { all: pausesSlot.required, paused: paused.controller },
+  run: async ({ all, paused }) => {
+    paused.set((await all.run()).map(({ name }) => name));
+  },
+});
+
+/** The machines and the accounts, with what you paused. */
+const seeYard = operation({
+  label: "desk.seeYard",
+  input: api["yard.see"].input,
+  depends: {
+    machines: machinesSlot.required,
+    press: pressSlot.required,
+    pauses: pausesSlot.required,
+    projects: projects.required,
+    viewer: viewer.required,
+  },
+  run: async ({ machines, press, pauses, projects }, { input: { look } }): Promise<YardView> => {
+    const { hosts } = look ? await press.run() : await machines.run();
+    const all = await pauses.run();
+    const isPaused = (kind: Paused["kind"], name: string) =>
+      all.some((one) => one.kind === kind && one.name === name);
+    const accounts = new Set(Object.values(projects).flatMap(({ accounts }) => accounts));
+    return {
+      paused: isPaused("all", ""),
+      hosts: hosts.map(({ name, off, paused, most, has, looked, facts = [] }) => ({
+        name,
+        off,
+        paused,
+        most,
+        has,
+        looked,
+        facts: [...facts],
+      })),
+      accounts: [...accounts].map((name) => ({ name, paused: isPaused("account", name) })),
+    };
+  },
+});
+
+const turnPause = operation({
+  label: "desk.turnPause",
+  input: api["yard.turn"].input,
+  depends: { turn: turnSlot.required, viewer: viewer.required, seeYard },
+  run: async ({ turn, viewer, seeYard }, { input }) => {
+    await turn.run({ input: { ...input, by: viewer.name } });
+    return seeYard.run({ input: { look: false } });
+  },
+});
+
 /** What is wrong with Turnyard now. */
 const seeAlarms = operation({
   label: "desk.seeAlarms",
@@ -332,9 +398,12 @@ const seeAlarms = operation({
 const heard = operation({
   label: "desk.heard",
   input: hintShape,
-  depends: { old: board.invalidate, grows: grows.controller, grew, seeAlarms },
-  run: async ({ old, grows, grew, seeAlarms }, { input }: { input: Hint }) => {
+  depends: { old: board.invalidate, grows: grows.controller, grew, seeAlarms, seePauses },
+  run: async ({ old, grows, grew, seeAlarms, seePauses }, { input }: { input: Hint }) => {
     switch (input.kind) {
+      case "pauses":
+        await seePauses.run();
+        return;
       case "alarms":
         await seeAlarms.run();
         return;
@@ -363,10 +432,15 @@ const heard = operation({
 /** Some words got lost: each page reads again what it shows. */
 const allOld = operation({
   label: "desk.allOld",
-  depends: { old: board.invalidate, lookAgain, seeAlarms },
-  run: async ({ old, lookAgain, seeAlarms }) => {
+  depends: { old: board.invalidate, lookAgain, seeAlarms, seePauses },
+  run: async ({ old, lookAgain, seeAlarms, seePauses }) => {
     const parts = { rows: {}, threads: {}, lines: {} };
-    await Promise.all([old.run({ input: parts }), lookAgain.run(), seeAlarms.run()]);
+    await Promise.all([
+      old.run({ input: parts }),
+      lookAgain.run(),
+      seeAlarms.run(),
+      seePauses.run(),
+    ]);
   },
 });
 
@@ -406,13 +480,29 @@ export const desk = capsule({
     issues: withIssues.required,
     chats: withChats.required,
     alarms: alarmsSlot.required,
+    machines: machinesSlot.required,
+    press: pressSlot.required,
+    pauses: pausesSlot.required,
+    turn: turnSlot.required,
   },
-  exports: { signedIn, loadRows, loadThreads, loadLines, send, tell, pick, want },
+  exports: {
+    signedIn,
+    loadRows,
+    loadThreads,
+    loadLines,
+    send,
+    tell,
+    pick,
+    want,
+    seeYard,
+    turnPause,
+  },
   hooks: {
     async start({ next, load, run, config }) {
       const words = { role: "worker", explain: "Says what changed to the pages" } as const;
       await run(lookAgain, {}, words);
       await run(seeAlarms, {}, words);
+      await run(seePauses, {}, words);
 
       load(issues, words).set(config.issues);
       load(chats, words).set(config.chats);

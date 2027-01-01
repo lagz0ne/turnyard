@@ -436,6 +436,14 @@ describe("a call to the server", () => {
     expect((await call("next", "no")).status).toBe(400);
   });
 
+  test("hears which accounts you paused", async () => {
+    const { house, ship: start } = await makeYard();
+    const ship = await start();
+    expect(await ship.paused()).toEqual([]);
+    await house.line(["pause", "--account", "work"]);
+    await expect.poll(ship.paused, { timeout: 30_000 }).toEqual(["work"]);
+  });
+
   test("gets the settings first, with no address of a repository", async () => {
     const { house } = await makeYard({ repo: "https://me:secret@example.com/shop.git" });
     const { out } = await house.line(["hosts", "--add", "ship", "--json"]);

@@ -13,11 +13,13 @@ import { mediator } from "@/mediator";
 import { type Servers, serversShape } from "@/mediator/shapes";
 import { numbers } from "@/numbers";
 import type { Sums } from "@/numbers/shape";
+import { pauses } from "@/pauses";
 import { memory } from "@/stores/memory";
 import { harness } from "@/thread/harness";
 import type { Effect, Call, Rule, Task } from "@/thread/shapes";
 
 import { makeTracker } from "./tracker";
+import { makePapers } from "./world";
 
 /** No backup comes back in this test. */
 const unnoted = operation({
@@ -105,7 +107,9 @@ const begin = async ({
   });
   const store = memory();
   const counts = numbers({ keep: unkept });
+  const held = pauses({ book: makePapers().book, live: store.live });
   const core = harness({
+    pauses: held.now,
     threads: store.threads,
     queue: store.queue,
     timers: store.timers,
@@ -137,7 +141,16 @@ const begin = async ({
     use: others.use,
   });
   const scope = await createScope({
-    capsules: [exits({ file: process.env.TINKER_EXITS }), around, store, core, wanted, others, own],
+    capsules: [
+      exits({ file: process.env.TINKER_EXITS }),
+      around,
+      store,
+      held,
+      core,
+      wanted,
+      others,
+      own,
+    ],
   }).ready;
   closers.push(() => scope.close());
 

@@ -9,6 +9,7 @@ import type { Job, Talk } from "@/host/agent";
 import { wishes } from "@/host/wishes";
 import { numbers } from "@/numbers";
 import type { Sums } from "@/numbers/shape";
+import { type Paused, pauses } from "@/pauses";
 import { restore } from "@/restore";
 import { lastRestore } from "@/restore/last";
 import { memory, type Yard } from "@/stores/memory";
@@ -391,7 +392,17 @@ export const makeWorld = async (
     });
     const joined = operation({ label: "cut.joined", run: async () => others });
     const counts = numbers({ keep: unkept });
+    const book = resource({
+      label: "cut.book",
+      depends: { to: papers.book },
+      factory: ({ to }) => ({
+        read: (name: string) => through(() => to.read(name)),
+        write: (paper: Parameters<typeof to.write>[0]) => through(() => to.write(paper)),
+      }),
+    });
+    const held = pauses({ book, live });
     const core = harness({
+      pauses: held.now,
       threads,
       queue,
       timers,
@@ -421,14 +432,14 @@ export const makeWorld = async (
       grow: core.grow,
       count: counts.count,
     });
-    const parts = [store, counts, core, box, ...own];
+    const parts = [store, counts, held, core, box, ...own];
     const scope = await createScope({
       clock: time.clock,
       random,
       // The stories with a cut reach nothing new. There are 1,700, so nobody records them.
       capsules: cut ? parts : [exits({ file: process.env.TINKER_EXITS }), ...parts],
     }).ready;
-    return { life, scope, core, through };
+    return { life, scope, core, held, through };
   };
 
   let now = await start();
@@ -496,6 +507,9 @@ export const makeWorld = async (
     notes,
     backup: () => structuredClone(yard),
     restoreTo,
+    /** You pause something, or it goes on. */
+    turn: (kind: Paused["kind"], name: string, on: boolean) =>
+      now.scope.run(now.held.turn, { input: { kind, name, by: "you", on } }),
     pushed,
     disk,
     calls: () => calls,

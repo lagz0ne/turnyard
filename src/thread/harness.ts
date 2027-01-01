@@ -2,6 +2,7 @@ import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { countSlot } from "@/numbers/shape";
+import { type Pauses, pausesSlot } from "@/pauses";
 import { serverName } from "@/stores/alone";
 import { openBell } from "@/stores/bell";
 import { limitsSlot, listSlot, liveSlot, queueSlot, threadsSlot, timersSlot } from "@/stores/slots";
@@ -17,6 +18,7 @@ import {
   joinedSlot,
   lanesOf,
   outOf,
+  unpaid,
   whyNot,
   whyNotOn,
 } from "./hosts";
@@ -362,42 +364,74 @@ const couldStart = operation({
   },
 });
 
-/** Takes one thread for a host, when both are there: a thread and a free place. */
-const takeOne = operation({
-  label: "harness.takeOne",
-  input: z.object({ host: z.string(), most: z.number() }),
+/** You paused the account that would pay for this thread here. */
+const isUnpaidAt = operation({
+  label: "harness.isUnpaidAt",
+  input: z.object({ host: z.string(), id: z.string(), pauses: z.custom<Pauses>() }),
+  depends: { threads: threadsSlot.required, unpaid },
+  run: async ({ threads, unpaid }, { input: { host, id, pauses } }) => {
+    if (!pauses.accounts.length) return false;
+    const thread = await threads.load(id);
+    return thread !== undefined && unpaid.run({ input: { host, thread, pauses } }) !== undefined;
+  },
+});
+
+/** Gives a thread to a host that has its place for it. None: another was faster, or it has no task. */
+const handOver = operation({
+  label: "harness.handOver",
+  input: z.object({ host: z.string(), id: z.string() }),
   depends: {
     since: sinceTag,
-    queue: queueSlot.required,
     limits: limitsSlot.required,
-    lanesOf,
     change,
     couldStart,
     count: countSlot.required,
   },
-  run: async (deps, { input: { host, most }, clock }): Promise<Thread | undefined> => {
-    const { since, queue, limits, lanesOf, change, couldStart, count } = deps;
-    if (clock.currentTimeMillis() < since.until) return undefined;
+  run: async (deps, { input: { host, id }, clock }): Promise<Thread | undefined> => {
+    const { since, limits, change, couldStart, count } = deps;
+    const ready = await couldStart.run({ input: { thread: id } });
+    const got = await change.run({
+      input: { id, input: { kind: "take", host, above: since.above } },
+    });
+    if (got.kind === "step") {
+      const value = Math.max(0, clock.currentTimeMillis() - ready);
+      count.run({ input: { name: "start", value } });
+      return got.thread;
+    }
 
-    const lanes = lanesOf.run({ input: { host } });
+    if (got.thread?.lease.host !== host) await limits.give({ name: host, who: id });
+    return undefined;
+  },
+});
+
+/** Takes one thread for a host, when both are there: a thread and a free place. */
+const takeOne = operation({
+  label: "harness.takeOne",
+  input: z.object({ host: z.string(), most: z.number(), pauses: z.custom<Pauses>() }),
+  depends: {
+    queue: queueSlot.required,
+    limits: limitsSlot.required,
+    lanesOf,
+    isUnpaidAt,
+    handOver,
+  },
+  run: async (deps, { input, clock }): Promise<Thread | undefined> => {
+    const { queue, limits, lanesOf, isUnpaidAt, handOver } = deps;
+    const { host, most, pauses } = input;
+
+    const lanes = lanesOf.run({ input: { host, pauses } });
     while ((await limits.who(host)).length < most) {
       const id = await queue.take(lanes);
       if (id === undefined) return undefined;
+      // The queue can lose it: it gets each thread again that waits and is not paused.
+      if (await isUnpaidAt.run({ input: { host, id, pauses } })) continue;
 
       // The place first: a host that starts again finds its old threads by their places.
       const until = clock.currentTimeMillis() + LEASE;
       if (!(await limits.take({ name: host, who: id, until, most }))) return undefined;
 
-      const ready = await couldStart.run({ input: { thread: id } });
-      const got = await change.run({
-        input: { id, input: { kind: "take", host, above: since.above } },
-      });
-      if (got.kind === "step") {
-        const value = Math.max(0, clock.currentTimeMillis() - ready);
-        count.run({ input: { name: "start", value } });
-        return got.thread;
-      }
-      if (got.thread?.lease.host !== host) await limits.give({ name: host, who: id });
+      const thread = await handOver.run({ input: { host, id } });
+      if (thread) return thread;
     }
     return undefined;
   },
@@ -408,8 +442,19 @@ const takeOne = operation({
 const takeNext = operation({
   label: "harness.takeNext",
   input: z.object({ host: z.string(), most: z.number(), takes: z.number() }),
-  depends: { limits: limitsSlot.required, takeOne },
-  run: async ({ limits, takeOne }, { input: { takes, ...input } }): Promise<Thread[]> => {
+  depends: {
+    since: sinceTag,
+    paused: pausesSlot.required,
+    limits: limitsSlot.required,
+    takeOne,
+  },
+  run: async (deps, { input: { takes, ...asked }, clock }): Promise<Thread[]> => {
+    const { since, paused, limits, takeOne } = deps;
+    if (clock.currentTimeMillis() < since.until) return [];
+    const pauses = await paused.run();
+    if (pauses.all || pauses.machines.includes(asked.host)) return [];
+
+    const input = { ...asked, pauses };
     const first = await takeOne.run({ input });
     if (!first) return [];
 
@@ -733,6 +778,8 @@ export const harness = capsule({
     note: noteSlot.required,
     /** What a restore said, if there was one. */
     since: sinceTag,
+    /** What you paused. */
+    pauses: pausesSlot.required,
     /** The machines that a project may use, and the ones that joined. */
     allowed: allowedSlot.required,
     joined: joinedSlot.required,

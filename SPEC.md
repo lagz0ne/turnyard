@@ -895,7 +895,7 @@ With many servers, a collector keeps all faults, all slow runs, and one of ten o
 - Its container has none of our keys, and is not root. It reaches only the addresses on your list.
 - So its commands run without a question. Only a call to the outside, such as a push, needs your yes.
 - You sign in with your own provider. Each call is checked.
-- One switch stops a host, an account, or all new work.
+- One switch pauses a host, an account, or all new work: on the page, or `turnyard pause`. What works now goes on to its end. Only you can turn it.
 - We note each yes, each use of a key and each changed rule.
 - The container also has no sign-in of a plan. It has only a pass, and the pass ends with the turn.
 - The gate sends the sign-in of your plan in place of the agent. CLIProxyAPI also signs in in its place. The provider may not accept this, and can close the account. An API key does not have this risk.

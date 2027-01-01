@@ -49,11 +49,16 @@ const tell = tag<(trouble: string | undefined) => void>({ label: "linkClient.tel
 const SLOW = LONG + 10_000;
 
 /** What the person knows about the line, and the settings that this machine has. */
-type LineState = { trouble: string | undefined; seen: string | undefined };
+type LineState = {
+  trouble: string | undefined;
+  seen: string | undefined;
+  /** The accounts that you paused. */
+  paused: readonly string[];
+};
 
 const line = resource({
   label: "linkClient.line",
-  factory: (): LineState => ({ trouble: "", seen: undefined }),
+  factory: (): LineState => ({ trouble: "", seen: undefined, paused: [] }),
 });
 
 /** Says it once, when it changes. */
@@ -163,11 +168,18 @@ const next = operation({
           return [name, project.repo === undefined ? project : { ...project, repo }] as const;
         });
         learn.run({ input: { all: Object.fromEntries(all) } });
+        line.paused = got.paused;
         line.seen = got.seen;
         return [];
       }
     }
   },
+});
+
+const paused = operation({
+  label: "linkClient.paused",
+  depends: { line },
+  run: async ({ line }) => line.paused,
 });
 
 const wait = operation({
@@ -404,5 +416,6 @@ export const linkClient = capsule({
     offer,
     later,
     use,
+    paused,
   },
 });

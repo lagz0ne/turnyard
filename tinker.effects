@@ -80,12 +80,18 @@ api.list value writes{}
 api.look value writes{}
 api.match value writes{}
 api.no value writes{}
+api.noSuch value writes{}
 api.numbersOf value writes{}
 api.on value writes{}
 api.patch value writes{}
+api.pause value writes{page.paused}
+api.pause value writes{}
+api.pauseList value writes{}
 api.phoneList value writes{}
 api.removeOneHost value writes{}
 api.removeOneKey value writes{}
+api.resume value writes{page.paused}
+api.resume value writes{}
 api.say value writes{page.grows}
 api.say value writes{}
 api.sendTask value writes{}
@@ -226,12 +232,14 @@ cli.move value writes{}
 cli.numbers value writes{}
 cli.parsed value writes{}
 cli.pathOf value writes{}
+cli.pause value writes{}
 cli.phone value writes{}
 cli.phones value writes{}
 cli.print value writes{}
 cli.printer value writes{}
 cli.read value writes{}
 cli.remove value writes{}
+cli.resume value writes{}
 cli.secondsOf value writes{}
 cli.send value writes{}
 cli.sendTask value writes{}
@@ -246,6 +254,7 @@ cli.status value writes{}
 cli.stop value writes{}
 cli.take value writes{}
 cli.timeOf value writes{}
+cli.turnPause value writes{}
 cli.use value writes{}
 cli.useAccount value writes{}
 cli.useMachine value writes{}
@@ -306,10 +315,11 @@ copies.placeOfCopy value writes{}
 copies.storeOf value writes{}
 copy.all value writes{}
 copy.loads value writes{}
-desk.allOld value writes{page.alarms,page.starts}
+desk.allOld value writes{page.alarms,page.paused,page.starts}
 desk.grew value writes{page.grows}
 desk.heard value writes{page.alarms}
 desk.heard value writes{page.grows}
+desk.heard value writes{page.paused}
 desk.heard value writes{}
 desk.loadLines value writes{}
 desk.loadRows value writes{}
@@ -324,6 +334,8 @@ desk.readRows value writes{}
 desk.said done writes{}
 desk.said no writes{}
 desk.seeAlarms value writes{page.alarms}
+desk.seePauses value writes{page.paused}
+desk.seeYard value writes{}
 desk.sendTask done writes{}
 desk.sendTask no writes{}
 desk.signedIn refused writes{}
@@ -332,6 +344,7 @@ desk.startsOf value writes{}
 desk.tellThread done writes{page.grows}
 desk.tellThread done writes{}
 desk.tellThread no writes{}
+desk.turnPause value writes{page.paused}
 desk.wantMessages done writes{}
 desk.wantMessages no writes{}
 docker.command value writes{}
@@ -473,6 +486,7 @@ harness.fromOf no writes{}
 harness.giveBack value writes{}
 harness.grow value writes{page.grows}
 harness.grow value writes{}
+harness.handOver value writes{}
 harness.heardHost value writes{}
 harness.heardLook value writes{}
 harness.heardOf value writes{}
@@ -480,6 +494,8 @@ harness.hostSays no writes{}
 harness.hostSays same writes{}
 harness.hostSays step writes{page.grows}
 harness.hostSays step writes{}
+harness.isHeld value writes{}
+harness.isUnpaidAt value writes{}
 harness.laneOf value writes{}
 harness.lanesOf value writes{}
 harness.later value writes{}
@@ -513,6 +529,7 @@ harness.startOf no writes{}
 harness.startOf start writes{}
 harness.startsOf value writes{}
 harness.state value writes{}
+harness.stateAt value writes{}
 harness.stuck value writes{}
 harness.takeNext value writes{}
 harness.takeOne value writes{}
@@ -525,6 +542,7 @@ harness.tellAll value writes{page.grows}
 harness.tellAll value writes{}
 harness.tellAllCrew value writes{}
 harness.tellCrew value writes{}
+harness.unpaid value writes{}
 harness.wait value writes{}
 harness.waitsAt value writes{}
 harness.waitsFor value writes{}
@@ -631,6 +649,7 @@ linkClient.noteNo value writes{}
 linkClient.offer value writes{}
 linkClient.once no writes{}
 linkClient.once ok writes{}
+linkClient.paused value writes{}
 linkClient.pressed value writes{}
 linkClient.read value writes{}
 linkClient.says no writes{}
@@ -702,7 +721,7 @@ models.placeOf value writes{}
 models.send value writes{}
 models.signed value writes{}
 models.withEnd value writes{}
-nats.keep value writes{page.alarms,page.grows,page.starts}
+nats.keep value writes{page.alarms,page.grows,page.paused,page.starts}
 nats.keep value writes{page.grows}
 nats.keep value writes{}
 nats.listen value writes{}
@@ -750,6 +769,10 @@ past.newestOf value writes{}
 past.wordsOf value writes{}
 past.writerOf value writes{}
 paste.take value writes{}
+pauses.accounts value writes{}
+pauses.list value writes{}
+pauses.now value writes{}
+pauses.turn value writes{}
 payers.choose value writes{}
 payers.fit value writes{}
 payers.fits value writes{}
@@ -1175,6 +1198,7 @@ why.ownReason stopped writes{}
 why.ownReason until writes{}
 why.ownReason value writes{}
 why.ownReason you writes{}
+why.placeOf paused writes{}
 why.placeOf place writes{}
 why.placeOf until writes{}
 wishes.asksOf value writes{}
@@ -1193,3 +1217,7 @@ words.nameOfWords value writes{}
 words.newsOf value writes{}
 words.noteOf value writes{}
 words.wayOf value writes{}
+yard.see value writes{yard.view}
+yard.see value writes{}
+yard.turn value writes{yard.view}
+yard.turn value writes{}

@@ -1,5 +1,6 @@
 import { operation } from "@tinkered/core";
 
+import { pausesSlot } from "@/pauses";
 import { listSlot, type Post, threadsSlot } from "@/stores/slots";
 
 import { places, waitsAt } from "./hosts";
@@ -25,9 +26,15 @@ export type Stuck = {
 /** The threads that want a machine now, in the order of the queue. */
 const wanting = operation({
   label: "harness.wanting",
-  depends: { since: sinceTag, threads: threadsSlot.required, list: listSlot.required, ownReason },
-  run: async ({ since, threads, list, ownReason }, { clock }) => {
-    if (clock.currentTimeMillis() < since.until) return [];
+  depends: {
+    since: sinceTag,
+    pauses: pausesSlot.required,
+    threads: threadsSlot.required,
+    list: listSlot.required,
+    ownReason,
+  },
+  run: async ({ since, pauses, threads, list, ownReason }, { clock }) => {
+    if (clock.currentTimeMillis() < since.until || (await pauses.run()).all) return [];
 
     const rows = (await list.find({}))
       .filter(({ state }) => state === "waits")
@@ -52,7 +59,7 @@ export const stuck = operation({
     const all = await places.run();
     for (const thread of await wanting.run()) {
       const { id, rev } = thread;
-      const hosts = waitsAt.run({ input: { thread, all } });
+      const hosts = await waitsAt.run({ input: { thread, all } });
       const ready = hosts.filter(({ state }) => state === "ready");
 
       const free = ready.find(({ has, most }) => has.length < most);

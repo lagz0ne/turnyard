@@ -133,6 +133,7 @@ await run(async ({ env, stdout, signal }) => {
     far: far.read,
   });
   const payer = payers({
+    paused: line.paused,
     project: work.find,
     list: work.list,
     free: ["script"],

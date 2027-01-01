@@ -1,6 +1,7 @@
 import { operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { type Pauses, pausesSlot } from "@/pauses";
 import { limitsSlot, listSlot } from "@/stores/slots";
 
 import { crew } from "./crew";
@@ -75,18 +76,18 @@ export const laneOf = operation({
   },
 });
 
-/** The lanes that a machine takes from. */
+/** The lanes that a machine takes from. A thread with no choice gets the first account there. */
 export const lanesOf = operation({
   label: "harness.lanesOf",
-  input: atShape,
+  input: z.object({ host: z.string(), pauses: z.custom<Pauses>() }),
   depends: { crew, allowed: allowedSlot.required, atLane, needLane },
-  run: ({ crew, allowed, atLane, needLane }, { input: { host } }) => {
+  run: ({ crew, allowed, atLane, needLane }, { input: { host, pauses } }) => {
     const lanes = (crew.hosts.get(host)?.offers ?? [])
       .filter(({ project }) => allowed.run({ input: { project } }).includes(host))
       .flatMap(({ project, agent, accounts }) =>
-        [undefined, ...accounts].map((account) =>
-          needLane.run({ input: { project, agent, account } }),
-        ),
+        [undefined, ...accounts]
+          .filter((account) => !pauses.accounts.includes(account ?? accounts[0] ?? ""))
+          .map((account) => needLane.run({ input: { project, agent, account } })),
       );
     return [atLane.run({ input: { host } }), ...lanes];
   },
@@ -156,6 +157,35 @@ const canPay = operation({
     ),
 });
 
+/** The account that would pay for a thread on this machine, when you paused it. */
+export const unpaid = operation({
+  label: "harness.unpaid",
+  input: z.object({ host: z.string(), thread: z.custom<Thread>(), pauses: z.custom<Pauses>() }),
+  depends: { crew },
+  run: ({ crew }, { input: { host, thread, pauses } }) => {
+    const { project, agent } = thread;
+    const offer = crew.hosts
+      .get(host)
+      ?.offers.find((one) => one.project === project && one.agent === agent);
+    const account = thread.account ?? offer?.accounts[0];
+    return account !== undefined && pauses.accounts.includes(account) ? account : undefined;
+  },
+});
+
+/** No machine may start it now, because of what you paused. The queue does not get it then. */
+export const isHeld = operation({
+  label: "harness.isHeld",
+  input: z.object({ thread: z.custom<Thread>() }),
+  depends: { pauses: pausesSlot.required, placesFor, unpaid },
+  run: async ({ pauses, placesFor, unpaid }, { input: { thread } }) => {
+    const now = await pauses.run();
+    if (!now.accounts.length) return false;
+    return placesFor
+      .run({ input: { thread } })
+      .every((host) => unpaid.run({ input: { host, thread, pauses: now } }) !== undefined);
+  },
+});
+
 /** Why a thread cannot have this account. None: it can. */
 export const whyNot = operation({
   label: "harness.whyNot",
@@ -204,11 +234,14 @@ export const places = operation({
     joined: joinedSlot.required,
     limits: limitsSlot.required,
     list: listSlot.required,
+    pauses: pausesSlot.required,
   },
-  run: async ({ crew, joined, limits, list }, { clock }) => {
+  run: async ({ crew, joined, limits, list, pauses }, { clock }) => {
+    const { machines } = await pauses.run();
     const rows = new Map((await list.find({})).map((row) => [row.id, row.title]));
     const mine = await joined.run();
     const names = [...new Set([...crew.hosts.keys(), ...mine])];
+
     const all = await Promise.all(
       names.map(async (name) => {
         const { places: most = 0, heard } = crew.hosts.get(name) ?? {};
@@ -217,7 +250,7 @@ export const places = operation({
           title: rows.get(id) ?? "",
         }));
         const off = heard === undefined || heard + LEASE <= clock.currentTimeMillis();
-        return { name, most, has, off, heard };
+        return { name, most, has, off, heard, paused: machines.includes(name) };
       }),
     );
     return all.filter(({ name, off }) => !off || mine.includes(name));
@@ -226,12 +259,39 @@ export const places = operation({
 
 type Places = Awaited<ReturnType<typeof places.run>>;
 
+/** What stops a thread on one machine. `cannot`: it has no account for this agent. `paused`: you paused
+ * this machine. `unpaid`: you paused the account that would pay. */
+const stateAt = operation({
+  label: "harness.stateAt",
+  input: z.object({
+    thread: z.custom<Thread>(),
+    place: z.optional(z.custom<Places[number]>()),
+    host: z.string(),
+    /** There is no other machine. Then it gets the thread, and its run says what is missing. */
+    only: z.boolean(),
+    pauses: z.custom<Pauses>(),
+  }),
+  depends: { canPay, unpaid },
+  run: (
+    { canPay, unpaid },
+    { input: { thread, place, host, only, pauses } },
+  ): "ready" | "off" | "cannot" | "paused" | "unpaid" => {
+    if (!place || place.off) return "off";
+    if (place.paused) return "paused";
+    if (unpaid.run({ input: { host, thread, pauses } }) !== undefined) return "unpaid";
+    if (only) return "ready";
+    return canPay.run({ input: { host, thread, account: thread.account } }) ? "ready" : "cannot";
+  },
+});
+
 /** The same as `waitsFor`, when you know all machines already. */
 export const waitsAt = operation({
   label: "harness.waitsAt",
   input: z.object({ thread: z.custom<Thread>(), all: z.custom<Places>() }),
-  depends: { placesFor, goesTo, canPay },
-  run: ({ placesFor, goesTo, canPay }, { input: { thread, all } }) => {
+  depends: { placesFor, goesTo, stateAt, unpaid, pauses: pausesSlot.required },
+  run: async (deps, { input: { thread, all } }) => {
+    const { placesFor, goesTo, stateAt, unpaid } = deps;
+    const pauses = await deps.pauses.run();
     const names = placesFor.run({ input: { thread } });
     const place = goesTo.run({ input: { thread } });
     // Its files are on a machine that the project does not name any more.
@@ -240,13 +300,11 @@ export const waitsAt = operation({
     }
 
     return names.map((name) => {
-      const { most = 0, has = [], off = true } = all.find((one) => one.name === name) ?? {};
-      // With one machine there is no choice: it gets the thread, and its run says what is missing.
-      const fits =
-        names.length === 1 ||
-        canPay.run({ input: { host: name, thread, account: thread.account } });
-      const state = off ? ("off" as const) : fits ? ("ready" as const) : ("cannot" as const);
-      return { name, most, has, state };
+      const place = all.find((one) => one.name === name);
+      const only = names.length === 1;
+      const state = stateAt.run({ input: { thread, place, host: name, only, pauses } });
+      const account = unpaid.run({ input: { host: name, thread, pauses } });
+      return { name, most: place?.most ?? 0, has: place?.has ?? [], state, account };
     });
   },
 });

@@ -11,6 +11,7 @@ import { expect } from "vite-plus/test";
 import { page } from "@/page";
 import { hand } from "@/page/hand";
 import { told } from "@/page/told";
+import { yard } from "@/page/yard";
 import { App } from "@/term";
 import { paints } from "@/term/parts";
 import { seat } from "@/term/seat";
@@ -51,6 +52,7 @@ export const makeScreen = async (at: {
       }),
       page.board({ read: ws.client }),
       page.api({ remote: ws.client }),
+      yard,
       hand({
         shelf,
         paste: { writeText: async (text) => void copied.push(text) },

@@ -80,7 +80,13 @@ export type Call = keyof typeof asks;
 export const settingsShape = z.record(z.string(), projectShape);
 
 export const nextAnswer = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("settings"), seen: z.string(), projects: settingsShape }),
+  z.object({
+    kind: z.literal("settings"),
+    seen: z.string(),
+    projects: settingsShape,
+    /** The accounts that you paused. */
+    paused: z._default(z.array(z.string()), []),
+  }),
   /** None, when nobody waits. */
   z.object({ kind: z.literal("threads"), threads: z.array(threadShape) }),
 ]);

@@ -49,6 +49,7 @@ import { numbers } from "@/numbers";
 import { days } from "@/numbers/days";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
+import { pauses } from "@/pauses";
 import { acts } from "@/restore/acts";
 import { lastRestore } from "@/restore/last";
 import { lock } from "@/stores/lock";
@@ -189,7 +190,9 @@ await run(async ({ env, stdout, signal }) => {
     pass: plans.pass,
     far: far.read,
   });
+  const held = pauses({ book, live: live });
   const payer = payers({
+    paused: held.accounts,
     project: work.find,
     list: work.list,
     free: ["script"],
@@ -214,6 +217,7 @@ await run(async ({ env, stdout, signal }) => {
     agent,
     rule: work.rule,
     choose: payer.choose,
+    pauses: held.now,
     server: name,
     count: counts.count,
   });
@@ -436,6 +440,10 @@ await run(async ({ env, stdout, signal }) => {
     usual: agent,
     starts: core.starts,
     alarms: wrong.all,
+    machines: core.machines,
+    press: core.press,
+    pauses: held.list,
+    turn: held.turn,
     issues: Boolean(person),
     // Slack calls only an address that the world can reach.
     chats: open.startsWith("https:"),
@@ -457,6 +465,8 @@ await run(async ({ env, stdout, signal }) => {
         "thread.send": table.send,
         "thread.tell": table.tell,
         "thread.pick": table.pick,
+        "yard.see": table.seeYard,
+        "yard.turn": table.turnPause,
         "phone.here": ringer.here,
         "phone.key": ringer.key,
         "phone.want": table.want,
@@ -508,6 +518,9 @@ await run(async ({ env, stdout, signal }) => {
     why: core.why,
     hosts: core.machines,
     press: core.press,
+    pauses: held.list,
+    turn: held.turn,
+    accounts: work.needs,
     addHost: crew.invite,
     removeHost: crew.remove,
     invite: doors.invite,
@@ -523,6 +536,7 @@ await run(async ({ env, stdout, signal }) => {
   });
   const machines = linkServer({
     join: crew.join,
+    paused: held.accounts,
     known: crew.known,
     allowed: work.allowed,
     projects: work.list,
@@ -590,6 +604,7 @@ await run(async ({ env, stdout, signal }) => {
       "/hosts/*",
       "/phones",
       "/phones/*",
+      "/pauses",
       "/keys",
       "/keys/*",
     ],
@@ -628,6 +643,7 @@ await run(async ({ env, stdout, signal }) => {
       sends,
       payer,
       crew,
+      held,
       own,
       watched,
       inside,

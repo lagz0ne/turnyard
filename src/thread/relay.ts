@@ -6,7 +6,7 @@ import { listSlot, liveSlot, queueSlot, threadsSlot, timersSlot } from "@/stores
 
 import { change, news } from "./change";
 import { ROWS, tellAll } from "./hint";
-import { laneOf } from "./hosts";
+import { isHeld, laneOf } from "./hosts";
 import { REPAIR, REPAIR_ALL } from "./numbers";
 import type { Thread } from "./shapes";
 import { tellFamily } from "./tell-family";
@@ -19,11 +19,12 @@ import { nextLook, rowOf, wantsHost } from "./view";
 const putInQueue = operation({
   label: "relay.putInQueue",
   input: z.object({ thread: z.custom<Thread>(), now: z.number() }),
-  depends: { queue: queueSlot.required, live: liveSlot.required, wantsHost, laneOf },
-  run: async ({ queue, live, wantsHost, laneOf }, { input }) => {
+  depends: { queue: queueSlot.required, live: liveSlot.required, wantsHost, laneOf, isHeld },
+  run: async ({ queue, live, wantsHost, laneOf, isHeld }, { input }) => {
     const { thread, now } = input;
     const lane = laneOf.run({ input: { thread } });
     if (lane === undefined || !wantsHost.run({ input })) return;
+    if (await isHeld.run({ input: { thread } })) return;
 
     const since = (thread.turn?.task ?? thread.waiting[0])?.at ?? now;
     await queue.push({ thread: thread.id, since, lane });

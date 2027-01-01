@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 
 import type { Alarm } from "@/alarms/shape";
 import { DAYS, type Sums } from "@/numbers/shape";
+import { type Paused, pausedShape } from "@/pauses";
 import type { Row } from "@/stores/slots";
 import type { Phone } from "@/surfaces/phones";
 import { type Need, type Program, type Right, rightShape } from "@/surfaces/programs";
@@ -64,6 +65,15 @@ const followSlot = tag<
 const whySlot = tag<Op<Promise<Why | undefined>, { thread: string }>>({ label: "api.why" });
 
 const hostsSlot = tag<Op<Promise<Machines>, void>>({ label: "api.hosts" });
+
+const pausesSlot = tag<Op<Promise<readonly Paused[]>, void>>({ label: "api.pauses" });
+
+const turnSlot = tag<
+  Op<Promise<void>, { kind: Paused["kind"]; name: string; by: string; on: boolean }>
+>({ label: "api.turn" });
+
+/** The accounts that the projects name. */
+const accountsSlot = tag<Op<{ accounts: string[] }, void>>({ label: "api.accounts" });
 
 const pressSlot = tag<Op<Promise<Machines>, void>>({ label: "api.press" });
 
@@ -307,6 +317,59 @@ const hosts = operation({
   run: async ({ hosts }) => Response.json(await hosts.run()),
 });
 
+const pauses = operation({
+  label: "api.pauseList",
+  input: asked,
+  depends: { list: pausesSlot.required },
+  run: async ({ list }) => Response.json({ paused: await list.run() }),
+});
+
+/** Why this cannot be paused. None: it can. A wrong name must not look like a pause. */
+const noSuch = operation({
+  label: "api.noSuch",
+  input: pausedShape,
+  depends: { hosts: hostsSlot.required, needs: accountsSlot.required },
+  run: async ({ hosts, needs }, { input: { kind, name } }) => {
+    if (kind === "all") return undefined;
+    const all =
+      kind === "machine"
+        ? (await hosts.run()).hosts.map((host) => host.name)
+        : needs.run().accounts;
+    return all.includes(name)
+      ? undefined
+      : `There is no ${kind} "${name}". There is: ${all.join(", ")}.`;
+  },
+});
+
+const pause = operation({
+  label: "api.pause",
+  input: asked,
+  depends: { turn: turnSlot.required, noSuch, pauses, no },
+  run: async ({ turn, noSuch, pauses, no }, { input }) => {
+    const what = pausedShape.safeParse(input.body);
+    if (!what.success) return no.run({ input: { status: 400, why: z.prettifyError(what.error) } });
+
+    const why = await noSuch.run({ input: what.data });
+    if (why !== undefined) return no.run({ input: { status: 404, why } });
+    await turn.run({ input: { ...what.data, by: "you", on: true } });
+    return pauses.run({ input });
+  },
+});
+
+/** It goes on. Also a name that is not there any more: then nothing was paused. */
+const resume = operation({
+  label: "api.resume",
+  input: asked,
+  depends: { turn: turnSlot.required, pauses, no },
+  run: async ({ turn, pauses, no }, { input }) => {
+    const what = pausedShape.safeParse(input.body);
+    if (!what.success) return no.run({ input: { status: 400, why: z.prettifyError(what.error) } });
+
+    await turn.run({ input: { ...what.data, by: "you", on: false } });
+    return pauses.run({ input });
+  },
+});
+
 /** How well the last days went. */
 const numbers = operation({
   label: "api.numbersOf",
@@ -548,6 +611,9 @@ const routes: readonly (readonly [need: Need, method: string, path: string, op: 
   ["own", "POST", "/hosts/look", look],
   ["own", "POST", "/hosts", addHost],
   ["own", "DELETE", "/hosts/:host", removeHost],
+  ["read", "GET", "/pauses", pauses],
+  ["own", "POST", "/pauses", pause],
+  ["own", "DELETE", "/pauses", resume],
   ["own", "GET", "/phones", phones],
   ["own", "POST", "/phones", invite],
   ["own", "DELETE", "/phones/:phone", forget],
@@ -635,6 +701,10 @@ export const api = capsule({
     follow: followSlot.required,
     why: whySlot.required,
     hosts: hostsSlot.required,
+    /** What you paused, and the switch. */
+    pauses: pausesSlot.required,
+    turn: turnSlot.required,
+    accounts: accountsSlot.required,
     press: pressSlot.required,
     addHost: addHostSlot.required,
     removeHost: removeHostSlot.required,

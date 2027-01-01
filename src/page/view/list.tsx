@@ -153,6 +153,17 @@ function Alarms() {
   );
 }
 
+/** You paused something. It stays here until it goes on, so that you do not forget it. */
+function Paused() {
+  const all = useData(board.paused) ?? [];
+  const names = all.map((name) => name || "all new work").join(", ");
+  return (
+    <Link to="/machines" className={names ? "yards bad" : "yards"}>
+      {names ? `Paused: ${names}` : "Machines and accounts"}
+    </Link>
+  );
+}
+
 export function List() {
   const all = useData(groups);
   return (
@@ -163,6 +174,7 @@ export function List() {
       </header>
       <main className="list">
         <Alarms />
+        <Paused />
         {all?.length === 0 ? <p className="empty">Nothing here. Write the first task.</p> : null}
         {all?.map(({ name, rows }) => (
           <section key={name} aria-label={name} data-state={name}>

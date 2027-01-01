@@ -8,6 +8,7 @@ import { page } from "@/page";
 import { hand } from "@/page/hand";
 import { told } from "@/page/told";
 import { screens } from "@/page/view";
+import { yard } from "@/page/yard";
 
 // The page in the browser. Nothing else here knows that it is a browser.
 
@@ -20,6 +21,7 @@ const scope = await createScope({
     }),
     page.board({ read: ws.client }),
     page.api({ remote: ws.client }),
+    yard,
     hand({
       shelf: localStorage,
       paste: navigator.clipboard,

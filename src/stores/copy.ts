@@ -25,6 +25,7 @@ const PAPERS = [
   "webhooks",
   "slack",
   "slack-threads",
+  "pauses",
 ];
 
 const loads = operation({

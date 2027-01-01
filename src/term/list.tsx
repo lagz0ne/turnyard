@@ -16,6 +16,7 @@ const FRESH = { name: "+ New thread", description: "", value: "" };
 export function List({ focused }: { focused: boolean }) {
   const all = useData(groups);
   const alarms = useData(board.alarms) ?? [];
+  const paused = useData(board.paused) ?? [];
   const pick = useData(seat.pick);
   const open = useRun(seat.open);
   const mark = useRun(seat.mark);
@@ -36,6 +37,9 @@ export function List({ focused }: { focused: boolean }) {
       {alarms.map(({ id, title, text }) => (
         <Bad key={id}>{`! ${title}. ${text}`}</Bad>
       ))}
+      {paused.length ? (
+        <Bad>{`! You paused ${paused.map((name) => name || "all new work").join(", ")}.`}</Bad>
+      ) : null}
       <select
         {...picks}
         focused={focused}

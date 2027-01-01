@@ -721,6 +721,19 @@ Turnyard looks at itself each 30 seconds. When something is wrong, you see it ab
 
 It goes away by itself when all is well again. For one thread, `turnyard why shop-1` says what it waits for.
 
+**Stop new work** before you update a machine, or when a plan must rest:
+
+```sh
+turnyard pause                  # all new work
+turnyard pause --on desk        # one machine
+turnyard pause --account work   # one account
+turnyard resume                 # the same words
+```
+
+- What works now goes on to its end. Tasks that you send wait in the queue.
+- A thread whose account is paused waits. No other account pays in its place.
+- "Machines and accounts" on the page has the same switches, and shows what works on each machine.
+
 **How well does it go?** `turnyard numbers` shows today, and `--days 7` the last week. They are kept for 90 days.
 
 ```text

@@ -48,6 +48,7 @@ import { numbers } from "@/numbers";
 import { days } from "@/numbers/days";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
+import { pauses } from "@/pauses";
 import { acts } from "@/restore/acts";
 import { lastRestore } from "@/restore/last";
 import { memory } from "@/stores/memory";
@@ -399,7 +400,9 @@ export const makeHouse = async (
   const since = await first.run(back.since);
   await first.close();
   const outgoing = acts({ objects: notes, temp: join(home, "temp") });
+  const held = pauses({ book, live: here.live });
   const payer = payers({
+    paused: held.accounts,
     project: work.find,
     list: work.list,
     free: ["script"],
@@ -425,6 +428,7 @@ export const makeHouse = async (
     agent: usual,
     rule: work.rule,
     choose: payer.choose,
+    pauses: held.now,
     server: name,
     count: counts.count,
   });
@@ -624,6 +628,10 @@ export const makeHouse = async (
     usual,
     starts: core.starts,
     alarms: wrong.all,
+    machines: core.machines,
+    press: core.press,
+    pauses: held.list,
+    turn: held.turn,
     issues: Boolean(options.github),
     chats: Boolean(options.chat),
   });
@@ -643,6 +651,8 @@ export const makeHouse = async (
         "thread.send": table.send,
         "thread.tell": table.tell,
         "thread.pick": table.pick,
+        "yard.see": table.seeYard,
+        "yard.turn": table.turnPause,
         "phone.here": ringer.here,
         "phone.key": ringer.key,
         "phone.want": table.want,
@@ -694,6 +704,9 @@ export const makeHouse = async (
     why: core.why,
     hosts: core.machines,
     press: core.press,
+    pauses: held.list,
+    turn: held.turn,
+    accounts: work.needs,
     addHost: crew.invite,
     removeHost: crew.remove,
     invite: doors.invite,
@@ -709,6 +722,7 @@ export const makeHouse = async (
   });
   const machines = linkServer({
     join: crew.join,
+    paused: held.accounts,
     known: crew.known,
     allowed,
     projects: work.list,
@@ -762,6 +776,7 @@ export const makeHouse = async (
       "/threads",
       "/threads/*",
       "/numbers",
+      "/pauses",
       "/keys",
       "/keys/*",
       "/hosts",
@@ -800,6 +815,7 @@ export const makeHouse = async (
     sends,
     payer,
     crew,
+    held,
     gitDoor,
     shown,
     machines,

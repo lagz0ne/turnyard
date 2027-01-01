@@ -2,8 +2,10 @@ import { data, remoteData, rpc } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { Alarm } from "@/alarms/shape";
+import { pausedShape } from "@/pauses";
 import { rowShape } from "@/stores/slots";
 import { mailboxShape } from "@/surfaces/mailbox";
+import { factShape } from "@/thread/crew";
 import { tapShape } from "@/thread/said";
 import { copiesShape, lineShape, questionShape, taskShape } from "@/thread/shapes";
 import { wayShape } from "@/ways";
@@ -107,7 +109,42 @@ export const chats = data<boolean>({ label: "page.chats", initial: false });
 /** What is wrong with Turnyard itself. */
 export const alarms = data<readonly Alarm[]>({ label: "page.alarms", initial: [] });
 
-export const board = remoteData({ rows, threads, lines, grows, starts, issues, chats, alarms });
+/** What you paused: "" for all new work, or a machine or an account. */
+export const paused = data<readonly string[]>({ label: "page.paused", initial: [] });
+
+export const board = remoteData({
+  rows,
+  threads,
+  lines,
+  grows,
+  starts,
+  issues,
+  chats,
+  alarms,
+  paused,
+});
+
+const pauses = z.boolean();
+
+/** The machines and the accounts. */
+const yardView = z.object({
+  /** All new work is paused. */
+  paused: pauses,
+  hosts: z.array(
+    z.object({
+      name: z.string(),
+      off: z.boolean(),
+      paused: pauses,
+      most: z.number(),
+      has: z.array(z.object({ id: z.string(), title: z.string() })),
+      looked: z.optional(z.number()),
+      facts: z.array(factShape),
+    }),
+  ),
+  accounts: z.array(z.object({ name: z.string(), paused: pauses })),
+});
+
+export type YardView = z.infer<typeof yardView>;
 
 const said = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("done") }),
@@ -156,6 +193,10 @@ export const api = rpc({
     }),
     output: said,
   },
+  /** The machines and the accounts. `look`: each machine looks at itself first. */
+  "yard.see": { input: z.object({ look: z.boolean() }), output: yardView },
+  /** You pause new work, or it goes on. */
+  "yard.turn": { input: z.extend(pausedShape, { on: z.boolean() }), output: yardView },
   /** You are on this page, so your phone need not ring. `gone`: you put it away. */
   "phone.here": {
     input: z.object({ page: z.string(), thread: z.optional(z.string()), gone: z.boolean() }),

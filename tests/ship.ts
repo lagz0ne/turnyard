@@ -110,6 +110,7 @@ export const makeShip = async (options: {
     far: far.read,
   });
   const payer = payers({
+    paused: line.paused,
     project: work.find,
     list: work.list,
     free: ["script"],
@@ -292,6 +293,8 @@ export const makeShip = async (options: {
     name,
     /** What it says about its line to the server. */
     told,
+    /** The accounts that it knows as paused. */
+    paused: () => scope.run(line.paused),
     close: async () => {
       const end = await scope.close();
       if (end.status === "failed") throw end.error;

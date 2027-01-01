@@ -49,7 +49,9 @@ const begin = async (
     second: { command: ["sh"], calls: "codex" },
     missing: { command: ["no-such-agent"] },
   });
+  const paused: string[] = [];
   const payer = payers({
+    paused: operation({ label: "payers.pausedNow", run: async () => paused }),
     project: work.find,
     list: work.list,
     free: ["script"],
@@ -82,6 +84,7 @@ const begin = async (
     choose: (account: string, agent = "claude", project = "shop") =>
       scope.run(payer.choose, { input: { project, agent, account } }),
     offers: () => scope.run(payer.offers),
+    paused,
     hear: async (account: string, word: Word) => {
       const known = await scope.run(signIns.read, { input: { name: account } });
       await scope.run(payer.heard, { input: { account, signIn: known, word } });
@@ -110,6 +113,20 @@ test("the first account that fits pays, or the one that you chose", async () => 
   expect(await choose("work", "claude", "blog")).toContain('The project "blog" has no account');
   expect(await choose("codex")).toBe('"codex" works only in codex.');
   expect(await choose("work", "script")).toBe('The agent "script" has no account.');
+});
+
+test("an account that you paused is no backup", async () => {
+  const { pick, hear, paused } = await begin(
+    { accounts: ["work", "key"], backup: { ended: "key" } },
+    { work: PLAN, key: KEY },
+  );
+  await hear("work", refused);
+
+  paused.push("key");
+  expect(await pick()).toEqual({ account: "work", spare: false });
+
+  paused.pop();
+  expect(await pick()).toMatchObject({ account: "key" });
 });
 
 test("a backup pays when an account ended, until it works again", async () => {

@@ -31,6 +31,11 @@ const guestsSlot = tag<
   Operation.Handle<Promise<readonly { name: string; file: string | undefined }[]>, void>
 >({ label: "payers.guests" });
 
+/** The accounts that you paused. They are no backup either. */
+const pausedSlot = tag<Operation.Handle<Promise<readonly string[]>, void>>({
+  label: "payers.paused",
+});
+
 /** The sign-in of an account. A pass that the provider refused is renewed first, if it can be. */
 const signInSlot = tag<Operation.Handle<Promise<SignIn>, { name: string; refused?: string }>>({
   label: "payers.signIn",
@@ -170,9 +175,9 @@ const spareFor = operation({
     agent: z.string(),
     why: z.enum(["ended", "full"]),
   }),
-  depends: { look, fits },
-  run: async ({ look, fits }, { input: { account, agent, why } }) => {
-    if (account === undefined) return undefined;
+  depends: { look, fits, paused: pausedSlot.required },
+  run: async ({ look, fits, paused }, { input: { account, agent, why } }) => {
+    if (account === undefined || (await paused.run()).includes(account)) return undefined;
     const known = await look.run({ input: { account } });
     if (!fits.run({ input: { known, agent } })) return undefined;
     if (why === "full" && !known.key) {
@@ -299,6 +304,7 @@ export const payers = capsule({
     guest: guestSlot.required,
     guests: guestsSlot.required,
     signIn: signInSlot.required,
+    paused: pausedSlot.required,
   },
   exports: { pick, choose, offers, heard },
 });

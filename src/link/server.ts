@@ -42,6 +42,9 @@ const projectsSlot = tag<Op<Projects, { machine?: string | undefined }>>({
   label: "link.projects",
 });
 
+/** The accounts that you paused. */
+const pausedSlot = tag<Op<Promise<readonly string[]>, void>>({ label: "link.paused" });
+
 const nextSlot = tag<Op<Promise<Thread[]>, Ask & { host: string; until: AbortSignal }>>({
   label: "link.next",
 });
@@ -140,14 +143,15 @@ const has = operation({
 const settingsOf = operation({
   label: "link.settingsOf",
   input: z.object({ host: z.string() }),
-  depends: { projects: projectsSlot.required },
-  run: ({ projects }, { input: { host } }) => {
+  depends: { projects: projectsSlot.required, paused: pausedSlot.required },
+  run: async ({ projects, paused: pausedNow }, { input: { host } }) => {
+    const paused = await pausedNow.run();
     const all = Object.entries(projects.run({ input: { machine: host } })).map(
       ([name, { repo, ...more }]) => [name, repo === undefined ? more : { ...more, repo: "here" }],
     );
     const text = JSON.stringify(Object.fromEntries(all));
-    const seen = new Bun.CryptoHasher("sha256").update(text).digest("hex");
-    return { seen, projects: z.record(z.string(), z.json()).parse(JSON.parse(text)) };
+    const seen = new Bun.CryptoHasher("sha256").update(text).update(paused.join()).digest("hex");
+    return { seen, paused, projects: z.record(z.string(), z.json()).parse(JSON.parse(text)) };
   },
 });
 
@@ -157,7 +161,7 @@ const next = operation({
   depends: { settingsOf, next: nextSlot.required },
   run: async ({ settingsOf, next }, { input: { host, body, until } }) => {
     const { seen, ...ask } = asks.next.parse(body);
-    const settings = settingsOf.run({ input: { host } });
+    const settings = await settingsOf.run({ input: { host } });
     if (settings.seen !== seen) return Response.json({ kind: "settings", ...settings });
 
     const threads = await next.run({ input: { ...ask, host, until } });
@@ -466,6 +470,7 @@ export const linkServer = capsule({
     known: knownSlot.required,
     allowed: allowedSlot.required,
     projects: projectsSlot.required,
+    paused: pausedSlot.required,
     next: nextSlot.required,
     wait: waitSlot.required,
     read: readSlot.required,

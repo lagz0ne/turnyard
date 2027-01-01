@@ -69,6 +69,9 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
       --remove <id>
   turnyard read <thread> [--after <n>] all lines after line n
       --follow     and then each new line
+  turnyard pause                       no new work starts; what works now goes to its end
+      --on <machine>  --account <account>  only the new work there, or with this account
+  turnyard resume                      new work starts again, with the same flags
   turnyard stop <thread>               end the turn; the list waits
       --all        also the threads that it started
   turnyard go <thread>                 go on with the list
@@ -586,11 +589,22 @@ const showPlaces = operation({
       name: z.string(),
       most: z.number(),
       has: z.readonly(z.array(z.object({ id: z.string(), title: z.string() }))),
-      state: z.enum(["ready", "off", "cannot", "out"]),
+      state: z.enum(["ready", "off", "cannot", "out", "paused", "unpaid"]),
+      account: z.optional(z.string()),
     }),
   }),
   run: (_, { input: { host } }) => {
-    const { name, most, has, state } = host;
+    const { name, most, has, state, account } = host;
+    if (state === "paused") {
+      return [`  ${name}: you paused it.`, `    turnyard resume --on ${name}`];
+    }
+
+    if (state === "unpaid") {
+      return [
+        `  ${name}: you paused the account "${account}".`,
+        `    turnyard resume --account ${account}`,
+      ];
+    }
     if (state === "off") return [`  ${name}: it is off. Nobody heard it for some minutes.`];
     if (state === "cannot") return [`  ${name}: it has no account for this agent.`];
     if (state === "out") return [`  ${name}: it has the files, and the project does not name it.`];
@@ -619,6 +633,8 @@ const explain = operation({
         return [`It waits for its threads: ${reason.threads.join(", ")}`];
       case "stopped":
         return ["Someone stopped it.", `  turnyard go ${thread}`];
+      case "paused":
+        return ["You paused all new work.", "  turnyard resume"];
       case "call":
         return [`It waits for "${reason.call}", ${inSeconds(reason.until)} at most.`];
       case "until":
@@ -660,6 +676,7 @@ const hostShape = z.object({
   most: z.number(),
   has: z.array(z.object({ id: z.string(), title: z.string() })),
   off: z.boolean(),
+  paused: z._default(z.boolean(), false),
   heard: z.optional(z.number()),
   looked: z.optional(z.number()),
   facts: z.optional(z.array(factShape)),
@@ -672,12 +689,13 @@ const showHost = operation({
   label: "cli.showHost",
   input: z.object({ now: z.number(), host: hostShape }),
   run: (_, { input: { now, host } }) => {
-    const { name, most, has, off, looked, facts = [] } = host;
+    const { name, most, has, off, paused, looked, facts = [] } = host;
     const width = Math.max(0, ...facts.map((fact) => fact.name.length));
     const age = Math.round((now - (looked ?? now)) / 1000);
     const ago = age < 120 ? `${age} seconds` : `${Math.round(age / 60)} minutes`;
     return [
       `${name}: ${off ? "it is off" : `${has.length} of ${most} places taken`}`,
+      ...(paused ? [`  You paused it. It takes no new work: turnyard resume --on ${name}`] : []),
       ...has.map(({ id, title }) => `    ${id}  ${title}`),
       looked === undefined ? "  It did not look yet." : `  ${ago} ago:`,
       ...facts.map((fact) => {
@@ -990,6 +1008,54 @@ const go = operation({
   },
 });
 
+const pausesShape = z.object({
+  paused: z.array(z.object({ kind: z.string(), name: z.string() })),
+});
+
+/** You pause new work, or it goes on. It shows what is paused then. */
+const turnPause = operation({
+  label: "cli.turnPause",
+  input: z.object({ words, on: z.boolean() }),
+  depends: { call, print },
+  run: async ({ call, print }, { input: { words, on } }) => {
+    const { on: machine, account, json } = words.flags;
+    const named = [
+      ...(machine === undefined ? [] : [{ kind: "machine", name: machine }]),
+      ...(account === undefined ? [] : [{ kind: "account", name: account }]),
+    ];
+    let body: unknown;
+    for (const what of named.length ? named : [{ kind: "all" }]) {
+      const got = await call.run({
+        input: { method: on ? "POST" : "DELETE", path: "/pauses", body: what },
+      });
+      body = await got.json();
+    }
+    if (json) {
+      print.run({ input: { text: JSON.stringify(body) } });
+      return 0;
+    }
+
+    const all = pausesShape.parse(body).paused.map(({ kind, name }) => `${kind} ${name}`.trim());
+    const rest = all.length ? `Paused: ${all.join(", ")}.` : "Nothing is paused.";
+    print.run({ input: { text: rest } });
+    return 0;
+  },
+});
+
+const pause = operation({
+  label: "cli.pause",
+  input: words,
+  depends: { turnPause },
+  run: ({ turnPause }, { input }) => turnPause.run({ input: { words: input, on: true } }),
+});
+
+const resume = operation({
+  label: "cli.resume",
+  input: words,
+  depends: { turnPause },
+  run: ({ turnPause }, { input }) => turnPause.run({ input: { words: input, on: false } }),
+});
+
 const useAccount = operation({
   label: "cli.useAccount",
   input: z.object({ words, account: z.string() }),
@@ -1189,6 +1255,8 @@ const commands = {
     options: { add: text, want: text, after: text, remove: text, json },
   },
   read: { least: 1, options: { after: text, follow: yes, json } },
+  pause: { least: 0, options: { on: text, account: text, json } },
+  resume: { least: 0, options: { on: text, account: text, json } },
   stop: { least: 1, options: { all: yes, json } },
   go: { least: 1, options: { json } },
   use: { least: 1, options: { on: text, json } },
@@ -1211,6 +1279,8 @@ const names = z.enum([
   "keys",
   "webhooks",
   "read",
+  "pause",
+  "resume",
   "stop",
   "go",
   "use",
@@ -1261,6 +1331,8 @@ const command = operation({
     keys,
     webhooks,
     read,
+    pause,
+    resume,
     stop,
     go,
     use,

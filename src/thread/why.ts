@@ -1,6 +1,7 @@
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { pausesSlot } from "@/pauses";
 import { threadsSlot } from "@/stores/slots";
 
 import { waitsFor } from "./hosts";
@@ -22,6 +23,8 @@ export type Why = {
     | { readonly kind: "children"; readonly threads: readonly string[] }
     | { readonly kind: "call"; readonly call: string; readonly until: number }
     | { readonly kind: "until"; readonly until: number; readonly tries: number }
+    /** You paused all new work. */
+    | { readonly kind: "paused" }
     /** It wants a machine now. `hosts` shows what stops each one that it could have. */
     | {
         readonly kind: "place";
@@ -29,8 +32,10 @@ export type Why = {
           readonly name: string;
           readonly most: number;
           readonly has: readonly { readonly id: string; readonly title: string }[];
-          /** `cannot`: it has no account for this agent. `out`: the project does not name it. */
-          readonly state: "ready" | "off" | "cannot" | "out";
+          /** `cannot`: it has no account for this agent. `out`: the project does not name it.
+           * `paused`: you paused it. `unpaid`: you paused `account`. */
+          readonly state: "ready" | "off" | "cannot" | "out" | "paused" | "unpaid";
+          readonly account?: string | undefined;
         }[];
       };
   /** The last start of an agent. */
@@ -80,7 +85,7 @@ export const ownReason = operation({
   run: (
     { wantsHost, notYet },
     { input },
-  ): Exclude<Why["reason"], { kind: "place" }> | undefined => {
+  ): Exclude<Why["reason"], { kind: "place" | "paused" }> | undefined => {
     const { question, lease, paused } = input.thread;
     if (question) return { kind: "you", question: question.id, ask: question.ask };
     if (lease.host !== undefined) return { kind: "runs", host: lease.host };
@@ -93,11 +98,13 @@ export const ownReason = operation({
 const placeOf = operation({
   label: "why.placeOf",
   input: z.object({ thread: z.custom<Thread>() }),
-  depends: { since: sinceTag, waitsFor },
-  run: async ({ since, waitsFor }, { input, clock }): Promise<Reason<"until" | "place">> => {
+  depends: { since: sinceTag, pauses: pausesSlot.required, waitsFor },
+  run: async (deps, { input, clock }): Promise<Reason<"until" | "place" | "paused">> => {
+    const { since, pauses, waitsFor } = deps;
     if (clock.currentTimeMillis() < since.until) {
       return { kind: "until", until: since.until, tries: input.thread.turn?.tries ?? 0 };
     }
+    if ((await pauses.run()).all) return { kind: "paused" };
     return { kind: "place", hosts: await waitsFor.run({ input }) };
   },
 });

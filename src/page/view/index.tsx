@@ -8,8 +8,10 @@ import type { Scope } from "@tinkered/core";
 import { useData } from "@tinkered/react";
 
 import { groups, hand, link } from "@/page/hand";
+import { yard } from "@/page/yard";
 
 import { List, Start } from "./list";
+import { Machines } from "./machines";
 import { Logo } from "./parts";
 import { Thread } from "./thread";
 
@@ -69,4 +71,11 @@ const thread = createRoute({
   },
 });
 
-export const screens = root.addChildren([list, thread]);
+const machines = createRoute({
+  getParentRoute: () => root,
+  path: "/machines",
+  onEnter: ({ context }) => void context.scope.settle(yard.see, { input: { look: false } }),
+  component: Machines,
+});
+
+export const screens = root.addChildren([list, thread, machines]);

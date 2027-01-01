@@ -38,6 +38,8 @@ export const hintShape = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("row"), thread: z.string() }),
   /** Something is wrong, or well again. */
   z.object({ kind: z.literal("alarms") }),
+  /** You paused something, or it goes on. */
+  z.object({ kind: z.literal("pauses") }),
   /** Text that still grows, of some threads together. */
   z.object({ kind: z.literal("grows"), all: z.array(grownShape) }),
 ]);
