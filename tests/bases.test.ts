@@ -237,7 +237,7 @@ test("another host takes a packed base, and installs nothing", slow, async () =>
   const config = await b.run("b", "git config remote.origin.url; cat .git/objects/info/alternates");
   expect(config.split("\n").every((line) => line.startsWith(homeB))).toBe(true);
   const [dir = ""] = await readdir(join(homeB, "bases"));
-  expect(await readdir(join(homeB, "bases", dir))).toEqual(["commit", "files"]);
+  expect((await readdir(join(homeB, "bases", dir))).toSorted()).toEqual(["commit", "files"]);
   // It was not made here, so it is not packed again.
   expect(await b.pack()).toBe(0);
 });
@@ -257,9 +257,13 @@ test("a broken pack costs only time, and a thread says nothing of it", slow, asy
   expect(other).not.toBe(id);
   const [dir = ""] = await readdir(join(homeB, "bases"));
   // It made its own one. There is a pack already, so it brings no second one.
-  expect(await readdir(join(homeB, "bases", dir))).toEqual(["commit", "files", "pack.json"]);
+  expect((await readdir(join(homeB, "bases", dir))).toSorted()).toEqual([
+    "commit",
+    "files",
+    "pack.json",
+  ]);
   expect(await b.pack()).toBe(1);
-  expect(await readdir(join(homeB, "bases", dir))).toEqual(["commit", "files"]);
+  expect((await readdir(join(homeB, "bases", dir))).toSorted()).toEqual(["commit", "files"]);
   expect(await readdir(at, { recursive: true })).toHaveLength(files.length);
 });
 
