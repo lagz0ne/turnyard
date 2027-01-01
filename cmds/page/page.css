@@ -1,0 +1,440 @@
+:root {
+  color-scheme: light;
+  --ink: #111;
+  --mute: #5c5c5c;
+  --line: #d4d4d4;
+  --pale: #f4f4f3;
+  --red: #d8180c;
+  --pad: 14px;
+  font:
+    15px/1.4 "Helvetica Neue",
+    Helvetica,
+    Arial,
+    sans-serif;
+  color: var(--ink);
+  background: #fff;
+  -webkit-text-size-adjust: 100%;
+}
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+html,
+body,
+#app {
+  height: 100%;
+}
+#app {
+  display: flex;
+  flex-direction: column;
+  max-width: 760px;
+  margin-inline: auto;
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+button,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+  border-radius: 0;
+}
+button {
+  border: 1px solid var(--ink);
+  background: #fff;
+  padding: 8px 14px;
+  min-height: 40px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+button.main {
+  background: var(--ink);
+  color: #fff;
+}
+button.quiet {
+  border: 0;
+  background: none;
+  color: var(--mute);
+  padding: 6px 0;
+  min-height: 32px;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 1px;
+}
+a {
+  color: inherit;
+}
+small,
+.note {
+  font-size: 12.5px;
+  color: var(--mute);
+}
+[role="alert"],
+.bad {
+  color: var(--red);
+}
+pre,
+code {
+  font:
+    13px/1.45 ui-monospace,
+    "SF Mono",
+    Menlo,
+    Consolas,
+    monospace;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(8px + env(safe-area-inset-top)) var(--pad) 8px;
+  min-height: 48px;
+  border-bottom: 2px solid var(--ink);
+}
+header h1 {
+  flex: 1;
+  font-size: 15px;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+header a {
+  font-size: 24px;
+  line-height: 32px;
+  min-width: 32px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+header a b {
+  font-size: 13px;
+  color: var(--red);
+  vertical-align: 3px;
+}
+header p {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+header p[data-state="needs you"] {
+  color: var(--red);
+  font-weight: 700;
+}
+.down {
+  background: var(--ink);
+  color: #fff;
+  font-size: 13px;
+  padding: 6px var(--pad);
+}
+
+main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.empty,
+.out {
+  padding: 24px var(--pad);
+}
+.out {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+.out pre {
+  background: var(--pale);
+  padding: 10px 12px;
+}
+
+.list ul {
+  list-style: none;
+  padding: 0;
+}
+.list h2 {
+  font-size: 13px;
+  padding: 16px var(--pad) 5px;
+  border-bottom: 1px solid var(--ink);
+}
+.list h2::first-letter {
+  text-transform: uppercase;
+}
+.list h2 span {
+  font-weight: 400;
+  color: var(--mute);
+}
+.list li a {
+  display: grid;
+  gap: 2px;
+  padding: 9px var(--pad);
+  border-bottom: 1px solid var(--line);
+  text-decoration: none;
+}
+.list li b {
+  font-weight: 400;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.list li em {
+  font-style: normal;
+  color: var(--red);
+  overflow-wrap: anywhere;
+}
+.list [data-state="needs you"] b,
+.list [data-state="new"] b {
+  font-weight: 700;
+}
+.list [data-state="needs you"] h2 {
+  color: var(--red);
+  border-color: var(--red);
+}
+
+.story {
+  display: flex;
+  flex-direction: column-reverse;
+}
+.story > div {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px var(--pad) 18px;
+}
+.story > div > * {
+  min-width: 0;
+}
+.story button {
+  align-self: start;
+}
+.task {
+  border-left: 3px solid var(--ink);
+  background: var(--pale);
+  padding: 8px 10px;
+  margin-top: 8px;
+}
+.task p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.asked {
+  font-weight: 700;
+  white-space: pre-wrap;
+}
+/* It waits for you, so it is below, with its choices. */
+.story > div > .asked:last-child {
+  display: none;
+}
+.note {
+  overflow-wrap: anywhere;
+}
+.close {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+  display: grid;
+  gap: 6px;
+}
+.grows {
+  border-left: 2px solid var(--red);
+  padding-left: 10px;
+}
+.words,
+.words > div {
+  display: grid;
+  /* A wide table or a long line of code scrolls in its own box. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.words blockquote {
+  border-left: 2px solid var(--line);
+  padding-left: 10px;
+  color: var(--mute);
+}
+.words :is(h1, h2, h3, h4) {
+  font-size: 15px;
+}
+.words :is(ul, ol) {
+  padding-left: 20px;
+}
+.words :not(pre) > code {
+  background: var(--pale);
+  padding: 1px 3px;
+}
+.code {
+  position: relative;
+  background: var(--pale);
+}
+.code pre,
+.ask pre {
+  overflow-x: auto;
+  padding: 10px 12px;
+}
+.code button {
+  position: absolute;
+  right: 0;
+  top: 0;
+  padding: 4px 10px;
+  background: var(--pale);
+}
+.wide {
+  overflow-x: auto;
+}
+table {
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  padding: 5px 14px 5px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+summary {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  cursor: pointer;
+  font-size: 13px;
+  min-height: 32px;
+  line-height: 32px;
+  white-space: nowrap;
+}
+summary::before {
+  content: "+";
+  width: 8px;
+}
+[open] > summary::before {
+  content: "−";
+}
+summary span {
+  flex: 1;
+  color: var(--mute);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.steps ol {
+  list-style: none;
+  padding: 2px 0 4px 18px;
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.ask,
+.waiting,
+.write {
+  border-top: 1px solid var(--line);
+  padding: 10px var(--pad);
+}
+.ask {
+  border-top: 2px solid var(--red);
+  display: grid;
+  gap: 10px;
+  max-height: 60%;
+  overflow-y: auto;
+}
+.ask > .words {
+  font-weight: 700;
+}
+.ask pre {
+  background: var(--pale);
+  max-height: 180px;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.choices button {
+  text-align: left;
+}
+.own {
+  display: flex;
+  gap: 8px;
+  align-items: end;
+}
+.waiting {
+  padding-block: 4px;
+  max-height: 45%;
+  overflow-y: auto;
+  flex: none;
+}
+.waiting ol {
+  padding-left: 20px;
+}
+.waiting li {
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.waiting li p {
+  overflow-wrap: anywhere;
+}
+.waiting .row {
+  justify-content: flex-start;
+  gap: 18px;
+}
+textarea {
+  display: block;
+  width: 100%;
+  field-sizing: content;
+  min-height: 42px;
+  max-height: 30vh;
+  resize: none;
+  border: 1px solid var(--ink);
+  padding: 9px 10px;
+  /* Under 16 px, a phone zooms in when you tap it. */
+  font-size: 16px;
+  background: #fff;
+}
+.write {
+  display: grid;
+  gap: 8px;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+.row > span {
+  color: var(--mute);
+}
+.row label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+}
+.row input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--red);
+}
+select {
+  border: 1px solid var(--line);
+  background: #fff;
+  padding: 8px;
+  min-height: 40px;
+  font-size: 16px;
+}

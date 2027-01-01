@@ -1,6 +1,6 @@
 {
   "name": "turnyard",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "license": "UNLICENSED",
   "bin": {
@@ -9,6 +9,7 @@
   "type": "module",
   "scripts": {
     "smoke": "bun tests/smoke.ts dist/turnyard",
+    "browser": "bun tests/browser.ts dist/turnyard",
     "build": "bun compile --aot-allow-code-from-disk --external @anthropic-ai/claude-agent-sdk cmds/turnyard.ts --outfile dist/turnyard",
     "start": "bun cmds/turnyard.ts serve",
     "test": "bun --bun vp test run",
@@ -35,6 +36,7 @@
     "@types/bun": "^1.5.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "playwright-core": "1.63.0",
     "typescript": "7.1.2",
     "vite-plus": "1.12.0"
   },

@@ -2,7 +2,13 @@
 
 You write tasks. Coding agents do them, one at a time in each thread. What needs you comes back to you.
 
-**Built:** the core, the API and the command line (step 1), and the first part of step 2: the real Claude Code, in a container for each thread, with one shared base of packages, with a gate that keeps your sign-in, a save of its files after each run, a Git push that waits for your yes, and its subagents and background commands. See [SPEC.md](SPEC.md) for all steps.
+**Built:**
+
+- The core, the API and the command line.
+- The real Claude Code, in a container for each thread. A gate keeps your sign-in outside it, and a Git push waits for your yes.
+- The page for your phone.
+
+See [SPEC.md](SPEC.md) for all steps.
 
 ## Install
 
@@ -32,6 +38,8 @@ turnyard list
 turnyard why shop
 turnyard help
 ```
+
+- The page is at `http://127.0.0.1:4717`. `turnyard phone laptop` gives you the link to sign in.
 
 - The words of a task are the script: `say`, `ask`, `push`, `wait 3s`, `fail`. Other words get one plain answer.
 - This `push` is no Git push. It writes one line in `pushes.jsonl`.
@@ -122,7 +130,33 @@ turnyard hosts --look
 - **Subagents and background commands belong to the task.** You see each one start and end, and the steps of a subagent have its name in front. The task is done when they are done. What still runs ten minutes after the last words of the agent is stopped, and so is everything when the agent asks you something.
 - It has no skills or MCP servers yet.
 
-### Work moves between threads
+## Use it from your phone
+
+The server listens only on its own machine. So you need a way to it over HTTPS. [Tailscale](https://tailscale.com/kb/1242/tailscale-serve) gives you one that only your own devices can reach:
+
+```sh
+tailscale serve --bg 4717
+```
+
+It prints an address. Start the server with it, and make a link for your phone:
+
+```sh
+TURNYARD_PUBLIC=https://<address> \
+  turnyard serve
+
+turnyard phone "my phone"
+```
+
+Scan the picture with the camera. The link works once, in the next 10 minutes. Then the phone stays signed in for a year.
+
+- **The list shows first what needs you,** then what is new, then the rest.
+- **In a thread** you answer, send the next task, or tell the agent something now. You can change, move or drop a task that waits.
+- **No connection?** The page says so. What you wrote stays, and it counts once, also when you send it two times.
+- **Lost the phone?** `turnyard phones` shows who is signed in, and `turnyard phones --forget <id>` signs it out.
+- Words from an agent never run as code in the page, and it loads no picture from outside.
+- It sends no message to your phone yet. You must open it.
+
+## Work moves between threads
 
 After each run, the host saves the files of the thread as a Git commit of its own. Your branch and your commits do not change.
 
@@ -148,14 +182,15 @@ turnyard branch shop-1 shop-3 \
 
 ## Settings
 
-| Name                           | What                                                    | If you say nothing |
-| ------------------------------ | ------------------------------------------------------- | ------------------ |
-| `TURNYARD_HOME`                | The folder for all data.                                | `~/.turnyard`      |
-| `TURNYARD_PORT`                | The port, only on this machine.                         | 4717               |
-| `TURNYARD_PLACES`              | How many agents work at once.                           | 3                  |
-| `TURNYARD_AGENT`               | `claude` or `script`, for a thread that names no agent. | `script`           |
-| `TURNYARD_CLAUDE_MODEL`        | The model of Claude Code.                               | its own choice     |
-| `TURNYARD_URL`, `TURNYARD_KEY` | A server in another place, for the command line.        | this machine       |
+| Name                           | What                                                         | If you say nothing |
+| ------------------------------ | ------------------------------------------------------------ | ------------------ |
+| `TURNYARD_HOME`                | The folder for all data.                                     | `~/.turnyard`      |
+| `TURNYARD_PORT`                | The port, only on this machine.                              | 4717               |
+| `TURNYARD_PUBLIC`              | The address of the page, if you open it from another device. | only this machine  |
+| `TURNYARD_PLACES`              | How many agents work at once.                                | 3                  |
+| `TURNYARD_AGENT`               | `claude` or `script`, for a thread that names no agent.      | `script`           |
+| `TURNYARD_CLAUDE_MODEL`        | The model of Claude Code.                                    | its own choice     |
+| `TURNYARD_URL`, `TURNYARD_KEY` | A server in another place, for the command line.             | this machine       |
 
 The server reads `turnyard.json` when it starts. It makes a key in `key`, in its folder. Each call needs it.
 
@@ -166,7 +201,8 @@ The server reads `turnyard.json` when it starts. It makes a key in `key`, in its
 - `src/host/`: runs an agent for a thread: its folder, its container, and the gate.
 - `src/agents/`: Claude Code, and the script.
 - `image/`: what an agent finds in its container.
-- `src/surfaces/`: the API and the command line.
+- `src/page/`: the page: what it shows, and what it can do.
+- `src/surfaces/`: the API, the command line, and the sign-in of phones.
 - `cmds/`: the start files. Only they name a store, an agent or a surface.
 - `model/`: runs `decide` in each order of events, with proofs.
 - `docs/page/`: makes the page of the spec: `bun docs/page/build.ts`.
@@ -176,6 +212,9 @@ The server reads `turnyard.json` when it starts. It makes a key in `key`, in its
 ```sh
 bun run check   # all of them
 bun run test    # only the tests
+
+# the program file, in a real browser
+bun run build && bun run browser
 ```
 
 The tests stop the whole server at each call that it makes, in three ways. They also kill the real program in the middle of its work. The real Claude Code runs in them too, with a model that plays a script, so they cost nothing and need no account. They need Docker and the image.

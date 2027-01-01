@@ -1,0 +1,289 @@
+import { Link } from "@tanstack/react-router";
+import { useData, useRun } from "@tinkered/react";
+
+import { api, board, type ThreadView } from "@/page/contract";
+import { groups, hand, pages } from "@/page/hand";
+
+import { Lines } from "./line";
+import { Say, Why, Words, Write } from "./parts";
+
+// One thread: its lines, what it asks you, what waits, and where you write.
+
+type Asked = NonNullable<ThreadView["question"]>;
+
+type Task = ThreadView["waiting"][number];
+
+/** An answer in your own words. */
+function Own({ thread, question: { id, choices } }: { thread: string; question: Asked }) {
+  const tell = useRun(api["thread.tell"]);
+  const clear = useRun(hand.clear);
+  const to = `${thread} ${id}`;
+  const value = useData(hand.drafts.of({ for: to }))?.text.trim();
+
+  return (
+    <form
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (!value) return;
+
+        const tap = { kind: "answer", question: id, value } as const;
+        const got = await tell.runAsync({ input: { thread, tap } }).catch(() => undefined);
+        if (got?.kind === "done") clear.run({ input: { for: to } });
+      }}
+    >
+      <div className="own">
+        <Write
+          to={to}
+          label={choices.length ? "Or your own words" : "Your answer"}
+          busy={tell.isPending}
+        >
+          <button className="main" disabled={tell.isPending || !value}>
+            Answer
+          </button>
+        </Write>
+      </div>
+      <Why said={tell.data} error={tell.error} />
+    </form>
+  );
+}
+
+/** A question holds the thread. So its answer is the largest thing here. */
+function Ask({ thread, question }: { thread: string; question: Asked }) {
+  const { id, ask, choices, about } = question;
+  const note = about === "may" || about === "happened" ? question.call.note : undefined;
+  return (
+    <section className="ask" aria-label="Question">
+      <Words text={ask} />
+      {note ? <pre tabIndex={0}>{note}</pre> : null}
+      {choices.length ? (
+        <div className="choices">
+          {choices.map((value) => (
+            <Say key={value} thread={thread} tap={{ kind: "answer", question: id, value }}>
+              {value}
+            </Say>
+          ))}
+        </div>
+      ) : null}
+      {about === "agent" ? <Own thread={thread} question={question} /> : null}
+    </section>
+  );
+}
+
+/** Other words for a task that waits. */
+function Change({ thread, task }: { thread: string; task: Task }) {
+  const tell = useRun(api["thread.tell"]);
+  const edit = useRun(hand.edit);
+
+  return (
+    <form
+      onSubmit={async (event) => {
+        event.preventDefault();
+        const text = new FormData(event.currentTarget).get("text");
+        if (typeof text !== "string" || !text.trim()) return;
+
+        const tap = { kind: "edit", task: task.id, text: text.trim() } as const;
+        const got = await tell.runAsync({ input: { thread, tap } }).catch(() => undefined);
+        if (got?.kind === "done") edit.run({ input: { task: null } });
+      }}
+    >
+      <textarea name="text" aria-label="The words of this task" defaultValue={task.text} rows={2} />
+      <div className="row">
+        <button className="quiet" type="button" onClick={() => edit.run({ input: { task: null } })}>
+          Cancel
+        </button>
+        <button disabled={tell.isPending}>Save</button>
+      </div>
+      <Why said={tell.data} error={tell.error} />
+    </form>
+  );
+}
+
+function Waiting({ thread, tasks }: { thread: string; tasks: readonly Task[] }) {
+  const editing = useData(hand.editing);
+  const edit = useRun(hand.edit);
+  return (
+    <details className="waiting">
+      <summary>
+        {tasks.length === 1 ? "1 task waits" : `${tasks.length} tasks wait`}
+        <span>{tasks[0]?.text}</span>
+      </summary>
+      <ol>
+        {tasks.map((task, at) => (
+          <li key={task.id}>
+            {editing === task.id ? (
+              <Change thread={thread} task={task} />
+            ) : (
+              <>
+                <p>{task.text}</p>
+                <div className="row">
+                  <button
+                    className="quiet"
+                    type="button"
+                    onClick={() => edit.run({ input: { task: task.id } })}
+                  >
+                    Change
+                  </button>
+                  <Say className="quiet" thread={thread} tap={{ kind: "drop", task: task.id }}>
+                    Drop
+                  </Say>
+                  {at > 0 ? (
+                    <Say
+                      className="quiet"
+                      thread={thread}
+                      tap={{ kind: "move", task: task.id, before: tasks[at - 1]?.id }}
+                    >
+                      Up
+                    </Say>
+                  ) : null}
+                </div>
+              </>
+            )}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+function More({ state }: { state: ThreadView }) {
+  const { id: thread } = state;
+  const send = useRun(hand.send);
+  const change = useRun(hand.change);
+  const how = useData(hand.drafts.of({ for: thread }))?.how ?? "next";
+  const runs = state.state === "runs";
+
+  return (
+    <form
+      className="write"
+      onSubmit={(event) => {
+        event.preventDefault();
+        send.run({ input: { for: thread } });
+      }}
+    >
+      <Why said={send.data} error={send.error} />
+      <Write to={thread} label="The next task" busy={send.isPending}>
+        <div className="row">
+          {runs ? (
+            <label>
+              <input
+                type="checkbox"
+                checked={how === "now"}
+                onChange={(event) =>
+                  change.run({ input: { for: thread, how: event.target.checked ? "now" : "next" } })
+                }
+              />
+              Tell it now
+            </label>
+          ) : (
+            <span>{state.agent}</span>
+          )}
+          <button className="main" disabled={send.isPending}>
+            Send
+          </button>
+        </div>
+      </Write>
+    </form>
+  );
+}
+
+/** The words that come now. */
+function Grows({ thread }: { thread: string }) {
+  const grows = useData(board.grows.of({ thread }));
+  return grows ? (
+    <div className="text grows">
+      <Words text={grows.text} />
+    </div>
+  ) : null;
+}
+
+/** All that a thread is, from the oldest line that you look at to the newest. */
+function Story({ thread }: { thread: string }) {
+  const { more, all } = useData(pages({ thread }));
+  const earlier = useRun(hand.earlier);
+  return (
+    // The browser holds the lower end of a box with this order, so new words stay in view.
+    <main className="story">
+      <div>
+        {more ? (
+          <button
+            className="quiet"
+            type="button"
+            onClick={() => earlier.run({ input: { thread } })}
+          >
+            Earlier
+          </button>
+        ) : null}
+        {all.map((page) => (
+          <Lines key={page} thread={thread} page={page} />
+        ))}
+        <Grows thread={thread} />
+      </div>
+    </main>
+  );
+}
+
+/** Back to the list, with the number of other threads that need you. */
+function Back({ thread }: { thread: string }) {
+  const need = useData(groups)?.find(({ name }) => name === "needs you");
+  const others = need?.rows.filter(({ id }) => id !== thread).length;
+  return (
+    <Link to="/" aria-label="All threads">
+      ‹ {others ? <b>{others}</b> : null}
+    </Link>
+  );
+}
+
+/** What the thread does now, and the one thing that changes it. */
+function State({ state: { id, state } }: { state: ThreadView }) {
+  return (
+    <p data-state={state}>
+      {state}
+      {state === "runs" || state === "waits" ? (
+        <Say className="quiet" thread={id} tap={{ kind: "stop" }}>
+          Stop
+        </Say>
+      ) : null}
+      {state === "stopped" ? (
+        <Say className="quiet" thread={id} tap={{ kind: "go" }}>
+          Go on
+        </Say>
+      ) : null}
+    </p>
+  );
+}
+
+/** What you can do in this thread. */
+function Hands({ state }: { state: ThreadView }) {
+  const { id, question, waiting } = state;
+  return (
+    <>
+      {question ? <Ask key={question.id} thread={id} question={question} /> : null}
+      {waiting.length ? <Waiting thread={id} tasks={waiting} /> : null}
+      {question ? null : <More state={state} />}
+    </>
+  );
+}
+
+export function Thread({ thread }: { thread: string }) {
+  const read = board.threads.of({ id: thread });
+  const [state, status] = useData([read, board.status(read)]);
+  const gone = !state && status?.status === "ready";
+
+  return (
+    <>
+      <header>
+        <Back thread={thread} />
+        <h1>{state?.title ?? thread}</h1>
+        {state ? <State state={state} /> : null}
+      </header>
+      {gone ? (
+        <main>
+          <p className="empty">There is no thread "{thread}".</p>
+        </main>
+      ) : (
+        <Story thread={thread} />
+      )}
+      {state ? <Hands state={state} /> : null}
+    </>
+  );
+}

@@ -11,7 +11,7 @@ type Shelf = Pick<Storage, "getItem" | "setItem">;
 
 const shelf = tag<Shelf>({ label: "hand.shelf" });
 /** Puts text where you can paste it. */
-const paste = tag<(text: string) => Promise<void>>({ label: "hand.paste" });
+const paste = tag<Pick<Clipboard, "writeText">>({ label: "hand.paste" });
 
 const draftShape = z.object({
   /** A thread, a question, or "" for a new thread. */
@@ -149,7 +149,7 @@ const copy = operation({
   label: "hand.copy",
   input: z.object({ text: z.string() }),
   depends: { paste: paste.required },
-  run: ({ paste }, { input: { text } }) => paste(text),
+  run: ({ paste }, { input: { text } }) => paste.writeText(text),
 });
 
 /** Does this page reach the server, and may it? */
@@ -197,21 +197,44 @@ export type Block =
   | { readonly kind: "steps"; readonly n: number; readonly steps: readonly Did[] }
   | { readonly kind: "line"; readonly n: number; readonly line: LineView };
 
+/** The block of one line. The result of a task is often its last text, which is there already. */
+const blockOf = operation({
+  label: "hand.blockOf",
+  input: z.object({ before: z.optional(z.custom<Block>()), line: z.custom<LineView>() }),
+  run: (_, { input: { before, line } }): Extract<Block, { kind: "line" }> => {
+    const { n, body } = line;
+    if (body.kind !== "close" || before?.kind !== "line") return { kind: "line", n, line };
+
+    const last = before.line.body;
+    const again = last.kind === "text" && last.text === body.text;
+    return { kind: "line", n, line: again ? { ...line, body: { ...body, text: "" } } : line };
+  },
+});
+
+/** Puts the next line behind the blocks. */
+const join = operation({
+  label: "hand.join",
+  input: z.object({ all: z.custom<readonly Block[]>(), line: z.custom<LineView>() }),
+  depends: { blockOf },
+  run: ({ blockOf }, { input: { all, line } }): Block[] => {
+    const before = all.at(-1);
+    const { n, body } = line;
+    if (body.kind !== "did") return [...all, blockOf.run({ input: { before, line } })];
+
+    const step = { n, ...body };
+    return before?.kind === "steps"
+      ? [...all.slice(0, -1), { ...before, steps: [...before.steps, step] }]
+      : [...all, { kind: "steps", n, steps: [step] }];
+  },
+});
+
 export const blocks = resource({
   label: "hand.blocks",
   config: { thread: thread.required, page: page.required },
-  depends: ({ thread, page }) => ({ lines: board.lines.where({ thread, page }) }),
-  factory: ({ lines }) => {
-    const all: Block[] = [];
-    for (const one of lines.get().toSorted((a, b) => a.n - b.n)) {
-      const before = all.at(-1);
-      const { n, body } = one;
-      if (body.kind !== "did") all.push({ kind: "line", n, line: one });
-      else if (before?.kind === "steps") {
-        all[all.length - 1] = { ...before, steps: [...before.steps, { n, ...body }] };
-      } else all.push({ kind: "steps", n, steps: [{ n, ...body }] });
-    }
-    return all;
+  depends: ({ thread, page }) => ({ lines: board.lines.where({ thread, page }), join }),
+  factory: ({ lines, join }) => {
+    const sorted = lines.get().toSorted((a, b) => a.n - b.n);
+    return sorted.reduce<readonly Block[]>((all, line) => join.run({ input: { all, line } }), []);
   },
 });
 

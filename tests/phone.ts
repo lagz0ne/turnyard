@@ -50,7 +50,7 @@ export const makePhone = async (at: {
       }),
       page.board({ read: ws.client }),
       page.api({ remote: ws.client }),
-      hand({ shelf, paste: async (text) => void pasted.push(text) }),
+      hand({ shelf, paste: { writeText: async (text) => void pasted.push(text) } }),
     ],
   }).ready;
   return {

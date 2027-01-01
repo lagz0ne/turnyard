@@ -12,6 +12,7 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
+    "jsx": "react-jsx",
     "types": ["bun"],
     "paths": { "@/*": ["./src/*"], "root/*": ["./*"] }
   },

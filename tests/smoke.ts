@@ -55,8 +55,15 @@ const server = Bun.spawn([join(process.cwd(), file), "serve"], {
 
 try {
   await server.stdout.getReader().read();
+
+  const page = await (await fetch("http://127.0.0.1:4719/")).text();
+  const script = /src="([^"]+\.js)"/.exec(page)?.[1] ?? "none";
+  const sent = await fetch(new URL(script, "http://127.0.0.1:4719/"));
+  must(sent.ok && (await sent.text()).length > 10_000, "its page");
+
   const words =
     agent === "claude" ? "script: run echo hello > a && cat a; say Bye" : "say hello; push main";
+
   const { out, code } = await call("", "send", "a", "--wait", words);
   must(out.includes("hello") && code === (agent === "claude" ? 0 : 10), "a task");
   must((await readdir(home)).includes("turnyard.db"), "its data");

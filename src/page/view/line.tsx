@@ -1,0 +1,137 @@
+import { useData } from "@tinkered/react";
+import type { ReactNode } from "react";
+
+import type { LineView } from "@/page/contract";
+import { type Block, blocks } from "@/page/hand";
+
+import { Copy, Time, Words } from "./parts";
+
+// How each kind of line looks.
+
+/** A small remark that you can skip. */
+function Note({ children }: { children: ReactNode }) {
+  return <p className="note">{children}</p>;
+}
+
+function Steps({ steps }: { steps: Extract<Block, { kind: "steps" }>["steps"] }) {
+  const last = steps.at(-1);
+  return (
+    <details className="steps">
+      <summary>
+        {steps.length === 1 ? "1 step" : `${steps.length} steps`}
+        <span>
+          {last?.name} {last?.input}
+        </span>
+      </summary>
+      <ol>
+        {steps.map(({ n, by, name, input, end }) => (
+          <li key={n}>
+            {by ? <i>{by} </i> : null}
+            <b>{name}</b> {input} <small>{end}</small>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+const ENDS = { done: "Done", stopped: "Stopped", skipped: "Skipped", dropped: "Dropped" } as const;
+
+function Line({ line: { at, body } }: { line: LineView }) {
+  switch (body.kind) {
+    case "task":
+      return (
+        <div className="task">
+          <p>{body.task.text}</p>
+          <small>
+            {body.task.by} · <Time at={body.task.at} />
+          </small>
+        </div>
+      );
+    case "run":
+      return (
+        <Note>
+          {body.agent} {body.version} · {body.model} · {body.host}
+        </Note>
+      );
+    case "session":
+      return null;
+    case "text":
+      return (
+        <div className="text">
+          <Words text={body.text} />
+          <Copy text={body.text} />
+        </div>
+      );
+    case "did":
+      return <Steps steps={[{ n: 0, ...body }]} />;
+    case "work":
+      return (
+        <Note>
+          {body.name} {body.what} · {body.state}
+        </Note>
+      );
+    case "saved":
+      return body.left.length ? <Note>Saved, without {body.left.join(", ")}</Note> : null;
+    case "unsaved":
+      return <p className="bad">The files are not saved. {body.why}</p>;
+    case "joined":
+      return body.both.length ? (
+        <p className="bad">Both threads changed {body.both.join(", ")}</p>
+      ) : (
+        <Note>
+          From {body.from}: {body.files.join(", ") || "nothing new"}
+        </Note>
+      );
+    case "wanted":
+      return (
+        <Note>
+          {body.name} {body.input}
+        </Note>
+      );
+    case "outcome":
+      return body.end === "done" ? <Note>{body.text}</Note> : <p className="bad">{body.text}</p>;
+    case "question":
+      return <p className="asked">{body.question.ask}</p>;
+    case "answer":
+      return (
+        <div className="task">
+          <p>{body.value}</p>
+          <small>
+            {body.by} · <Time at={at} />
+          </small>
+        </div>
+      );
+    case "fault":
+      return (
+        <p className="bad">
+          {body.why} <small>try {body.tries}</small>
+        </p>
+      );
+    case "close":
+      return (
+        <div className="close">
+          {body.text ? <Words text={body.text} /> : null}
+          <small>
+            {ENDS[body.end]} · <Time at={at} />
+          </small>
+        </div>
+      );
+  }
+}
+
+/** One page of a thread. */
+export function Lines({ thread, page }: { thread: string; page: number }) {
+  const all = useData(blocks({ thread, page }));
+  return (
+    <>
+      {all.map((block) =>
+        block.kind === "steps" ? (
+          <Steps key={block.n} steps={block.steps} />
+        ) : (
+          <Line key={block.n} line={block.line} />
+        ),
+      )}
+    </>
+  );
+}

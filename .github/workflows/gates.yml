@@ -32,6 +32,9 @@ jobs:
       - run: bun run check:plain
       # The rules of a thread, in each order of events.
       - run: bun run model
+      # The page inside the program file, in a real browser, while the server dies.
+      - run: bun run build
+      - run: bun run browser
 
   version:
     runs-on: ubuntu-latest

@@ -34,6 +34,7 @@ import { harness } from "@/thread/harness";
 import { traces } from "@/traces";
 
 import { envShape } from "./env";
+import index from "./page/index.html";
 
 // The server, with one host in it. Only this file names a store, an agent or a surface.
 
@@ -212,6 +213,7 @@ await run(async ({ env, stdout, signal }) => {
     hostname: "127.0.0.1",
     websocket: front,
     handlers: [doors, calls],
+    pages: { "/*": index },
     paths: ["/in", "/threads", "/threads/*", "/hosts", "/hosts/*", "/phones", "/phones/*"],
     stdout,
   });

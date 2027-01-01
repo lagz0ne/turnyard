@@ -63,6 +63,10 @@ const openThread = ({ scope }: Phone, thread: string, at = 0) => {
       all().flatMap((block) =>
         block.kind === "steps" ? [`${block.steps.length} steps`] : [block.line.body.kind],
       ),
+    ends: () =>
+      all().flatMap(({ kind, ...of }) =>
+        kind === "line" && "line" in of && of.line.body.kind === "close" ? [of.line.body.text] : [],
+      ),
     texts: () =>
       all().flatMap(({ kind, ...of }) =>
         kind === "line" && "line" in of && of.line.body.kind === "text" ? [of.line.body.text] : [],
@@ -286,4 +290,18 @@ test("a long thread comes in pages, and text shows while it grows", async () => 
 
   await phone.scope.run(hand.copy, { input: { text: "these" } });
   expect(phone.pasted).toEqual(["these"]);
+});
+
+test("steps in a row are one block, and a result that was just said shows once", async () => {
+  const { open } = await makeBoth();
+  const phone = await open();
+  const thread = openThread(phone, "a");
+
+  await write(phone, "a", "wait 0.001s; wait 0.001s; say Done.; wait 0.001s; say Bye");
+  await expect.poll(() => thread.lines().at(-1)).toBe("close");
+  expect(thread.lines()).toEqual(["task", "run", "2 steps", "text", "1 steps", "text", "close"]);
+  expect(thread.ends()).toEqual(["Done."]);
+
+  await write(phone, "a", "say Done.");
+  await expect.poll(thread.ends).toEqual(["Done.", ""]);
 });
