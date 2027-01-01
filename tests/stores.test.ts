@@ -1,16 +1,24 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
-import { afterEach, describe, expect, test } from "vite-plus/test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "vite-plus/test";
 
+import { agree } from "@/stores/agree";
+import { copy } from "@/stores/copy";
 import { memory, type Yard } from "@/stores/memory";
-import type { Commit, Limits, List, Queue, Row, Threads, Timers } from "@/stores/slots";
+import { nats } from "@/stores/nats";
+import { openStores } from "@/stores/open";
+import { papers } from "@/stores/papers";
+import { postgres } from "@/stores/postgres";
+import type { Book, Commit, Limits, List, Live, Queue, Row, Threads, Timers } from "@/stores/slots";
 import { sqlite } from "@/stores/sqlite";
 import type { Thread } from "@/thread/shapes";
+
+import { makeWire, startNats, startPostgres } from "./stands";
 
 // What each backend of a slot must do: one set of tests for all of them. `again` opens the same
 // store a second time, as after a restart.
@@ -20,6 +28,28 @@ const closers: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
 });
+
+let stand: Awaited<ReturnType<typeof startPostgres>> | undefined;
+
+let post: ReturnType<typeof startNats> | undefined;
+
+beforeAll(async () => {
+  post = startNats();
+  stand = await startPostgres();
+}, 60_000);
+
+afterAll(async () => {
+  post?.end();
+  await stand?.end();
+});
+
+/** One server on this Postgres. */
+const openPostgres = async (url: string) => {
+  const store = postgres({ url });
+  const stores = await open(store);
+  await stores.scope.run(store.prepare);
+  return stores;
+};
 
 type Stores = {
   threads: Threads;
@@ -31,11 +61,14 @@ type Stores = {
 
 const clock = makeTestClock({ now: 1000 });
 
-const open = async (store: ReturnType<typeof memory> | ReturnType<typeof sqlite>) => {
+const open = async (
+  store: ReturnType<typeof memory> | ReturnType<typeof sqlite> | ReturnType<typeof postgres>,
+) => {
   const capsules = [exits({ file: process.env.TINKER_EXITS }), store];
   const scope = await createScope({ clock, capsules }).ready;
   closers.push(() => scope.close());
-  const stores: Stores = {
+  const stores = {
+    scope,
     threads: scope.resolve(store.threads),
     queue: scope.resolve(store.queue),
     timers: scope.resolve(store.timers),
@@ -64,6 +97,13 @@ const backends: [name: string, fresh: () => Promise<() => Promise<Stores>>][] = 
     async () => {
       const file = join(await mkdtemp(join(tmpdir(), "turnyard-")), "yard.db");
       return () => open(sqlite({ file }));
+    },
+  ],
+  [
+    "postgres",
+    async () => {
+      const url = (await stand?.fresh()) ?? "";
+      return () => openPostgres(url);
     },
   ],
 ];
@@ -218,19 +258,322 @@ describe.each(backends)("%s", (_, fresh) => {
   });
 });
 
-test("live brings a word to each one that listens now", async () => {
-  const store = memory();
-  const scope = await createScope({ capsules: [store] }).ready;
+test("two servers on one Postgres: each thread, step and place goes to one of them", async () => {
+  const url = (await stand?.fresh()) ?? "";
+  // Both make the tables, at the same time.
+  const both = await Promise.all([openPostgres(url), openPostgres(url)]);
+  const ids = Array.from({ length: 40 }, (_, i) => `t${i}`);
+  const [one] = both;
+  for (const [i, id] of ids.entries()) await one.queue.push({ thread: id, since: i, lane: "x" });
+
+  const takes = both.flatMap(({ queue }) =>
+    Array.from({ length: 4 }, async () => {
+      const got: string[] = [];
+      for (let id = await queue.take(["x"]); id; id = await queue.take(["x"])) got.push(id);
+      return got;
+    }),
+  );
+  expect((await Promise.all(takes)).flat().toSorted()).toEqual(ids.toSorted());
+
+  const steps = ids.map(async (id) => {
+    const won = await Promise.all(both.map(({ threads }) => threads.commit(commit(id, 1))));
+    return won.filter(Boolean).length;
+  });
+  expect(new Set(await Promise.all(steps))).toEqual(new Set([1]));
+
+  const now = clock.currentTimeMillis();
+  const places = ids.map((who, i) =>
+    both[i % 2 ? 0 : 1].limits.take({ name: "host", who, until: now + 99, most: 3 }),
+  );
+  expect((await Promise.all(places)).filter(Boolean)).toHaveLength(3);
+});
+
+/** The book of one server, and of the next one. */
+const openBook = async (store: ReturnType<typeof papers> | ReturnType<typeof postgres>) => {
+  const own = agree({ book: store.book });
+  const capsules = [exits({ file: process.env.TINKER_EXITS }), store, own];
+  const scope = await createScope({ capsules }).ready;
   closers.push(() => scope.close());
-  const live = scope.resolve(store.live);
+  return { scope, own, book: scope.resolve(store.book) };
+};
+
+const books: [name: string, fresh: () => Promise<() => ReturnType<typeof openBook>>][] = [
+  [
+    "files",
+    async () => {
+      const dir = join(await mkdtemp(join(tmpdir(), "turnyard-")), "deep");
+      return () => openBook(papers({ dir }));
+    },
+  ],
+  [
+    "postgres",
+    async () => {
+      const url = (await stand?.fresh()) ?? "";
+      await openPostgres(url);
+      return () => openBook(postgres({ url }));
+    },
+  ],
+];
+
+describe.each(books)("a book in %s", (_, fresh) => {
+  test("a paper changes only from what it says", async () => {
+    const again = await fresh();
+    const { book } = await again();
+    expect(await book.read("phones")).toBeUndefined();
+    const write = (was: string | undefined, text: string) =>
+      book.write({ name: "phones", was, text });
+    expect(await write("[]", "[1]")).toBe(false);
+    expect(await write(undefined, "[1]")).toBe(true);
+    expect(await write(undefined, "[2]")).toBe(false);
+    expect(await write("[1]", '["ạ 🙂"]')).toBe(true);
+
+    const later: Book = (await again()).book;
+    expect(await later.read("phones")).toBe('["ạ 🙂"]');
+    expect(await later.read("hosts")).toBeUndefined();
+  });
+
+  test("many changes at the same time: none is lost", async () => {
+    const { scope, own, book } = await (await fresh())();
+    const keys = await Promise.all(
+      ["a", "b", "c"].map((mine) => scope.run(own.key, { input: { mine } })),
+    );
+    expect(new Set(keys).size).toBe(1);
+
+    const add = async (n: number): Promise<void> => {
+      const was = await book.read("all");
+      const text = JSON.stringify([...JSON.parse(was ?? "[]"), n]);
+      if (!(await book.write({ name: "all", was, text }))) await add(n);
+    };
+    await Promise.all(Array.from({ length: 20 }, (_, n) => add(n)));
+    expect(JSON.parse((await book.read("all")) ?? "")).toHaveLength(20);
+  });
+
+  test("the first folder keeps its place", async () => {
+    const again = await fresh();
+    const { scope, own } = await again();
+    expect(await scope.run(own.folder, { input: { mine: "one" } })).toBe(true);
+    expect(await scope.run(own.folder, { input: { mine: "two" } })).toBe(false);
+
+    const later = await again();
+    expect(await later.scope.run(later.own.folder, { input: { mine: "one" } })).toBe(true);
+  });
+});
+
+test("a copy brings the file and the papers into Postgres, once", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "turnyard-"));
+  const from = sqlite({ file: join(dir, "yard.db") });
+  const own = papers({ dir });
+  const url = (await stand?.fresh()) ?? "";
+  const to = postgres({ url });
+  const all = copy({ everything: from.everything, book: own.book, fill: to.fill });
+  const capsules = [exits({ file: process.env.TINKER_EXITS }), from, own, to, all];
+  const scope = await createScope({ clock, capsules }).ready;
+  closers.push(() => scope.close());
+  await scope.run(to.prepare);
+
+  const threads = scope.resolve(from.threads);
+  const odd = "a\u0000b 'x' ạ 🙂";
+  const lines = Array.from({ length: 1201 }, (_, i) => text(i + 1));
+  await threads.commit(commit("a", 1, { lines, task: "t1" }));
+  await threads.commit(
+    commit("a", 2, { lines: [{ n: 1202, at: 9, body: { kind: "text", text: odd } }] }),
+  );
+  await threads.commit(commit("b", 1, { busy: false, tell: false }));
+  const queue = scope.resolve(from.queue);
+  for (const thread of ["b", "a"]) await queue.push({ thread, since: 5, lane: "x" });
+  await scope.resolve(from.timers).set({ thread: "b", at: 77 });
+  const row: Row = {
+    id: "a",
+    rev: 2,
+    title: odd,
+    project: "shop",
+    agent: "script",
+    state: "needs you",
+    at: 9,
+  };
+  await scope.resolve(from.list).put(row);
+  await scope.resolve(own.book).write({ name: "phones", was: undefined, text: '[{"id":"x"}]' });
+
+  expect(await scope.run(all.all)).toBe(true);
+  // A second time it changes nothing.
+  expect(await scope.run(all.all)).toBe(false);
+
+  const got = scope.resolve(to.threads);
+  expect(await got.load("a")).toEqual(thread("a", 2));
+  expect(await got.has({ id: "a", task: "t1" })).toBe(true);
+  expect(await got.read({ id: "a", after: 1200, most: 9 })).toMatchObject([
+    { n: 1201 },
+    { n: 1202, body: { text: odd } },
+  ]);
+  expect(await got.outbox(9)).toEqual([{ id: "a", rev: 2 }]);
+  const waits = scope.resolve(to.queue);
+  expect([await waits.take(["x"]), await waits.take(["x"])]).toEqual(["b", "a"]);
+  expect(await scope.resolve(to.timers).next()).toBe(77);
+  expect(await scope.resolve(to.list).find({})).toEqual([row]);
+  expect(await scope.resolve(to.book).read("phones")).toBe('[{"id":"x"}]');
+});
+
+test("a server opens files in its folder, or the Postgres of its first folder", async () => {
+  const capsules = [exits({ file: process.env.TINKER_EXITS })];
+  const scope = await createScope({ capsules }).ready;
+  closers.push(() => scope.close());
+  const start = (home: string, more = {}) => scope.run(openStores, { input: { home, ...more } });
+  const makeHome = () => mkdtemp(join(tmpdir(), "turnyard-open-"));
+
+  const home = await makeHome();
+  const alone = await start(home);
+  const key = await readFile(join(home, "key"), "utf8");
+  expect(alone).toMatchObject({ key });
+
+  const both = { postgres: (await stand?.fresh()) ?? "", nats: post?.url };
+  expect(await start(home, both)).toMatchObject({ key });
+  // Another key in the folder: the one of the store counts.
+  await Bun.write(join(home, "key"), "other");
+  expect(await start(home, both)).toMatchObject({ key });
+  expect(await readFile(join(home, "key"), "utf8")).toBe(key);
+
+  const other = createScope();
+  const input = { home: await makeHome(), ...both };
+  await expect(other.run(openStores, { input })).rejects.toThrow("with another folder");
+  await other.close();
+});
+
+test("words with each character stay as they are in Postgres", async () => {
+  const { threads } = await openPostgres((await stand?.fresh()) ?? "");
+  const odd = "a\u0000b \ud800 \\u0000 'x' $1 ảạ 🙂";
+  await threads.commit(
+    commit("a", 1, { lines: [{ n: 1, at: 1, body: { kind: "text", text: odd } }], task: "o'k" }),
+  );
+
+  expect(await threads.read({ id: "a", after: 0, most: 9 })).toMatchObject([
+    { body: { text: odd } },
+  ]);
+  expect(await threads.has({ id: "a", task: "o'k" })).toBe(true);
+});
+
+/** The live words of one server. */
+const openLive = async (store: ReturnType<typeof memory> | ReturnType<typeof nats>) => {
+  const capsules = [exits({ file: process.env.TINKER_EXITS }), store];
+  const scope = await createScope({ capsules }).ready;
+  closers.push(() => scope.close());
+  return scope.resolve(store.live);
+};
+
+type Lives = (n: number) => Promise<Live>;
+
+const words: [name: string, open: Lives][] = [
+  ["memory", () => openLive(memory())],
+  ["nats", () => openLive(nats({ url: post?.url ?? "" }))],
+];
+
+/** Says it until the other one hears: nobody knows when a line is up. */
+const untilHeard = async (live: Live, heard: readonly string[], word: string) => {
+  await expect
+    .poll(
+      async () => {
+        await live.say("up", word);
+        return heard;
+      },
+      { timeout: 20_000, interval: 50 },
+    )
+    .toContain(word);
+};
+
+test.each(words)("live in %s brings a word to each one that listens now", async (_, open) => {
+  const live = await open(1);
 
   const heard: string[] = [];
-  const end = live.hear("a", (word) => heard.push(`1 ${word}`));
-  live.hear("a", (word) => heard.push(`2 ${word}`));
+  const end = live.hear("a", (word) => word && heard.push(`1 ${word}`));
+  live.hear("a", (word) => word && heard.push(`2 ${word}`));
 
   await live.say("a", "x");
   end();
   await live.say("a", "y");
   await live.say("b", "z");
   expect(heard).toEqual(["1 x", "2 x", "2 y"]);
+});
+
+test("a word goes to each server once, and in order", async () => {
+  const url = post?.url ?? "";
+  const [one, two] = [await openLive(nats({ url })), await openLive(nats({ url }))];
+  const near: string[] = [];
+  const far: string[] = [];
+  const up: string[] = [];
+  two.hear("up", (word) => up.push(word));
+  // A topic can hold each character.
+  const topic = "thread a.b *> ảạ";
+  one.hear(topic, (word) => word && near.push(word));
+  const end = two.hear(topic, (word) => word && far.push(word));
+  await untilHeard(one, up, "ready");
+
+  const all = Array.from({ length: 200 }, (_, i) => `${i}`);
+  for (const word of all) await one.say(topic, word);
+  await expect.poll(() => far.length).toBe(200);
+  expect(far).toEqual(all);
+  expect(near).toEqual(all);
+
+  end();
+  await one.say(topic, "late");
+  await untilHeard(one, up, "after");
+  expect(far).toHaveLength(200);
+});
+
+test(
+  "a server works with no NATS, and looks again when it is back",
+  { timeout: 40_000 },
+  async () => {
+    const wire = makeWire(post?.address ?? "");
+    closers.push(async () => wire.end());
+    wire.cut();
+    const one = await openLive(nats({ url: `nats://${await wire.address}` }));
+    const two = await openLive(nats({ url: post?.url ?? "" }));
+    const near: string[] = [];
+    const far: string[] = [];
+    one.hear("a", (word) => near.push(word));
+    two.hear("up", (word) => far.push(word));
+
+    // It is away from the start.
+    await one.say("a", "alone");
+    expect(near).toEqual(["alone"]);
+    wire.mend();
+    await expect.poll(() => near, { timeout: 10_000 }).toContain("");
+    await untilHeard(one, far, "1");
+
+    // It goes away later. What is said then does not pile up.
+    near.length = 0;
+    wire.cut();
+    await Bun.sleep(300);
+    await one.say("up", "lost");
+    await one.say("a", "alone again");
+    wire.mend();
+    await expect.poll(() => near, { timeout: 10_000 }).toEqual(["alone again", ""]);
+    await untilHeard(one, far, "2");
+    expect(far).not.toContain("lost");
+  },
+);
+
+test("NATS can ask for a name and a password, or for a token", { timeout: 40_000 }, async () => {
+  const ways = [
+    { flags: ["--user", "ann", "--pass", "a b"], papers: "ann:a%20b@" },
+    { flags: ["--auth", "secret"], papers: "secret@" },
+  ];
+  for (const { flags, papers } of ways) {
+    const box = startNats(...flags);
+    closers.push(async () => box.end());
+    const url = `nats://${papers}${box.address}`;
+    const [one, two] = [await openLive(nats({ url })), await openLive(nats({ url }))];
+    const heard: string[] = [];
+    two.hear("up", (word) => heard.push(word));
+
+    await untilHeard(one, heard, "in");
+  }
+});
+
+test("a server ends while it looks for NATS", async () => {
+  const scope = await createScope({ capsules: [nats({ url: "nats://name:pass@127.0.0.1:1" })] })
+    .ready;
+  await Bun.sleep(300);
+  const begins = performance.now();
+  await scope.close();
+  expect(performance.now() - begins).toBeLessThan(1000);
 });

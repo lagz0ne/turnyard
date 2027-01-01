@@ -1,15 +1,12 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-
-import { operation, resource, tag } from "@tinkered/core";
+import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { changePaper } from "@/stores/book";
+import { bookSlot } from "@/stores/slots";
 import { mailboxShape } from "@/surfaces/mailbox";
 
 // What the messages need to know after a stop: our key, the phones that want them, and the last
 // line of each thread that you were told.
-
-export const file = tag<string>({ label: "messages.file" });
 
 const keptShape = z.object({
   /** It shows to the maker of the phone that a message is from this server. */
@@ -37,38 +34,32 @@ const makeKey = operation({
 /** None: nobody asked for messages yet. */
 export const readKept = operation({
   label: "messages.readKept",
-  depends: { file: file.required },
-  run: async ({ file }): Promise<Kept | undefined> => {
-    const text = await readFile(file, "utf8").catch(() => undefined);
+  depends: { book: bookSlot.required },
+  run: async ({ book }): Promise<Kept | undefined> => {
+    const text = await book.read("messages");
     return text === undefined ? undefined : keptShape.parse(JSON.parse(text));
   },
 });
-
-/** One change at a time, or the second one would lose the first. */
-const turns = resource({ label: "messages.turns", factory: () => ({ last: Promise.resolve() }) });
 
 /** Changes what is kept, and answers it. The first time makes the key. */
 export const changeKept = operation({
   label: "messages.changeKept",
   input: z.object({ change: z.optional(z.custom<(kept: Kept) => Kept>()) }),
-  depends: { file: file.required, readKept, makeKey, turns },
-  run: async ({ file, readKept, makeKey, turns }, { input: { change }, random }) => {
-    const mine = turns.last.then(async () => {
-      const had = await readKept.run();
-      const start = had ?? { key: await makeKey.run(), boxes: [], told: {} };
-      const next = change ? change(start) : start;
-      if (next === had) return had;
-
-      const half = join(dirname(file), `.${random.uuid()}`);
-      await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-      await writeFile(half, JSON.stringify(next), { mode: 0o600 });
-      await rename(half, file);
-      return next;
+  depends: { changePaper, makeKey },
+  run: async ({ changePaper, makeKey }, { input: { change } }): Promise<Kept> => {
+    const text = await changePaper.run({
+      input: {
+        name: "messages",
+        change: async (text) => {
+          if (text !== undefined && !change) return text;
+          const had =
+            text === undefined
+              ? { key: await makeKey.run(), boxes: [], told: {} }
+              : keptShape.parse(JSON.parse(text));
+          return JSON.stringify(change ? change(had) : had);
+        },
+      },
     });
-    turns.last = mine.then(
-      () => undefined,
-      () => undefined,
-    );
-    return mine;
+    return keptShape.parse(JSON.parse(text));
   },
 });

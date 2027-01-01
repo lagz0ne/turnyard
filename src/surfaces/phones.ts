@@ -1,16 +1,15 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-
 import type { Handler } from "@tinkered/bun";
-import { capsule, operation, resource, tag } from "@tinkered/core";
+import { capsule, operation, tag } from "@tinkered/core";
 import { z } from "zod/mini";
+
+import { changePaper } from "@/stores/book";
+import { bookSlot } from "@/stores/slots";
 
 // Who can open the page. You ask for a link on the machine of the server, and open it on your
 // phone. It works once, and for ten minutes. The phone then has a cookie that no script can read.
-// The server keeps only the hash of it, so its file signs in nobody. Another way to sign in, such as
+// The server keeps only the hash of it, so what it keeps signs in nobody. Another way to sign in, such as
 // GitHub, ends here too: it gives a name, and gets the cookie.
 
-const file = tag<string>({ label: "phones.file" });
 /** The address of the page, as your phone sees it. */
 const url = tag<string>({ label: "phones.url" });
 /** The key of the server. Who has it may do all. */
@@ -40,46 +39,57 @@ const hashOf = operation({
   run: (_, { input }) => new Bun.CryptoHasher("sha256").update(input).digest("hex"),
 });
 
-/** The links that nobody opened yet. They are gone when the server stops. */
-const links = resource({
-  label: "phones.links",
-  factory: () => new Map<string, { readonly name: string; readonly until: number }>(),
+const hashesShape = z.array(z.object({ hash: z.string(), name: z.string(), until: z.number() }));
+
+type Links = z.infer<typeof hashesShape>;
+
+/** Changes the links that nobody opened yet. The ones that are over go away. */
+const changeLinks = operation({
+  label: "phones.changeLinks",
+  input: z.object({ change: z.custom<(links: Links) => Links>() }),
+  depends: { changePaper },
+  run: ({ changePaper }, { input: { change }, clock }) => {
+    const now = clock.currentTimeMillis();
+    return changePaper.run({
+      input: {
+        name: "links",
+        change: (text = "[]") => {
+          const all = hashesShape.parse(JSON.parse(text)).filter(({ until }) => until >= now);
+          return JSON.stringify(change(all));
+        },
+      },
+    });
+  },
 });
 
 const read = operation({
   label: "phones.read",
-  depends: { file: file.required },
-  run: async ({ file }) =>
-    keptShape.parse(JSON.parse(await readFile(file, "utf8").catch(() => "[]"))),
+  depends: { book: bookSlot.required },
+  run: async ({ book }) => keptShape.parse(JSON.parse((await book.read("phones")) ?? "[]")),
 });
-
-/** One change at a time, or the second one would lose the first. */
-const turns = resource({ label: "phones.turns", factory: () => ({ last: Promise.resolve() }) });
 
 const write = operation({
   label: "phones.write",
   input: z.object({ change: z.custom<(kept: Kept) => Kept>() }),
-  depends: { file: file.required, read, turns },
-  run: async ({ file, read, turns }, { input: { change }, random }) => {
-    const mine = turns.last.then(async () => {
-      const half = join(dirname(file), `.${random.uuid()}`);
-      await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-      await writeFile(half, JSON.stringify(change(await read.run())), { mode: 0o600 });
-      await rename(half, file);
-    });
-    turns.last = mine.catch(() => undefined);
-    await mine;
-  },
+  depends: { changePaper },
+  run: ({ changePaper }, { input: { change } }) =>
+    changePaper.run({
+      input: {
+        name: "phones",
+        change: (text = "[]") => JSON.stringify(change(keptShape.parse(JSON.parse(text)))),
+      },
+    }),
 });
 
 const invite = operation({
   label: "phones.invite",
   input: z.object({ name: z.string().check(z.minLength(1)) }),
-  depends: { links, url: url.required },
-  run: ({ links, url }, { input: { name }, clock }) => {
+  depends: { changeLinks, hashOf, url: url.required },
+  run: async ({ changeLinks, hashOf, url }, { input: { name }, clock }) => {
     const code = crypto.randomUUID();
     const until = clock.currentTimeMillis() + LINK;
-    links.set(code, { name, until });
+    const link = { hash: hashOf.run({ input: code }), name, until };
+    await changeLinks.run({ input: { change: (all) => [...all, link] } });
     return { link: new URL(`/in?code=${code}`, url).href, until };
   },
 });
@@ -227,13 +237,19 @@ open its link here:</p><p><code>turnyard phone "my phone"</code></p>`;
 const signIn = operation({
   label: "phones.signIn",
   input: z.object({ code: z.string() }),
-  depends: { links, admit, paper },
-  run: async ({ links, admit, paper }, { input: { code }, clock }) => {
-    const link = links.get(code);
-    links.delete(code);
-    if (link && link.until >= clock.currentTimeMillis()) {
-      return admit.run({ input: { name: link.name } });
-    }
+  depends: { changeLinks, hashOf, admit, paper },
+  run: async ({ changeLinks, hashOf, admit, paper }, { input: { code } }) => {
+    const hash = hashOf.run({ input: code });
+    let name: string | undefined;
+    await changeLinks.run({
+      input: {
+        change: (all) => {
+          name = all.find((link) => link.hash === hash)?.name;
+          return all.filter((link) => link.hash !== hash);
+        },
+      },
+    });
+    if (name !== undefined) return admit.run({ input: { name } });
 
     const body = `<p>This link is over, or someone used it. Make a new one on the machine of the
 server:</p><p><code>turnyard phone</code></p>`;
@@ -243,7 +259,12 @@ server:</p><p><code>turnyard phone</code></p>`;
 
 export const phones = capsule({
   label: "phones",
-  config: { file: file.required, url: url.required, key: key.required, github: github.required },
+  config: {
+    book: bookSlot.required,
+    url: url.required,
+    key: key.required,
+    github: github.required,
+  },
   exports: { invite, list, forget, known, who, admit, paper },
   hooks: {
     async start({ next }): Promise<Handler> {

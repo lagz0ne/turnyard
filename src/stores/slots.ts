@@ -57,7 +57,8 @@ export type Timers = {
 /** A word for whoever listens now. It is a hint, or text that still grows. Nobody keeps it. */
 export type Live = {
   readonly say: (topic: string, word: string) => Promise<void>;
-  /** The answer ends it. */
+  /** An empty word is only a ring: look again. After a gap, each one who listens gets one. The answer
+   * ends it. */
   readonly hear: (topic: string, hear: (word: string) => void) => () => void;
 };
 
@@ -91,9 +92,27 @@ export type List = {
   readonly find: (what: { project?: string }) => Promise<readonly Row[]>;
 };
 
+/** Small papers with a name: who is signed in, which machines joined, our apps at GitHub. */
+export type Book = {
+  readonly read: (name: string) => Promise<string | undefined>;
+  /** `was` is what you read, or nothing for a new one. False: someone was first, so read it again. */
+  readonly write: (paper: {
+    name: string;
+    was: string | undefined;
+    text: string;
+  }) => Promise<boolean>;
+};
+
+/** Rows of one table, as JSON objects: what a copy to another store carries. */
+export type Load = {
+  readonly table: "threads" | "lines" | "tasks" | "wanted" | "timers" | "list" | "papers";
+  readonly rows: readonly Readonly<Record<string, unknown>>[];
+};
+
 export const threadsSlot = tag<Resource.Handle<Threads>>({ label: "stores.threads" });
 export const queueSlot = tag<Resource.Handle<Queue>>({ label: "stores.queue" });
 export const timersSlot = tag<Resource.Handle<Timers>>({ label: "stores.timers" });
 export const liveSlot = tag<Resource.Handle<Live>>({ label: "stores.live" });
 export const limitsSlot = tag<Resource.Handle<Limits>>({ label: "stores.limits" });
 export const listSlot = tag<Resource.Handle<List>>({ label: "stores.list" });
+export const bookSlot = tag<Resource.Handle<Book>>({ label: "stores.book" });

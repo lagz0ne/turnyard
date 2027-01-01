@@ -1,0 +1,120 @@
+import { execFileSync } from "node:child_process";
+import { createConnection, createServer, type Socket } from "node:net";
+
+import { SQL } from "bun";
+
+// The real Postgres and the real NATS, in containers of their own, for as long as the tests of a file run.
+
+const docker = (...args: string[]) => execFileSync("docker", args).toString().trim();
+
+/** Starts it, and gives its address on this machine. */
+const start = (port: number, ...args: string[]) => {
+  const label = ["--label", "turnyard-stand"];
+  const id = docker(
+    "run",
+    "--detach",
+    "--rm",
+    ...label,
+    "--publish",
+    `127.0.0.1::${port}`,
+    ...args,
+  );
+  const [address = ""] = docker("port", id, String(port)).split("\n");
+  return { id, address, end: () => void docker("rm", "--force", id) };
+};
+
+const until = async (works: () => Promise<unknown>) => {
+  for (let tries = 0; ; tries += 1) {
+    try {
+      return await works();
+    } catch (error) {
+      if (tries > 300) throw error;
+      await Bun.sleep(100);
+    }
+  }
+};
+
+export const startPostgres = async () => {
+  const memory = ["--tmpfs", "/var/lib/postgresql"];
+  const box = start(
+    5432,
+    ...memory,
+    "--env",
+    "POSTGRES_HOST_AUTH_METHOD=trust",
+    "postgres:18-alpine",
+  );
+  const url = (name: string) => `postgres://postgres@${box.address}/${name}`;
+  const db = new SQL({ url: url("postgres"), max: 1 });
+  // It starts two times: the first one only makes its files, and listens on no port.
+  await until(() => db`SELECT 1`);
+
+  let n = 0;
+  return {
+    id: box.id,
+    /** An empty database. */
+    fresh: async () => {
+      n += 1;
+      await db.unsafe(`CREATE DATABASE yard${n}`);
+      return url(`yard${n}`);
+    },
+    end: async () => {
+      await db.close({ timeout: 0 });
+      box.end();
+    },
+  };
+};
+
+export const startNats = (...flags: string[]) => {
+  const box = start(4222, "nats:2-alpine", ...flags);
+  return { ...box, url: `nats://${box.address}` };
+};
+
+/** A way to an address that a test can cut, as a broken network does. */
+export const makeWire = (address: string) => {
+  const [hostname = "", port = ""] = address.split(":");
+  let whole = true;
+  const ends = new Set<Socket>();
+
+  const server = createServer((near) => {
+    if (!whole) {
+      near.destroy();
+      return;
+    }
+
+    const far = createConnection(Number(port), hostname);
+    for (const [from, to] of [
+      [near, far],
+      [far, near],
+    ] as const) {
+      ends.add(from);
+      from.on("error", () => undefined);
+      from.on("close", () => {
+        ends.delete(from);
+        to.destroy();
+      });
+      from.pipe(to);
+    }
+  });
+
+  const { promise, resolve } = Promise.withResolvers<string>();
+  server.listen(0, "127.0.0.1", () => {
+    const at = server.address();
+    resolve(typeof at === "object" && at ? `127.0.0.1:${at.port}` : "");
+  });
+
+  const cut = () => {
+    whole = false;
+    for (const end of ends) end.destroy();
+  };
+  return {
+    address: promise,
+    cut,
+    mend: () => {
+      whole = true;
+    },
+    end: () => {
+      cut();
+      server.close();
+    },
+  };
+};

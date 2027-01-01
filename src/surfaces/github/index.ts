@@ -2,6 +2,8 @@ import type { Handler } from "@tinkered/bun";
 import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { bookSlot } from "@/stores/slots";
+
 import {
   backShape,
   COOKIE,
@@ -16,7 +18,7 @@ import {
   tasksMade,
   url,
 } from "./apps";
-import { accountShape, api, ask, file, have, person, read, wire } from "./kept";
+import { accountShape, api, ask, have, person, read, wire } from "./kept";
 
 // Sign in with GitHub, for one person. GitHub tells us who made our app and who signs in. We compare
 // the number of the account and not its name, because somebody else can take a name that is free
@@ -133,7 +135,7 @@ const tasksApp = operation({
 export const github = capsule({
   label: "github",
   config: {
-    file: file.required,
+    book: bookSlot.required,
     url: url.required,
     person: person.required,
     site: site.required,

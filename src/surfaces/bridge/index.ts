@@ -2,12 +2,12 @@ import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { openBell } from "@/stores/bell";
-import { liveSlot } from "@/stores/slots";
+import { bookSlot, liveSlot } from "@/stores/slots";
 import { ROWS } from "@/thread/hint";
 
 import { api, type App, appSlot, wire } from "./hub";
 import { pull, sendSlot, tellSlot } from "./inbox";
-import { file, readKept } from "./kept";
+import { readKept } from "./kept";
 import { readSlot, stateSlot, tellIssue } from "./outbox";
 
 // Tasks from the issues of your repositories. You write "/turnyard" and your words in a comment, and
@@ -88,7 +88,7 @@ const round = operation({
 export const bridge = capsule({
   label: "bridge",
   config: {
-    file: file.required,
+    book: bookSlot.required,
     projects: projects.required,
     app: appSlot.required,
     api: api.required,

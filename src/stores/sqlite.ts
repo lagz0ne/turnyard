@@ -1,11 +1,11 @@
 import { Database } from "bun:sqlite";
 
-import { capsule, resource, tag } from "@tinkered/core";
+import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { lineShape, threadShape } from "@/thread/shapes";
 
-import { type Commit, type Limits, type List, type Queue, rowShape } from "./slots";
+import { type Commit, type Limits, type List, type Load, type Queue, rowShape } from "./slots";
 import type { Threads, Timers } from "./slots";
 
 // The slots in one SQLite file, for one server. `live` is not here: nobody keeps it.
@@ -196,8 +196,40 @@ const list = resource({
   },
 });
 
+/** How many rows a copy carries at once. */
+const LOAD = 500;
+
+/** All that is in the file, for another store. */
+const everything = operation({
+  label: "sqlite.everything",
+  // They make the tables.
+  depends: { db, threads, queue, timers, list },
+  run: function* ({ db }): Generator<Load, void> {
+    const shows =
+      "json_object('id', id, 'rev', rev, 'title', title, 'project', project, 'agent', agent, 'state', state, 'at', at)";
+    const reads = [
+      ["threads", "SELECT * FROM threads"],
+      ["lines", "SELECT * FROM lines"],
+      ["tasks", "SELECT * FROM tasks"],
+      ["wanted", "SELECT * FROM wanted ORDER BY since, rowid"],
+      ["timers", "SELECT * FROM timers"],
+      ["list", `SELECT id, rev, project, at, ${shows} AS shows FROM list`],
+    ] as const;
+    for (const [table, read] of reads) {
+      let rows: Record<string, unknown>[] = [];
+      for (const row of db.query<Record<string, unknown>, []>(read).iterate()) {
+        if (rows.push(row) < LOAD) continue;
+        yield { table, rows };
+        rows = [];
+      }
+
+      if (rows.length) yield { table, rows };
+    }
+  },
+});
+
 export const sqlite = capsule({
   label: "sqlite",
   config: { file },
-  exports: { threads, queue, timers, limits, list },
+  exports: { threads, queue, timers, limits, list, everything },
 });

@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { run, serve, ws } from "@tinkered/bun";
@@ -40,8 +40,7 @@ import { keys } from "@/mediator/keys";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
 import { lock } from "@/stores/lock";
-import { memory } from "@/stores/memory";
-import { sqlite } from "@/stores/sqlite";
+import { openStores } from "@/stores/open";
 import { api } from "@/surfaces/api";
 import { assets } from "@/surfaces/assets";
 import { bridge } from "@/surfaces/bridge";
@@ -58,12 +57,15 @@ import icon from "./page/icon.png" with { type: "file" };
 import index from "./page/index.html";
 import worker from "./page/worker.js" with { type: "text" };
 
-// The server, with one host in it. Only this file names a store, an agent or a surface.
+// The server, with one host in it. Only this file names an agent or a surface. `stores/open.ts` picks the
+// stores.
 
 await run(async ({ env, stdout, signal }) => {
   const {
     TURNYARD_HOME: home,
     TURNYARD_PORT: port,
+    TURNYARD_POSTGRES: postgresUrl,
+    TURNYARD_NATS: natsUrl,
     TURNYARD_PUBLIC: publicUrl,
     TURNYARD_GITHUB: person,
     TURNYARD_PLACES: places,
@@ -79,17 +81,14 @@ await run(async ({ env, stdout, signal }) => {
     DOCKER_HOST,
   } = envShape.parse(env);
   await mkdir(home, { recursive: true, mode: 0o700 });
-  const keyFile = join(home, "key");
-  await writeFile(keyFile, crypto.randomUUID(), { flag: "wx", mode: 0o600 }).catch(() => undefined);
-  await chmod(keyFile, 0o600);
-  const key = (await readFile(keyFile, "utf8")).trim();
-
-  const store = sqlite({ file: join(home, "turnyard.db") });
-  const here = memory();
+  const { key, store, book, live, stores } = await createScope({ signal }).run(openStores, {
+    input: { home, postgres: postgresUrl, nats: natsUrl },
+    signal,
+  });
   const outside = push({ file: join(home, "pushes.jsonl") });
   const player = script({ pace: 40 });
-  const kept = await readFile(join(home, "turnyard.json"), "utf8").catch(() => '{"projects":{}}');
-  const settings = settingsShape.safeParse(JSON.parse(kept));
+  const wrote = await readFile(join(home, "turnyard.json"), "utf8").catch(() => '{"projects":{}}');
+  const settings = settingsShape.safeParse(JSON.parse(wrote));
   if (!settings.success) throw new Error(`turnyard.json: ${z.prettifyError(settings.error)}`);
 
   const mine = guests({
@@ -132,7 +131,7 @@ await run(async ({ env, stdout, signal }) => {
     pass: plans.pass,
   });
   const open = publicUrl ?? `http://127.0.0.1:${port}`;
-  const crew = joins({ file: join(home, "hosts.json"), url: open });
+  const crew = joins({ book, url: open });
   const payer = payers({
     project: work.find,
     list: work.list,
@@ -149,7 +148,7 @@ await run(async ({ env, stdout, signal }) => {
     timers: store.timers,
     limits: store.limits,
     list: store.list,
-    live: here.live,
+    live,
     acts: [outside.act, origin.act, others.act],
     allowed: work.allowed,
     joined: crew.names,
@@ -267,7 +266,7 @@ await run(async ({ env, stdout, signal }) => {
     works: signIns.works,
   });
   const doors = phones({
-    file: join(home, "phones.json"),
+    book,
     url: open,
     key,
     github: Boolean(person),
@@ -277,7 +276,7 @@ await run(async ({ env, stdout, signal }) => {
     ? [
         github({
           ...hub,
-          file: join(home, "github.json"),
+          book,
           url: open,
           person,
           site: "https://github.com",
@@ -290,24 +289,24 @@ await run(async ({ env, stdout, signal }) => {
   const bridges = people.map(({ tasksApp }) =>
     bridge({
       ...hub,
-      file: join(home, "bridge.json"),
+      book,
       projects: settings.data.projects,
       app: tasksApp,
       send: core.send,
       tell: core.tell,
       state: core.state,
       read: core.read,
-      live: here.live,
+      live,
     }),
   );
   const ringer = messages({
-    file: join(home, "messages.json"),
+    book,
     url: open,
     wire: fetch,
     find: core.find,
     state: core.state,
     read: core.read,
-    live: here.live,
+    live,
     phones: doors.list,
   });
   const table = desk({
@@ -317,7 +316,7 @@ await run(async ({ env, stdout, signal }) => {
     find: core.find,
     read: core.read,
     row: core.row,
-    live: here.live,
+    live,
     known: doors.who,
     want: ringer.want,
     projects: settings.data.projects,
@@ -433,8 +432,7 @@ await run(async ({ env, stdout, signal }) => {
       lock({ file: join(home, "lock.db") }),
       traces({ dir: join(home, "traces") }),
       door,
-      store,
-      here,
+      ...stores,
       outside,
       sealed,
       others,

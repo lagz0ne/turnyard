@@ -36,6 +36,8 @@ jobs:
       # The page inside the program file, in a real browser, while the server dies.
       - run: bun run build
       - run: bun run browser
+      # The program file with a real Postgres and a real NATS.
+      - run: bun run shared
 
   # The real agents once more, in the places that bubblewrap makes.
   bwrap:

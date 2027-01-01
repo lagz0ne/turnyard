@@ -40,6 +40,9 @@ acp.textOf value writes{}
 acp.whyOf value writes{}
 acp.work value writes{}
 agents.lastThought value writes{}
+agree.first value writes{}
+agree.folder value writes{}
+agree.key value writes{}
 api.addOneHost value writes{}
 api.allowed value writes{}
 api.answer value writes{}
@@ -87,6 +90,7 @@ bridge.askedIn value writes{}
 bridge.call no writes{}
 bridge.call ok writes{}
 bridge.calm value writes{}
+bridge.changeKept value writes{}
 bridge.comment value writes{}
 bridge.commentsSince value writes{}
 bridge.endText value writes{}
@@ -97,6 +101,7 @@ bridge.newsOf value writes{}
 bridge.obey value writes{}
 bridge.orderOf value writes{}
 bridge.ours value writes{}
+bridge.parse value writes{}
 bridge.passFor value writes{}
 bridge.passing value writes{}
 bridge.pull value writes{}
@@ -113,7 +118,6 @@ bridge.taskText value writes{}
 bridge.tellIssue value writes{}
 bridge.tellIssues value writes{}
 bridge.wordsFor value writes{}
-bridge.writeKept value writes{}
 bridge.wrongWith value writes{}
 bwrap.clean value writes{}
 bwrap.end value writes{}
@@ -253,6 +257,9 @@ codexProgram.install there writes{}
 codexProgram.load value writes{}
 codexProgram.look value writes{}
 codexProgram.parts value writes{}
+copy.all value writes{}
+copy.loads value writes{}
+desk.allOld value writes{page.starts}
 desk.heard value writes{page.grows}
 desk.heard value writes{}
 desk.loadLines value writes{}
@@ -457,10 +464,12 @@ hub.carry value writes{}
 hub.openPlace value writes{}
 hub.saveBoth value writes{}
 hub.talk value writes{}
+joins.changeCodes value writes{}
 joins.hashOf value writes{}
 joins.invite code writes{}
 joins.invite no writes{}
 joins.join value writes{}
+joins.kept value writes{}
 joins.known value writes{}
 joins.names value writes{}
 joins.newCode value writes{}
@@ -590,11 +599,18 @@ missed.answerOf value writes{}
 missed.wordId value writes{}
 missed.words value writes{}
 missed.wordsIn value writes{}
+nats.keep value writes{}
+nats.listen value writes{}
+nats.ring value writes{}
+nats.signInOf value writes{}
+nats.subjectOf value writes{}
 npm.fetchPart value writes{}
 npm.find value writes{}
 npm.get new writes{}
 npm.get there writes{}
 npm.isThere value writes{}
+papers.read value writes{}
+papers.write value writes{}
 past.linesAfter value writes{}
 past.moveIn value writes{}
 past.newestOf value writes{}
@@ -618,6 +634,7 @@ payers.spareFor value writes{}
 payers.whyNot value writes{}
 phones.admit value writes{}
 phones.ask value writes{}
+phones.changeLinks value writes{}
 phones.forget value writes{}
 phones.hashOf value writes{}
 phones.invite value writes{}
@@ -630,6 +647,8 @@ phones.signIn value writes{}
 phones.ways value writes{}
 phones.who value writes{}
 phones.write value writes{}
+postgres.fill value writes{}
+postgres.prepare value writes{}
 probe.askPart value writes{}
 probe.factOf value writes{}
 probe.look value writes{}
@@ -739,7 +758,11 @@ seat.submit value writes{hand.drafts,seat.why}
 seat.submit value writes{}
 seat.toggle value writes{seat.menu}
 seat.waitingOf value writes{}
+sqlite.everything value writes{}
+stores.changePaper value writes{}
+stores.open value writes{}
 stores.openBell value writes{}
+stores.ownWord value writes{}
 thread.again value writes{}
 thread.answer no writes{}
 thread.answer same writes{}

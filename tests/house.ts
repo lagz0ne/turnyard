@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 
 import { serve, ws } from "@tinkered/bun";
 import { exits } from "@tinkered/cli/test";
-import { type Clock, createScope, operation, type Scope } from "@tinkered/core";
+import { type Clock, createScope, operation, type Resource, type Scope } from "@tinkered/core";
 
 import { acp } from "@/agents/acp";
 import { claude } from "@/agents/claude";
@@ -40,6 +40,8 @@ import { serversShape } from "@/mediator/shapes";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
 import { memory } from "@/stores/memory";
+import { papers } from "@/stores/papers";
+import type { Book, Row } from "@/stores/slots";
 import { sqlite } from "@/stores/sqlite";
 import { api } from "@/surfaces/api";
 import { bridge } from "@/surfaces/bridge";
@@ -107,11 +109,13 @@ const makeStores = async (kept?: string) => {
   const here = memory();
   if (!kept) {
     const home = await mkdtemp(join(tmpdir(), "turnyard-house-"));
-    return { home, here, store: here, stores: [here] };
+    const book = papers({ dir: home });
+    return { home, here, store: here, book: book.book, stores: [here, book] };
   }
 
   const store = sqlite({ file: join(kept, "turnyard.db") });
-  return { home: kept, here, store, stores: [here, store] };
+  const book = papers({ dir: kept });
+  return { home: kept, here, store, book: book.book, stores: [here, store, book] };
 };
 
 /** Keeps what the command line writes. */
@@ -129,13 +133,13 @@ const makePaper = () => {
 type Github = { person: string; hub: { url: string; wire: typeof fetch } };
 
 /** The ways to sign in to the page. */
-const makeDoors = (home: string, by?: Github) => {
+const makeDoors = (book: Resource.Handle<Book>, by?: Github) => {
   const url = "http://127.0.0.1";
-  const doors = phones({ file: join(home, "phones.json"), url, key: KEY, github: Boolean(by) });
+  const doors = phones({ book, url, key: KEY, github: Boolean(by) });
   if (!by) return { doors, people: [] };
 
   const people = github({
-    file: join(home, "github.json"),
+    book,
     url,
     person: by.person,
     site: by.hub.url,
@@ -261,7 +265,7 @@ export const makeHouse = async (
   } = {},
 ) => {
   const { provider, usual, maker } = outsideOf(options);
-  const { home, here, store, stores } = await makeStores(options.home);
+  const { home, here, store, book, stores } = await makeStores(options.home);
   const outside = push({ file: join(home, "pushes.jsonl") });
   const player = script({ pace: options.pace ?? 0 });
   const mine = makeGuests(options.guests);
@@ -294,7 +298,7 @@ export const makeHouse = async (
   });
   const plans = codexPlan({ program: second.load, env: { ...machine, ...options.codex } });
   const signIns = accounts({ dir: join(home, "accounts"), enter: plans.enter, pass: plans.pass });
-  const crew = joins({ file: join(home, "hosts.json"), url: "https://turnyard.example" });
+  const crew = joins({ book, url: "https://turnyard.example" });
   const payer = payers({
     project: work.find,
     list: work.list,
@@ -420,10 +424,10 @@ export const makeHouse = async (
     looked: core.hostLooked,
     pressed: core.pressed,
   });
-  const { doors, people } = makeDoors(home, options.github);
+  const { doors, people } = makeDoors(book, options.github);
   const bridges = people.map(({ tasksApp }) =>
     bridge({
-      file: join(home, "bridge.json"),
+      book,
       projects: { home: { repo: "https://github.com/lagz0ne/shop.git" }, bare: {} },
       app: tasksApp,
       api: options.github?.hub.url ?? "",
@@ -437,7 +441,7 @@ export const makeHouse = async (
     }),
   );
   const ringer = messages({
-    file: join(home, "messages.json"),
+    book,
     url: "https://turnyard.example",
     wire: maker,
     find: core.find,
@@ -606,9 +610,17 @@ export const makeHouse = async (
   const url = scope.resolve(serve.url).get()?.href ?? "";
   const does: string[] = [];
   scope.resolve(here.live).hear(ALL, (word) => {
+    if (!word) return;
+
     const hint = hintShape.parse(JSON.parse(word));
     if (hint.kind === "now") does.push(hint.text);
   });
+
+  /** Another server changed the list, and its words got lost. Then the line is back, and it rings. */
+  const missed = async (row: Row) => {
+    await scope.resolve(store.list).put(row);
+    await scope.resolve(here.live).say(ALL, "");
+  };
 
   /** One command of the command line, and what it wrote. */
   const line = async (
@@ -644,6 +656,7 @@ export const makeHouse = async (
 
   return {
     line,
+    missed,
     ask,
     url,
     /** All that the agents said they do. */

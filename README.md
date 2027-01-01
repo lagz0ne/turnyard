@@ -493,26 +493,45 @@ turnyard branch shop-1 shop-3 \
 
 ## Settings
 
-| Name                           | What                                                                          | If you say nothing |
-| ------------------------------ | ----------------------------------------------------------------------------- | ------------------ |
-| `TURNYARD_HOME`                | The folder for all data.                                                      | `~/.turnyard`      |
-| `TURNYARD_PORT`                | The port, only on this machine.                                               | 4717               |
-| `TURNYARD_PUBLIC`              | The address of the page, if you open it from another device.                  | only this machine  |
-| `TURNYARD_GITHUB`              | The one GitHub account that can sign in to the page.                          | only links         |
-| `TURNYARD_PLACES`              | How many agents work at once.                                                 | 3                  |
-| `TURNYARD_AGENT`               | The agent for a thread that names none: `claude`, `codex`, `script` or yours. | `script`           |
-| `TURNYARD_CLAUDE_MODEL`        | The model of Claude Code.                                                     | its own choice     |
-| `TURNYARD_CODEX_MODEL`         | The model of Codex.                                                           | its own choice     |
-| `TURNYARD_URL`, `TURNYARD_KEY` | A server in another place, for the command line.                              | this machine       |
+| Name                           | What                                                                          | If you say nothing   |
+| ------------------------------ | ----------------------------------------------------------------------------- | -------------------- |
+| `TURNYARD_HOME`                | The folder for all data.                                                      | `~/.turnyard`        |
+| `TURNYARD_POSTGRES`            | The store for the threads: `postgres://name:password@host/database`.          | a file in the folder |
+| `TURNYARD_NATS`                | Carries the growing text to other servers: `nats://host:4222`.                | only this server     |
+| `TURNYARD_PORT`                | The port, only on this machine.                                               | 4717                 |
+| `TURNYARD_PUBLIC`              | The address of the page, if you open it from another device.                  | only this machine    |
+| `TURNYARD_GITHUB`              | The one GitHub account that can sign in to the page.                          | only links           |
+| `TURNYARD_PLACES`              | How many agents work at once.                                                 | 3                    |
+| `TURNYARD_AGENT`               | The agent for a thread that names none: `claude`, `codex`, `script` or yours. | `script`             |
+| `TURNYARD_CLAUDE_MODEL`        | The model of Claude Code.                                                     | its own choice       |
+| `TURNYARD_CODEX_MODEL`         | The model of Codex.                                                           | its own choice       |
+| `TURNYARD_URL`, `TURNYARD_KEY` | A server in another place, for the command line.                              | this machine         |
 
 `turnyard host` uses `TURNYARD_HOME`, `TURNYARD_PLACES`, `TURNYARD_RUNNER` and the two models on its own machine. All else comes from the server.
 
 The server reads `turnyard.json` when it starts. It makes a key in `key`, in its folder. Each call needs it.
 
+## Postgres and NATS
+
+The server needs neither. It keeps the threads in one file, `turnyard.db`. With Postgres, they are in a database that you can copy and restore as your other ones.
+
+```sh
+systemctl --user stop turnyard
+export TURNYARD_POSTGRES=\
+postgres://turnyard:…@db/turnyard
+turnyard copy
+```
+
+- `turnyard copy` brings all threads, sign-ins and machines of this folder into an empty database, once. It writes all or nothing, and the folder stays as it was.
+- Then start the server with the same `TURNYARD_POSTGRES`, and with `TURNYARD_NATS` if you have it.
+- The folder is still needed: it has the files of the threads, the accounts and `turnyard.json`. So one database has one server, with one folder. A second server on it does not start.
+- NATS carries only what an agent writes now, and rings. If it is away, the server works on, and the pages read again when it is back.
+- It makes its own schema, `turnyard`. Tested with Postgres 18 and NATS 2.
+
 ## What is where
 
 - `src/thread/`: the rules of a thread. `decide` is one pure function.
-- `src/stores/`: memory and SQLite. Both pass the same tests.
+- `src/stores/`: memory, SQLite, Postgres and NATS. All that do the same work pass the same tests.
 - `src/host/`: runs an agent for a thread: its folder, its container, and the gate.
 - `src/link/`: how another machine joins, gets its work, and sends its files.
 - `src/agents/`: Claude Code, Codex, the agents that speak ACP, and the script.
@@ -520,7 +539,7 @@ The server reads `turnyard.json` when it starts. It makes a key in `key`, in its
 - `src/page/`: the page: what it shows, and what it can do.
 - `src/term/`: the terminal app. It uses the parts of the page, and draws them with [OpenTUI](https://opentui.com).
 - `src/surfaces/`: the API, the command line, the messages to phones, the tasks from GitHub issues, and the sign-in of phones and with GitHub.
-- `cmds/`: the start files. Only they name a store, an agent or a surface.
+- `cmds/`: the start files. Only they name an agent or a surface. `src/stores/open.ts` picks the stores.
 - `model/`: runs `decide` in each order of events, with proofs.
 - `docs/page/`: makes the page of the spec: `bun docs/page/build.ts`.
 

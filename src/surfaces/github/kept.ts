@@ -1,12 +1,11 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-
 import { operation, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { changePaper } from "@/stores/book";
+import { bookSlot } from "@/stores/slots";
+
 // What we keep about GitHub: the one account that gets in, and our two small apps there.
 
-export const file = tag<string>({ label: "github.file" });
 /** The only GitHub account that gets in. */
 export const person = tag<string>({ label: "github.person" });
 /** The API of GitHub. */
@@ -57,21 +56,18 @@ export const ask = operation({
 export const write = operation({
   label: "github.write",
   input: keptShape,
-  depends: { file: file.required },
-  run: async ({ file }, { input, random }) => {
-    const half = join(dirname(file), `.${random.uuid()}`);
-    await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-    await writeFile(half, JSON.stringify(input), { mode: 0o600 });
-    await rename(half, file);
+  depends: { changePaper },
+  run: async ({ changePaper }, { input }) => {
+    await changePaper.run({ input: { name: "github", change: () => JSON.stringify(input) } });
   },
 });
 
-/** What the file says, when it is for this person. Another name in the settings starts new. */
+/** What we kept, when it is for this person. Another name in the settings starts new. */
 export const have = operation({
   label: "github.have",
-  depends: { file: file.required, person: person.required },
-  run: async ({ file, person }) => {
-    const text = await readFile(file, "utf8").catch(() => undefined);
+  depends: { book: bookSlot.required, person: person.required },
+  run: async ({ book, person }) => {
+    const text = await book.read("github");
     const kept = text === undefined ? undefined : keptShape.parse(JSON.parse(text));
     return kept?.person.login.toLowerCase() === person.toLowerCase() ? kept : undefined;
   },

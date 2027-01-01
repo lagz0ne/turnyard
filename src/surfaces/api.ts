@@ -66,7 +66,7 @@ const addHostSlot = tag<Op<Promise<Invited>, { name: string }>>({ label: "api.ad
 
 const removeHostSlot = tag<Op<Promise<boolean>, { name: string }>>({ label: "api.removeHost" });
 
-const inviteSlot = tag<Op<{ link: string; until: number }, { name: string }>>({
+const inviteSlot = tag<Op<Promise<{ link: string; until: number }>, { name: string }>>({
   label: "api.invite",
 });
 
@@ -298,10 +298,10 @@ const invite = operation({
   label: "api.inviteOne",
   input: asked,
   depends: { invite: inviteSlot.required, no },
-  run: ({ invite, no }, { input: { body } }) => {
+  run: async ({ invite, no }, { input: { body } }) => {
     const given = z.object({ name: z.string().check(z.minLength(1)) }).safeParse(body);
     if (!given.success) return no.run({ input: { status: 400, why: "It needs a name." } });
-    return Response.json(invite.run({ input: given.data }));
+    return Response.json(await invite.run({ input: given.data }));
   },
 });
 

@@ -322,7 +322,7 @@ createScope({ capsules: [
 | Limits | Takes or gives back a place with a name. | No. | memory, SQLite, Postgres |
 | List | Finds threads. | It is a copy. | memory, SQLite, Postgres |
 | Files | Keeps a file under its hash. | No. | memory, disk, object store |
-| Book | People, projects, hosts, accounts, rules. | No. | memory, SQLite, Postgres |
+| Book | Small papers with a name: who is signed in, which hosts joined. Changes one only if nobody was first. | No. | files, Postgres |
 
 ```ts
 type Threads = {
@@ -340,6 +340,8 @@ type Threads = {
 
 - **Outbox:** a step that the other stores must know is marked in the same commit. A relay then reads the thread, and tells the queue, the timers and the list until each one answered.
 - **One folder, one server.** With SQLite, a second server on the same folder does not start.
+- **A ring:** `live` keeps nothing. After a gap, each one who listens hears an empty word, and reads again.
+- **From one file to Postgres:** `turnyard copy` brings all of it over, once, while the server is stopped. It writes all or nothing.
 - **Repair:** each 5 seconds the server looks for threads that want a host, times that passed, and leases that are over.
 
 ```text

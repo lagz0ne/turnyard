@@ -1,3 +1,7 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { page } from "@/page";
@@ -397,4 +401,40 @@ test("a thread shows who started it, and its stop can be for its threads too", a
   await expect.poll(() => shop.state()).toMatchObject({ children: 0, state: "rests" });
   expect(shop.lines().filter((kind) => kind === "back")).toHaveLength(2);
   expect(child.ends()).toHaveLength(1);
+});
+
+test("a page reads again when words between servers got lost", async () => {
+  const { open, missed } = await makeBoth();
+  const list = openList(await open());
+  await expect.poll(list.shows).toEqual([]);
+
+  await missed({
+    id: "shop",
+    rev: 1,
+    title: "Fix it",
+    project: "home",
+    agent: "script",
+    state: "rests",
+    at: 1,
+  });
+  await expect.poll(list.shows).toEqual([["new", "shop"]]);
+});
+
+test("a link that signs in a phone is good after a restart, and only once", async () => {
+  const home = await mkdtemp(join(tmpdir(), "turnyard-links-"));
+  const first = await makeHouse({ home });
+  const { link } = JSON.parse((await first.line(["phone", "mine", "--json"])).out);
+  await first.close();
+
+  const second = await makeHouse({ home });
+  closers.push(second.close);
+  const own = new URL(link);
+  const again = new URL(own.pathname + own.search, second.url).href;
+  const { cookie } = await enter(second.url, again);
+  const phone = await makePhone({ url: second.url, cookie, shelf: makeShelf() });
+  closers.push(phone.close);
+  await expect.poll(openList(phone).shows).toEqual([]);
+
+  expect((await second.line(["phones"])).out).toContain("mine");
+  expect((await enter(second.url, again)).cookie).toBe("");
 });

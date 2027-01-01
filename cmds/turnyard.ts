@@ -11,8 +11,8 @@ import { cli } from "@/surfaces/cli";
 import { envShape } from "./env";
 
 // The command. `serve` is the server, `app` is the terminal app, `join` and `host` make this a machine
-// of another server, `login` keeps a token here, `setup` gets what the agents need, and each other one
-// only calls the server.
+// of another server, `login` keeps a token here, `setup` gets what the agents need, `copy` brings the
+// threads into Postgres, and each other one only calls the server.
 
 if (process.argv[2] === "serve") await import("./serve");
 else if (process.argv[2] === "login") {
@@ -21,6 +21,7 @@ else if (process.argv[2] === "login") {
   else await import("./login");
 } else if (process.argv[2] === "setup") await import("./setup");
 else if (process.argv[2] === "join") await import("./join");
+else if (process.argv[2] === "copy") await import("./copy");
 else if (process.argv[2] === "app") {
   if (process.stdin.isTTY && process.stdout.isTTY) await import("./app");
   else {

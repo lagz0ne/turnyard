@@ -15,6 +15,10 @@ export const envShape = z.object({
   /** The folder with the data and the key. */
   TURNYARD_HOME: z._default(z.string(), join(homedir(), ".turnyard")),
   TURNYARD_PORT: z._default(z.coerce.number(), 4717),
+  /** The store for the threads: `postgres://name:password@host/database`. None: a file in the folder. */
+  TURNYARD_POSTGRES: z.optional(z.url({ protocol: /^postgres(ql)?$/ })),
+  /** Carries what agents do now between servers: `nats://host:4222`. None: this server only. */
+  TURNYARD_NATS: z.optional(z.url({ protocol: /^(nats|tls)$/ })),
   /** The address of the page as your phone sees it, such as `https://box.tail1234.ts.net`. */
   TURNYARD_PUBLIC: z.optional(z.url({ protocol: /^https?$/ })),
   /** The only GitHub account that can sign in to the page. None: only links of `turnyard phone`. */

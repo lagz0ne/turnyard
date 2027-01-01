@@ -270,14 +270,24 @@ const heard = operation({
   },
 });
 
+/** Some words got lost: each page reads again what it shows. */
+const allOld = operation({
+  label: "desk.allOld",
+  depends: { old: board.invalidate, lookAgain },
+  run: async ({ old, lookAgain }) => {
+    await Promise.all([old.run({ input: { rows: {}, threads: {}, lines: {} } }), lookAgain.run()]);
+  },
+});
+
 /** Hears about each thread, while the server runs. */
 const ear = resource({
   label: "desk.ear",
-  depends: { live: liveSlot.required, heard },
-  factory: ({ live, heard }, { defer }) => {
+  depends: { live: liveSlot.required, heard, allOld },
+  factory: ({ live, heard, allOld }, { defer }) => {
     defer(
       live.hear(ALL, (word) => {
-        void heard.settle({ input: hintShape.parse(JSON.parse(word)) });
+        if (word) void heard.settle({ input: hintShape.parse(JSON.parse(word)) });
+        else void allOld.settle();
       }),
     );
     return true;

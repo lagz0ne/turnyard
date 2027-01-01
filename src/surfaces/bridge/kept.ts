@@ -1,13 +1,11 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-
-import { operation, tag } from "@tinkered/core";
+import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-// What the bridge needs to know after a stop: how far it read each repository, and what it told
-// each issue. Only its one loop writes this file.
+import { changePaper } from "@/stores/book";
+import { bookSlot } from "@/stores/slots";
 
-export const file = tag<string>({ label: "bridge.file" });
+// What the bridge needs to know after a stop: how far it read each repository, and what it told
+// each issue.
 
 const repoShape = z.object({
   /** The time of the newest comment that it read, as GitHub says it. */
@@ -37,43 +35,53 @@ const keptShape = z.object({
 export type Kept = z.infer<typeof keptShape>;
 export type Issue = z.infer<typeof issueShape>;
 
-export const readKept = operation({
-  label: "bridge.readKept",
-  depends: { file: file.required },
-  run: async ({ file }): Promise<Kept> => {
-    const text = await readFile(file, "utf8").catch(() => undefined);
-    return text === undefined ? { repos: {}, issues: {} } : keptShape.parse(JSON.parse(text));
-  },
+const parse = operation({
+  label: "bridge.parse",
+  input: z.object({ text: z.optional(z.string()) }),
+  run: (_, { input: { text } }): Kept =>
+    text === undefined ? { repos: {}, issues: {} } : keptShape.parse(JSON.parse(text)),
 });
 
-const writeKept = operation({
-  label: "bridge.writeKept",
-  input: z.object({ kept: keptShape }),
-  depends: { file: file.required },
-  run: async ({ file }, { input: { kept }, random }) => {
-    const half = join(dirname(file), `.${random.uuid()}`);
-    await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-    await writeFile(half, JSON.stringify(kept), { mode: 0o600 });
-    await rename(half, file);
+export const readKept = operation({
+  label: "bridge.readKept",
+  depends: { book: bookSlot.required, parse },
+  run: async ({ book, parse }) => parse.run({ input: { text: await book.read("bridge") } }),
+});
+
+const changeKept = operation({
+  label: "bridge.changeKept",
+  input: z.object({ change: z.custom<(kept: Kept) => Kept>() }),
+  depends: { changePaper, parse },
+  run: async ({ changePaper, parse }, { input: { change } }) => {
+    await changePaper.run({
+      input: {
+        name: "bridge",
+        change: (text) => JSON.stringify(change(parse.run({ input: { text } }))),
+      },
+    });
   },
 });
 
 export const keepRepo = operation({
   label: "bridge.keepRepo",
   input: z.object({ repo: z.string(), state: repoShape }),
-  depends: { readKept, writeKept },
-  run: async ({ readKept, writeKept }, { input: { repo, state } }) => {
-    const { repos, issues } = await readKept.run();
-    await writeKept.run({ input: { kept: { issues, repos: { ...repos, [repo]: state } } } });
-  },
+  depends: { changeKept },
+  run: ({ changeKept }, { input: { repo, state } }) =>
+    changeKept.run({
+      input: {
+        change: ({ repos, issues }) => ({ issues, repos: { ...repos, [repo]: state } }),
+      },
+    }),
 });
 
 export const keepIssue = operation({
   label: "bridge.keepIssue",
   input: z.object({ thread: z.string(), issue: issueShape }),
-  depends: { readKept, writeKept },
-  run: async ({ readKept, writeKept }, { input: { thread, issue } }) => {
-    const { repos, issues } = await readKept.run();
-    await writeKept.run({ input: { kept: { repos, issues: { ...issues, [thread]: issue } } } });
-  },
+  depends: { changeKept },
+  run: ({ changeKept }, { input: { thread, issue } }) =>
+    changeKept.run({
+      input: {
+        change: ({ repos, issues }) => ({ repos, issues: { ...issues, [thread]: issue } }),
+      },
+    }),
 });

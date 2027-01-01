@@ -1,16 +1,13 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join as path } from "node:path";
-
-import { capsule, operation, resource, tag } from "@tinkered/core";
+import { capsule, operation, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { changePaper } from "@/stores/book";
+import { bookSlot } from "@/stores/slots";
 import { HERE } from "@/thread/numbers";
 
 // The machines that may work for this server. You ask for a code here and type it on the new machine.
 // It works once, and for ten minutes. The machine then has a key of its own. The server keeps only the
-// hash of it, so its file lets nobody in.
-
-const file = tag<string>({ label: "joins.file" });
+// hash of it, so what it keeps lets nobody in.
 
 /** The address of this server, as another machine sees it. */
 const url = tag<string>({ label: "joins.url" });
@@ -33,50 +30,53 @@ const hashOf = operation({
   run: (_, { input }) => new Bun.CryptoHasher("sha256").update(input).digest("hex"),
 });
 
-/** The codes that nobody used yet. They are gone when the server stops. */
-const codes = resource({
-  label: "joins.codes",
-  factory: () => new Map<string, { readonly name: string; readonly until: number }>(),
+const codesShape = z.array(z.object({ hash: z.string(), name: z.string(), until: z.number() }));
+
+type Codes = z.infer<typeof codesShape>;
+
+/** Changes the codes that nobody used yet. The ones that are over go away. */
+const changeCodes = operation({
+  label: "joins.changeCodes",
+  input: z.object({ change: z.custom<(codes: Codes) => Codes>() }),
+  depends: { changePaper },
+  run: ({ changePaper }, { input: { change }, clock }) => {
+    const now = clock.currentTimeMillis();
+    return changePaper.run({
+      input: {
+        name: "codes",
+        change: (text = "[]") => {
+          const all = codesShape.parse(JSON.parse(text)).filter(({ until }) => until >= now);
+          return JSON.stringify(change(all));
+        },
+      },
+    });
+  },
 });
 
-/** What the file holds. Each call of a machine needs it, so it is read once. */
-const kept = resource({
+const kept = operation({
   label: "joins.kept",
-  depends: { file: file.required },
-  factory: ({ file }) => ({
-    all: readFile(file, "utf8")
-      .catch(() => "[]")
-      .then((text): Kept => keptShape.parse(JSON.parse(text))),
-  }),
+  depends: { book: bookSlot.required },
+  run: async ({ book }) => keptShape.parse(JSON.parse((await book.read("hosts")) ?? "[]")),
 });
 
-/** One change at a time: each one waits for the one before. */
 const write = operation({
   label: "joins.write",
   input: z.object({ change: z.custom<(all: Kept) => Kept>() }),
-  depends: { file: file.required, kept },
-  run: async ({ file, kept }, { input: { change }, random }) => {
-    const before = kept.all;
-    const mine = before.then(async (had) => {
-      const all = change(had);
-      const half = path(dirname(file), `.${random.uuid()}`);
-
-      await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-      await writeFile(half, JSON.stringify(all), { mode: 0o600 });
-      await rename(half, file);
-
-      return all;
-    });
-    kept.all = mine.catch(() => before);
-    await mine;
-  },
+  depends: { changePaper },
+  run: ({ changePaper }, { input: { change } }) =>
+    changePaper.run({
+      input: {
+        name: "hosts",
+        change: (text = "[]") => JSON.stringify(change(keptShape.parse(JSON.parse(text)))),
+      },
+    }),
 });
 
 /** The machines that joined. */
 const names = operation({
   label: "joins.names",
   depends: { kept },
-  run: async ({ kept }): Promise<readonly string[]> => (await kept.all).map(({ name }) => name),
+  run: async ({ kept }): Promise<readonly string[]> => (await kept.run()).map(({ name }) => name),
 });
 
 /** Twelve letters: nobody can guess that in ten minutes. */
@@ -93,8 +93,9 @@ const newCode = operation({
 const invite = operation({
   label: "joins.invite",
   input: z.object({ name: z.string() }),
-  depends: { url: url.required, codes, names, newCode },
-  run: async ({ url, codes, names, newCode }, { input: { name }, clock }) => {
+  depends: { url: url.required, changeCodes, hashOf, names, newCode },
+  run: async (deps, { input: { name }, clock }) => {
+    const { url, changeCodes, hashOf, names, newCode } = deps;
     if (name === HERE || !nameShape.safeParse(name).success) {
       return {
         kind: "no",
@@ -107,7 +108,8 @@ const invite = operation({
 
     const code = newCode.run();
     const until = clock.currentTimeMillis() + CODE;
-    codes.set(code, { name, until });
+    const one = { hash: hashOf.run({ input: code }), name, until };
+    await changeCodes.run({ input: { change: (all) => [...all, one] } });
     return { kind: "code", url, code, until } as const;
   },
 });
@@ -116,12 +118,19 @@ const invite = operation({
 const join = operation({
   label: "joins.join",
   input: z.object({ code: z.string() }),
-  depends: { codes, names, hashOf, write },
-  run: async ({ codes, names, hashOf, write }, { input: { code }, clock }) => {
-    const found = codes.get(code);
-    codes.delete(code);
-    const { name, until = 0 } = found ?? {};
-    if (name === undefined || until < clock.currentTimeMillis()) return undefined;
+  depends: { changeCodes, names, hashOf, write },
+  run: async ({ changeCodes, names, hashOf, write }, { input: { code }, clock }) => {
+    const used = hashOf.run({ input: code });
+    let name: string | undefined;
+    await changeCodes.run({
+      input: {
+        change: (all) => {
+          name = all.find(({ hash }) => hash === used)?.name;
+          return all.filter(({ hash }) => hash !== used);
+        },
+      },
+    });
+    if (name === undefined) return undefined;
     // Two codes for one name: the first one counts.
     if ((await names.run()).includes(name)) return undefined;
 
@@ -140,7 +149,7 @@ const known = operation({
   run: async ({ kept, hashOf }, { input: { header } }) => {
     if (!header?.startsWith("Bearer ")) return undefined;
     const hash = hashOf.run({ input: header.slice("Bearer ".length) });
-    return (await kept.all).find((one) => one.hash === hash)?.name;
+    return (await kept.run()).find((one) => one.hash === hash)?.name;
   },
 });
 
@@ -158,6 +167,6 @@ const remove = operation({
 
 export const joins = capsule({
   label: "joins",
-  config: { file: file.required, url: url.required },
+  config: { book: bookSlot.required, url: url.required },
   exports: { invite, join, known, names, remove },
 });

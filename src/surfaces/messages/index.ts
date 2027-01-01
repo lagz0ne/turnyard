@@ -2,11 +2,11 @@ import { capsule, operation, resource, tag, type Operation } from "@tinkered/cor
 import { z } from "zod/mini";
 
 import { openBell } from "@/stores/bell";
-import { liveSlot } from "@/stores/slots";
+import { bookSlot, liveSlot } from "@/stores/slots";
 import { mailboxShape } from "@/surfaces/mailbox";
 import { ROWS } from "@/thread/hint";
 
-import { changeKept, file, readKept } from "./kept";
+import { changeKept, readKept } from "./kept";
 import { findNews, findSlot, type News, readSlot, stateSlot } from "./news";
 import { sendNote, url, wire } from "./send";
 
@@ -207,7 +207,7 @@ const round = operation({
 export const messages = capsule({
   label: "messages",
   config: {
-    file: file.required,
+    book: bookSlot.required,
     url: url.required,
     wire: wire.required,
     find: findSlot.required,
