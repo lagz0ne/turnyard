@@ -10,6 +10,7 @@ import { z } from "zod/mini";
 import type { Joined, Saved, Thread } from "@/thread/shapes";
 
 import type { Place } from "./folders";
+import { signOf } from "./names";
 import type { Project } from "./projects";
 import type { Once } from "./runner";
 
@@ -128,8 +129,8 @@ const inPlace = {
 const write = operation({
   label: "saves.write",
   input: z.object(inPlace),
-  depends: { once: onceSlot.required, keep },
-  run: async ({ once, keep }, { input }): Promise<Saved | undefined> => {
+  depends: { once: onceSlot.required, keep, signOf },
+  run: async ({ once, keep, signOf }, { input }): Promise<Saved | undefined> => {
     const { thread, image, place, before = "", also = "" } = input;
     const { work, own, reads } = place;
     const mounts = [`${own}:/own`, ...reads.map((path) => `${path}:${path}:ro`)];
@@ -146,7 +147,7 @@ const write = operation({
     const [first, ...left] = said.split("\n");
     const commit = commitShape.parse(first);
     await keep.run({
-      input: { place, name: Buffer.from(thread.id).toString("hex").slice(0, 200), commit },
+      input: { place, name: signOf.run({ input: { id: thread.id } }), commit },
     });
     return { commit, left };
   },

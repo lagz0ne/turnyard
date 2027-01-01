@@ -13,6 +13,7 @@ import { kit } from "@/agents/claude/kit";
 import { codex } from "@/agents/codex";
 import { codexPlan } from "@/agents/codex/plan";
 import { codexProgram } from "@/agents/codex/program";
+import { command } from "@/agents/command";
 import { npm } from "@/agents/npm";
 import { push } from "@/agents/push";
 import { script } from "@/agents/script";
@@ -22,6 +23,7 @@ import { accounts } from "@/host/accounts";
 import { bases } from "@/host/bases";
 import { boxes } from "@/host/boxes";
 import { bwrap } from "@/host/bwrap";
+import { clear } from "@/host/clear";
 import { copies } from "@/host/copies";
 import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
@@ -427,7 +429,7 @@ export const makeHouse = async (
     paused: held.accounts,
     project: work.find,
     list: work.list,
-    free: ["script"],
+    free: ["script", "command"],
     guest: mine.find,
     guests: mine.list,
     signIn: signIns.read,
@@ -544,11 +546,12 @@ export const makeHouse = async (
       return offers.run();
     },
   });
+  const plain = command({ run: inside.bare });
   const box = host({
     name,
     places: 1,
     offers,
-    agents: [player.work, coder.work, other.work, third.work],
+    agents: [player.work, coder.work, other.work, third.work, plain.work],
     save: between.save,
     bring: between.bring,
     give: added.give,
@@ -642,6 +645,7 @@ export const makeHouse = async (
   const table = desk({
     send: core.send,
     tell: core.tell,
+    remove: core.remove,
     state: core.state,
     find: core.find,
     read: core.read,
@@ -676,6 +680,7 @@ export const makeHouse = async (
         "thread.send": table.send,
         "thread.tell": table.tell,
         "thread.pick": table.pick,
+        "thread.remove": table.remove,
         "yard.see": table.seeYard,
         "yard.turn": table.turnPause,
         "phone.here": ringer.here,
@@ -721,6 +726,7 @@ export const makeHouse = async (
     removeFollow: hooks.remove,
     send: core.send,
     tell: core.tell,
+    remove: core.remove,
     state: core.state,
     find: core.find,
     alarms: wrong.all,
@@ -740,6 +746,14 @@ export const makeHouse = async (
     invite: doors.invite,
     phones: doors.list,
     forget: doors.forget,
+  });
+  const cleaner = clear({
+    home,
+    gone: core.gone,
+    git: place.git,
+    volume: tool.dropVolume,
+    objects,
+    pull: shared.pull,
   });
   const gitDoor = linkGit({
     home,
@@ -767,6 +781,7 @@ export const makeHouse = async (
     state: core.state,
     find: core.find,
     agents: core.agents,
+    gone: core.gone,
     offer: others.offer,
     later: core.later,
     use: others.use,
@@ -836,6 +851,7 @@ export const makeHouse = async (
     added,
     ground,
     shared,
+    cleaner,
     between,
     wanted,
     origin,
@@ -859,6 +875,7 @@ export const makeHouse = async (
     other,
     mine,
     third,
+    plain,
     slowly,
     coder,
     box,
@@ -948,6 +965,8 @@ export const makeHouse = async (
     wholes,
     auth: { authorization: `Bearer ${KEY}` },
     home,
+    /** The files of deleted threads go now. */
+    clear: () => scope.run(cleaner.round),
     /** All rows of the trace files. */
     traces: async () => {
       const dir = join(home, "traces");

@@ -81,13 +81,24 @@ export const checkedOf = operation({
   },
 });
 
+/** The end of a task. A block of code starts on a line of its own. */
+const closed = operation({
+  label: "lineText.closed",
+  input: z.object({ end: z.string(), text: z.string() }),
+  depends: { flat },
+  run: ({ flat }, { input }) => {
+    const text = flat.run({ input: { text: input.text } });
+    return `- ${input.end}.${text.startsWith("```") ? "\n" : " "}${text}`.trimEnd();
+  },
+});
+
 /** One line of a thread, for a person. */
 export const lineText = operation({
   label: "lineText",
   input: z.object({ thread: z.string(), body: z.custom<Body>() }),
-  depends: { taskOf, tokensOf, startOf, runOf, movedOf, checkedOf, flat },
+  depends: { taskOf, tokensOf, startOf, runOf, movedOf, checkedOf, closed, flat },
   run: (deps, { input: { thread, body } }): string => {
-    const { taskOf, tokensOf, startOf, runOf, movedOf, checkedOf, flat } = deps;
+    const { taskOf, tokensOf, startOf, runOf, movedOf, checkedOf, closed, flat } = deps;
     switch (body.kind) {
       case "task":
         return taskOf.run({ input: { task: body.task } });
@@ -136,7 +147,7 @@ export const lineText = operation({
       case "fault":
         return `! ${body.why} (try ${body.tries})`;
       case "close":
-        return `- ${body.end}. ${flat.run({ input: { text: body.text } })}`.trimEnd();
+        return closed.run({ input: body });
     }
   },
 });

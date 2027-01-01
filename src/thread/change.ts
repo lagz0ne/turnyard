@@ -38,7 +38,7 @@ export const calls = resource({
 export const news = resource({ label: "harness.news", factory: () => new Set<string>() });
 
 export type Changed =
-  | (Omit<Step, "act" | "task" | "tell"> & { readonly thread: Thread })
+  | (Omit<Step, "act" | "task" | "tell" | "wipe"> & { readonly thread: Thread })
   | { readonly kind: "same"; readonly thread: Thread }
   | { readonly kind: "no"; readonly why: string; readonly thread?: Thread };
 
@@ -121,9 +121,9 @@ export const change = operation({
         return thread ? { kind: "same", thread } : { kind: "no", why: `There is no "${id}".` };
       }
 
-      const { tell, task } = said;
+      const { tell, task, wipe } = said;
       const busy = !atRest.run({ input: { thread: said.thread } });
-      const wrote = { thread: said.thread, lines: said.lines, tell, busy, task };
+      const wrote = { thread: said.thread, lines: said.lines, tell, busy, task, wipe };
       if (!(await threads.commit(wrote))) continue;
 
       const soon = await after.settle({ input: { before: thread, step: said } });

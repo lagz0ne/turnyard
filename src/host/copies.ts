@@ -8,6 +8,8 @@ import { z } from "zod/mini";
 
 import type { Copy, Task, Thread } from "@/thread/shapes";
 
+import { signOf } from "./names";
+
 // The files that a person adds to a task. Each one is a small save with only this file in it, so it
 // goes to each server and machine in the same way as all work.
 // The agent reads it in a folder that only we write in.
@@ -97,9 +99,9 @@ const add = operation({
 const folderOf = operation({
   label: "copies.folderOf",
   input: z.object({ thread: z.string() }),
-  depends: { home: home.required },
-  run: async ({ home }, { input: { thread } }) => {
-    const dir = join(home, "given", Buffer.from(thread).toString("hex").slice(0, 200));
+  depends: { home: home.required, signOf },
+  run: async ({ home, signOf }, { input: { thread: id } }) => {
+    const dir = join(home, "given", signOf.run({ input: { id } }));
     await mkdir(dir, { recursive: true });
     return dir;
   },

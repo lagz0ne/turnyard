@@ -206,6 +206,19 @@ const turns = resource({
   factory: () => new Map<string, Promise<unknown>>(),
 });
 
+/** Does something with a store when nobody else here does. */
+export const inTurn = operation({
+  label: "vault.inTurn",
+  input: z.object({ store: z.string(), act: z.custom<() => Promise<void>>() }),
+  depends: { turns },
+  run: async ({ turns }, { input: { store, act } }) => {
+    const before = turns.get(store) ?? Promise.resolve();
+    const mine = before.catch(() => undefined).then(act);
+    turns.set(store, mine);
+    await mine;
+  },
+});
+
 /** Brings the store of a project and the object store together. */
 const talk = operation({
   label: "vault.talk",
@@ -214,7 +227,7 @@ const talk = operation({
     objects: objectsSlot.optional,
     project: projectSlot.required,
     store: storeSlot.required,
-    turns,
+    inTurn,
     push,
     pull,
   },
@@ -224,11 +237,8 @@ const talk = operation({
 
     const { repo } = deps.project.run({ input: { name: project } });
     const store = await deps.store.run({ input: { project, repo } });
-    const before = deps.turns.get(store) ?? Promise.resolve();
-    const act = way === "push" ? deps.push : deps.pull;
-    const mine = before.catch(() => undefined).then(() => act.run({ input: { store } }));
-    deps.turns.set(store, mine);
-    await mine;
+    const does = way === "push" ? deps.push : deps.pull;
+    await deps.inTurn.run({ input: { store, act: () => does.run({ input: { store } }) } });
   },
 });
 
@@ -264,7 +274,7 @@ export const vault = capsule({
     /** None: this is the only server. */
     objects: objectsSlot.optional,
   },
-  exports: { talk, carry },
+  exports: { talk, carry, pull },
   hooks: {
     async start({ next, settle, closing, clock, log, defer }) {
       await next();

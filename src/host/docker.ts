@@ -104,25 +104,42 @@ const ready = operation({
   },
 });
 
+const volumeOf = operation({
+  label: "docker.volumeOf",
+  input: z.object({ files: z.string() }),
+  run: (_, { input: { files } }) =>
+    `turnyard-${createHash("sha256").update(files).digest("hex").slice(0, 24)}`,
+});
+
 /** How a container gets /work. Docker makes one folder of two layers, so this server needs no rights
  * for it. Each thread has one volume, also when two containers use it at the same time. */
 const workFlag = operation({
   label: "docker.workFlag",
   input: z.object({ work: z.custom<Work>(), looks: z.boolean() }),
-  depends: { home: home.required },
-  run: ({ home }, { input: { work, looks } }) => {
+  depends: { home: home.required, volumeOf },
+  run: ({ home, volumeOf }, { input: { work, looks } }) => {
     if (typeof work === "string") return ["--volume", `${work}:/work${looks ? ":ro" : ""}`];
 
     const { base, files, work: own } = work;
-    const name = createHash("sha256").update(files).digest("hex").slice(0, 24);
     const all = [
-      ["type=volume", `src=turnyard-${name}`, "dst=/work"],
+      ["type=volume", `src=${volumeOf.run({ input: { files } })}`, "dst=/work"],
       ["volume-driver=local", `volume-label=turnyard=${home}`],
       ["volume-opt=type=overlay", "volume-opt=device=overlay"],
       [`"volume-opt=o=lowerdir=${base},upperdir=${files},workdir=${own}"`],
       looks ? ["readonly"] : [],
     ];
     return ["--mount", all.flat().join(",")];
+  },
+});
+
+/** The name of the files of a thread goes. Docker knows it also when no container has it. */
+const dropVolume = operation({
+  label: "docker.dropVolume",
+  input: z.object({ files: z.string() }),
+  depends: { volumeOf, command },
+  run: async ({ volumeOf, command }, { input }) => {
+    const name = volumeOf.run({ input });
+    await command.run({ input: { args: ["volume", "rm", "--force", name] } });
   },
 });
 
@@ -258,5 +275,5 @@ const once = operation({
 export const docker = capsule({
   label: "docker",
   config: { home: home.required, env: env.required },
-  exports: { command, version, image, sweep, ready, start, end, once },
+  exports: { command, dropVolume, version, image, sweep, ready, start, end, once },
 });

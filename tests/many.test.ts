@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "vite-plus/test";
 
 import { groups } from "@/page/hand";
 
-import { begin, closeAll, closers, git, makeRepo, type Options } from "./coder";
+import { begin, closeAll, closers, git, makeLate, makeRepo, type Options } from "./coder";
 import { enter, makePhone, makeShelf } from "./phone";
 import { makeWire, startNats, startPostgres } from "./stands";
 
@@ -53,7 +53,7 @@ const makeYard = async (options: Options = {}, line = natsAt()) => {
       ...more,
     });
   const first = { among: { name: "one", ...stores, nats: line } };
-  return { repo, server, one: await server("one", first), two: await server("two") };
+  return { repo, stores, server, one: await server("one", first), two: await server("two") };
 };
 
 type Yard = Awaited<ReturnType<Awaited<ReturnType<typeof makeYard>>["server"]>>;
@@ -97,6 +97,46 @@ test("your yes at one server makes the push of the other one, once", slow, async
   expect((await one.answer("a", "yes")).out).toMatch(/done\. "main" is at/);
   expect(git(repo, "log", "--format=%s", "main").trim().split("\n")).toEqual(["two", "one"]);
   expect((await two.house.line(["read", "a"])).out).toContain("Bye");
+});
+
+test("a thread that you delete at one server goes on both, with its push", slow, async () => {
+  const { clock, pass } = makeLate();
+  const { stores, one, two } = await makeYard({ clock });
+  const script =
+    "run echo two > two && git add -A && git -c user.name=a -c user.email=a@a commit -qm two; run git push origin HEAD:side 2>&1; say Bye";
+  await on(one, "two", "a", script);
+  await on(one, "one", "b", "run echo three > c.txt; say Here");
+  const saves = async () => {
+    const [name = ""] = await readdir(join(stores.files, "saves"));
+    return readdir(join(stores.files, "saves", name));
+  };
+  const all = await saves();
+  const refsIn = async ({ house }: Yard) => {
+    const [name = ""] = (await readdir(join(house.home, "saves"))).filter((one) =>
+      one.endsWith(".git"),
+    );
+    return git(join(house.home, "saves", name), "for-each-ref", "--format=%(refname)");
+  };
+  expect(await refsIn(two)).toContain("refs/pushes/");
+
+  expect((await one.house.line(["delete", "a", "--yes"])).out).toContain("a is deleted.");
+  pass(120_000);
+  for (const each of [two, one]) {
+    const left = async () => {
+      await each.house.clear();
+      return readdir(join(each.house.home, "threads"));
+    };
+    // The list of the threads can come a moment later than the thread.
+    await expect.poll(left, { timeout: 20_000 }).not.toContain("a");
+
+    const refs = await refsIn(each);
+    expect(refs).not.toContain("refs/pushes/");
+    expect(refs).not.toContain("refs/saves/61/");
+  }
+  const rest = await saves();
+  expect(rest.length).toBeGreaterThan(0);
+  expect(rest.length).toBeLessThan(all.length);
+  expect((await one.send("b", "run cat c.txt; say Bye")).out).toContain("three");
 });
 
 test("one server goes away: the other one works on, and can take its threads", slow, async () => {

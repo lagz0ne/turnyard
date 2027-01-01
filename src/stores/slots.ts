@@ -17,7 +17,9 @@ export type Commit = {
   /** It has work, or a question. */
   readonly busy: boolean;
   /** A task that is new. */
-  readonly task?: string;
+  readonly task?: string | undefined;
+  /** All lines and tasks from before go. */
+  readonly wipe?: boolean | undefined;
 };
 
 export type Post = { readonly id: string; readonly rev: number };
@@ -78,7 +80,7 @@ export const rowShape = z.object({
   title: z.string(),
   project: z.string(),
   agent: z.string(),
-  state: z.enum(["needs you", "runs", "waits", "stopped", "rests"]),
+  state: z.enum(["needs you", "runs", "waits", "stopped", "rests", "gone"]),
   /** When it changed. */
   at: z.number(),
 });
@@ -87,12 +89,14 @@ export type Row = z.infer<typeof rowShape>;
 
 /** A copy of what a list shows of each thread. */
 export type List = {
-  /** An older step never replaces a newer one. */
+  /** An older step never replaces a newer one. One that is gone stays, but nobody finds it. */
   readonly put: (row: Row) => Promise<void>;
   readonly find: (what: {
     project?: string | undefined;
     id?: string | undefined;
   }) => Promise<readonly Row[]>;
+  /** The ones that you deleted. */
+  readonly gone: () => Promise<readonly Row[]>;
 };
 
 /** Small papers with a name: who is signed in, which machines joined, our apps at GitHub. */

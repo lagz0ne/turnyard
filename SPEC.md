@@ -263,7 +263,8 @@ type Save = {
 - A host that has no base makes one from Git and the lock file. If this is slow, another host packs its base into one read-only file, and the new host mounts that.
 - Hosts do not talk to each other. Git brings each save to our server, and from there to the host that needs it. It sends only what the other side does not have. The server takes only saves and the commits of a push from a host. Nothing that is there can change or go away.
 - A save counts when the server has it too, and with many servers, when it is in `files`.
-- When a thread is deleted, its layer and its saves go. A base goes when nobody used it for 7 days.
+- You can delete a thread that rests. Its words go at once, and only its name stays, so nothing late can make it new. Then each server and each machine removes its folder, its layer and its saves, also one that was off. A save that another thread starts from stays.
+- A base goes when nobody used it for 7 days.
 
 </details>
 
@@ -496,7 +497,7 @@ part({
 
 **Each agent stops when it has a question.** It can go on days later, with the same session.
 
-- A plain command can be the agent too. It needs no model, and it is done when it ends with 0.
+- A plain command can be the agent too. It needs no model, and it is done when it ends with 0. With another number the thread asks at once, because the same command would give the same.
 - We add only a short text to the agent's own prompt: how to ask you, and how to draw.
 - The prompt, the tools and the model of a thread do not change while it lives. This keeps the provider's cache, and so the price, low.
 - When the provider is full, the thread waits and tries again. After five tries it asks you.

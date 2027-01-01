@@ -116,7 +116,7 @@ export const why = operation({
   run: async (deps, { input: { thread: id }, clock }): Promise<Why | undefined> => {
     const { threads, ownReason, placeOf } = deps;
     const thread = await threads.load(id);
-    if (!thread) return undefined;
+    if (!thread || thread.gone) return undefined;
 
     const now = clock.currentTimeMillis();
     const own = ownReason.run({ input: { thread, now } });

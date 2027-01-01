@@ -63,10 +63,11 @@ const threads = resource({
       return kept && threadShape.parse(JSON.parse(kept.state));
     },
     has: async ({ id, task }) => all.get(id)?.tasks.has(task) ?? false,
-    commit: async ({ thread, lines, tell, busy, task }) => {
+    commit: async ({ thread, lines, tell, busy, task, wipe }) => {
       const { id, rev } = thread;
-      const kept = all.get(id) ?? nothing;
-      if (kept.rev !== rev - 1) return false;
+      const had = all.get(id) ?? nothing;
+      if (had.rev !== rev - 1) return false;
+      const kept = wipe ? { ...had, lines: [], tasks: nothing.tasks } : had;
 
       all.set(id, {
         ...kept,
@@ -195,7 +196,9 @@ const list = resource({
       [...all.values()]
         .filter((row) => project === undefined || row.project === project)
         .filter((row) => id === undefined || row.id === id)
+        .filter(({ state }) => state !== "gone")
         .toSorted((a, b) => b.at - a.at),
+    gone: async () => [...all.values()].filter(({ state }) => state === "gone"),
   }),
 });
 

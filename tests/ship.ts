@@ -10,12 +10,14 @@ import { claude } from "@/agents/claude";
 import { kit } from "@/agents/claude/kit";
 import { codexPlan } from "@/agents/codex/plan";
 import { codexProgram } from "@/agents/codex/program";
+import { command } from "@/agents/command";
 import { npm } from "@/agents/npm";
 import { script } from "@/agents/script";
 import { host } from "@/host";
 import { accounts } from "@/host/accounts";
 import { bases } from "@/host/bases";
 import { boxes } from "@/host/boxes";
+import { clear } from "@/host/clear";
 import { copies } from "@/host/copies";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
@@ -113,7 +115,7 @@ export const makeShip = async (options: {
     paused: line.paused,
     project: work.find,
     list: work.list,
-    free: ["script"],
+    free: ["script", "command"],
     guest: mine.find,
     guests: mine.list,
     signIn: signIns.read,
@@ -209,11 +211,12 @@ export const makeShip = async (options: {
     listen: wanted.listenAsk,
   });
   const counts = numbers({ keep: line.counted });
+  const plain = command({ run: inside.bare });
   const box = host({
     name,
     places,
     offers: payer.offers,
-    agents: [player.work, coder.work, third.work],
+    agents: [player.work, coder.work, third.work, plain.work],
     save: files.save,
     bring: files.bring,
     give: added.give,
@@ -249,6 +252,7 @@ export const makeShip = async (options: {
     signIns,
     secrets,
   );
+  const cleaner = clear({ home, gone: line.gone, git: place.git, volume: tool.dropVolume });
   const { clock } = options;
   const scope = await createScope({
     ...(clock ? { clock } : {}),
@@ -284,8 +288,10 @@ export const makeShip = async (options: {
       coder,
       mine,
       third,
+      plain,
       box,
       looker,
+      cleaner,
     ],
   }).ready;
   return {
@@ -295,6 +301,8 @@ export const makeShip = async (options: {
     told,
     /** The accounts that it knows as paused. */
     paused: () => scope.run(line.paused),
+    /** Removes the files of deleted threads now. */
+    clear: () => scope.run(cleaner.round),
     close: async () => {
       const end = await scope.close();
       if (end.status === "failed") throw end.error;

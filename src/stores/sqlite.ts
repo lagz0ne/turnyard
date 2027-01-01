@@ -53,6 +53,8 @@ const threads = resource({
       tell = max(tell, $tell) WHERE id = $id AND rev = $rev - 1`);
     const line = db.query("INSERT INTO lines VALUES ($id, $n, $at, $body)");
     const known = db.query("INSERT INTO tasks VALUES ($id, $task)");
+    const noLines = db.query("DELETE FROM lines WHERE thread = ?");
+    const noTasks = db.query("DELETE FROM tasks WHERE thread = ?");
     const read = db.query(`SELECT n, at, body FROM lines WHERE thread = $id AND n > $after
       ORDER BY n LIMIT $most`);
     const outbox = db.query("SELECT id, tell AS rev FROM threads WHERE tell > told LIMIT ?");
@@ -60,12 +62,16 @@ const threads = resource({
       AND ($all OR json_extract(state, '$.lease.host') IS NULL)`);
     const sent = db.query("UPDATE threads SET told = max(told, $rev) WHERE id = $id");
 
-    const commit = db.transaction(({ thread, lines, tell, busy, task }: Commit) => {
+    const commit = db.transaction(({ thread, lines, tell, busy, task, wipe }: Commit) => {
       const { id, rev } = thread;
       const state = JSON.stringify(thread);
       const row = { id, rev, state, busy: Number(busy), tell: tell ? rev : 0 };
       if (!(rev === 1 ? first : next).run(row).changes) return false;
 
+      if (wipe) {
+        noLines.run(id);
+        noTasks.run(id);
+      }
       for (const { n, at, body } of lines) line.run({ id, n, at, body: JSON.stringify(body) });
       if (task !== undefined) known.run({ id, task });
       return true;
@@ -187,7 +193,8 @@ const list = resource({
       rev = $rev, title = $title, project = $project, agent = $agent, state = $state, at = $at
       WHERE rev <= $rev`);
     const find = db.query(`SELECT * FROM list WHERE ($project IS NULL OR project = $project)
-      AND ($id IS NULL OR id = $id) ORDER BY at DESC`);
+      AND ($id IS NULL OR id = $id) AND state <> 'gone' ORDER BY at DESC`);
+    const gone = db.query("SELECT * FROM list WHERE state = 'gone'");
 
     return {
       put: async (row) => {
@@ -195,6 +202,7 @@ const list = resource({
       },
       find: async ({ project, id }) =>
         find.all({ project: project ?? null, id: id ?? null }).map((each) => rowShape.parse(each)),
+      gone: async () => gone.all().map((each) => rowShape.parse(each)),
     };
   },
 });

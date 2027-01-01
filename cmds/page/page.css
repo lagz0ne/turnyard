@@ -262,14 +262,15 @@ header {
   background: var(--card);
   border-bottom: 1px solid var(--line);
 }
-header > p {
+header > p,
+.side > p {
   display: flex;
   align-items: center;
   font-size: 12px;
   color: var(--mute);
   white-space: nowrap;
 }
-header > p .quiet {
+.side > p .quiet {
   margin-right: -8px;
 }
 /* The name is in the middle, also when one side is wider. */
@@ -303,6 +304,37 @@ header > p .quiet {
 .pane > header p {
   justify-content: flex-end;
   gap: 8px;
+}
+.side {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+.delete {
+  position: relative;
+  margin-right: -10px;
+}
+.delete summary {
+  justify-content: center;
+  width: 36px;
+  min-height: 40px;
+}
+.delete[open] summary svg {
+  rotate: none;
+}
+.delete div {
+  position: absolute;
+  z-index: 1;
+  right: 10px;
+  width: 232px;
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 12px;
+  line-height: 16px;
 }
 /* The thread that this one works for. */
 .pane > header p a {

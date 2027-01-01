@@ -345,6 +345,7 @@ export const makeWorld = async (
       factory: ({ to }) => ({
         put: (row: Parameters<typeof to.put>[0]) => through(() => to.put(row)),
         find: (what: { project?: string }) => through(() => to.find(what)),
+        gone: () => through(() => to.gone()),
       }),
     });
     const live = resource({

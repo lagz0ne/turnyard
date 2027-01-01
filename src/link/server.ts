@@ -7,6 +7,7 @@ import type { Offer, Used } from "@/mediator/shapes";
 import { countSlot, type Sums } from "@/numbers/shape";
 import type { Row } from "@/stores/slots";
 import type { Fact } from "@/thread/crew";
+import type { Gone } from "@/thread/gone";
 import type { Ask, HostHears, HostSays } from "@/thread/harness";
 import type { Grown } from "@/thread/hint";
 import type { Later, Line, Thread } from "@/thread/shapes";
@@ -86,6 +87,8 @@ const findSlot = tag<Op<Promise<readonly Row[]>, { project?: string | undefined 
 });
 
 const agentsSlot = tag<Op<Promise<string[]>, { project: string }>>({ label: "link.agents" });
+
+const goneSlot = tag<Op<Promise<Gone>, void>>({ label: "link.gone" });
 
 const offerSlot = tag<Op<Promise<readonly Offer[]>, { project: string }>>({ label: "link.offer" });
 
@@ -294,6 +297,18 @@ const offer = operation({
   },
 });
 
+/** The deleted threads of the projects that this machine may see. */
+const gone = operation({
+  label: "link.callGone",
+  input: asked,
+  depends: { maySee, gone: goneSlot.required },
+  run: async ({ maySee, gone }, { input: { host } }) => {
+    const { kept, ...all } = await gone.run();
+    const may = all.gone.filter(({ project }) => maySee.run({ input: { host, project } }));
+    return Response.json({ gone: may, kept });
+  },
+});
+
 /** An agent there goes on at a later time. */
 const later = operation({
   label: "link.callLater",
@@ -334,6 +349,7 @@ const calls: Readonly<Record<Call, Op<Promise<Response>, Asked>>> = {
   find,
   agents,
   offer,
+  gone,
   later,
   use,
 };
@@ -488,6 +504,7 @@ export const linkServer = capsule({
     agents: agentsSlot.required,
     /** The tools of other servers. */
     offer: offerSlot.required,
+    gone: goneSlot.required,
     later: laterSlot.required,
     use: useSlot.required,
     git: gitSlot.required,

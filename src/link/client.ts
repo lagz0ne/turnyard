@@ -18,6 +18,7 @@ import {
   laterAnswer,
   linesAnswer,
   LONG,
+  goneAnswer,
   nextAnswer,
   noAnswer,
   pressedAnswer,
@@ -111,7 +112,7 @@ const once = operation({
 
 /** These calls change nothing, so a second try can do no harm. The other ones are for their
  * callers, who know more. */
-const safe: readonly Call[] = ["read", "state", "find", "agents", "offer"];
+const safe: readonly Call[] = ["read", "state", "find", "agents", "offer", "gone"];
 
 const WAITS = [250, 500, 1000, 2000];
 
@@ -371,6 +372,12 @@ const offer = operation({
     offerAnswer.parse(await call.run({ input: { name: "offer", body: input } })).tools,
 });
 
+const gone = operation({
+  label: "linkClient.gone",
+  depends: { call },
+  run: async ({ call }) => goneAnswer.parse(await call.run({ input: { name: "gone", body: {} } })),
+});
+
 const later = operation({
   label: "linkClient.later",
   input: asks.later,
@@ -414,6 +421,7 @@ export const linkClient = capsule({
     find,
     agents,
     offer,
+    gone,
     later,
     use,
     paused,

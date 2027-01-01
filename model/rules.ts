@@ -64,6 +64,10 @@ type World = {
   restored: boolean;
   /** You heard that a push of this task went out after the backup. */
   asked: boolean[];
+  /** You can delete the thread so often. */
+  deletes: number;
+  /** It said yes to that. */
+  deleted: boolean;
   /** A line that the thread should not have. */
   bad: string;
 };
@@ -174,6 +178,7 @@ const say = (w: World, r: Rules, input: Input): Decision => {
 
   if (input.kind === "take") arrive(w, input.host, said.thread);
   w.thread = said.thread;
+  if (input.kind === "delete") w.deleted = true;
   if (said.task) w.ids.push(said.task);
   for (const line of said.lines) note(w, line);
   if (said.act) {
@@ -322,7 +327,7 @@ const next = (w: World, r: Rules): Next[] => {
         project: "p",
         agent: "a",
       } as const;
-      const know = (c: World) => void (c.sent[n] = true);
+      const know = (c: World) => void (c.sent[n] = !c.deleted);
       add(`page: task ${n}`, (c) => {
         say(c, r, send);
         know(c);
@@ -361,6 +366,11 @@ const next = (w: World, r: Rules): Next[] => {
       add("page: move it to the other machine", (c) => {
         c.moves--;
         say(c, r, { kind: "on", host });
+      });
+    }
+    if (w.deletes) {
+      tell("page", { kind: "delete", saves: [] }, (c, said) => {
+        if (said.kind === "step") c.deletes--;
       });
     }
     if (thread.paused) add("page: go on", (c) => void say(c, r, { kind: "go" }));
@@ -470,6 +480,8 @@ const next = (w: World, r: Rules): Next[] => {
 
 /** What must be true in each state. Written apart from the rules. */
 const holds: Record<string, (w: World) => boolean> = {
+  "a deleted thread stays deleted": (w) => !w.deleted || w.thread?.gone !== undefined,
+  "no agent works on a deleted thread": (w) => !w.deleted || !w.runs.some((run) => run.on),
   "never two agents on one thread": (w) => w.runs.filter((run) => run.on).length <= 1,
   "a sent task is kept": (w) => w.sent.every((yes, n) => !yes || w.ids.includes(`t${n}`)),
   "a task is there once": (w) => new Set(w.ids).size === w.ids.length,
@@ -483,8 +495,10 @@ const holds: Record<string, (w: World) => boolean> = {
     w.pushes.every((n, task) => n <= 1 || w.asked[task] === true),
 };
 
-const ended = (w: World) =>
-  w.over.length === w.work.length && !w.runs.length && !w.calls.length && w.sent.every(Boolean);
+const ended = (w: World) => {
+  if (w.runs.length || w.calls.length) return false;
+  return w.deleted || (w.over.length === w.work.length && w.sent.every(Boolean));
+};
 
 /** The same world with other numbers for its leases, its ids and its clock is the same world. */
 const small = (w: World): World => {
@@ -624,6 +638,7 @@ const world = (
   stops: number,
   moves = 0,
   backs = 0,
+  deletes = 0,
 ): World => ({
   work,
   rule,
@@ -643,6 +658,8 @@ const world = (
   stops,
   moves,
   backs,
+  deletes,
+  deleted: false,
   had: undefined,
   notes: [],
   quiet: 0,
@@ -740,6 +757,16 @@ const without: Record<string, Rules> = {
     in: world(one, "yes", 0, 0, 0, 1),
     notes: false,
   },
+  "a deleted thread leaves its name behind": {
+    ...base,
+    in: world(one, "yes", 1, 1, 0, 0, 1),
+    decide: (a) => {
+      if (!a.thread?.gone) return ask(a);
+      // With nothing left of it, nobody knows its tasks either.
+      const input = a.input.kind === "send" ? { ...a.input, had: false } : a.input;
+      return ask({ ...a, thread: undefined, input });
+    },
+  },
   "a task with a check needs one that passed": {
     ...base,
     in: world(proven, "yes", 0, 0),
@@ -796,6 +823,7 @@ const parts: Record<string, World> = {
     2,
   ),
   "a task with a check": world(proven, "yes", 1, 1),
+  "a thread that you delete": world(one, "yes", 1, 1, 0, 0, 1),
   "a backup that comes back": world(one, "yes", 0, 0, 0, 1),
   "a push, with more cuts": world(short, "yes", Number(flag("--cuts") ?? 2), 0),
 };

@@ -119,7 +119,8 @@ const describeSend = operation({
               agent: {
                 type: "string",
                 enum: agents,
-                description: "For a new thread. None: the same as you.",
+                description:
+                  "For a new thread. None: the same as you. `command` is no model: it runs your text as a shell command, and its words are the result.",
               },
             },
             required: ["text"],

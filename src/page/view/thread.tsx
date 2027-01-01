@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
-import { ArrowLeft, ChevronRight, CircleQuestionMark, Square } from "lucide-react";
+import { ArrowLeft, ChevronRight, CircleQuestionMark, Ellipsis, Square } from "lucide-react";
 
 import { api, board, type ThreadView } from "@/page/contract";
 import { groups, growing, hand, pages } from "@/page/hand";
@@ -374,6 +374,39 @@ function State({ state: { id, state, parent } }: { state: ThreadView }) {
   );
 }
 
+/** Deletes a thread that rests. It asks first: nobody can bring it back. */
+function Delete({ thread }: { thread: string }) {
+  const remove = useRun(api["thread.remove"]);
+  return (
+    <details className="delete">
+      <summary aria-label="More">
+        <Ellipsis aria-hidden="true" />
+      </summary>
+      <div>
+        <p>All words, files and saves of this thread go, for good.</p>
+        <button
+          type="button"
+          disabled={remove.isPending}
+          onClick={() => remove.run({ input: { thread } })}
+        >
+          Delete this thread
+        </button>
+        <Why said={remove.data} error={remove.error} />
+      </div>
+    </details>
+  );
+}
+
+/** The right side of the name: what the thread does, and how you delete it. */
+function Side({ state }: { state: ThreadView }) {
+  return (
+    <div className="side">
+      <State state={state} />
+      {["rests", "stopped"].includes(state.state) ? <Delete thread={state.id} /> : null}
+    </div>
+  );
+}
+
 /** What you can do in this thread. */
 function Hands({ state }: { state: ThreadView }) {
   const { id, question, waiting } = state;
@@ -396,7 +429,7 @@ export function Thread({ thread }: { thread: string }) {
       <header>
         <Back thread={thread} />
         <h1>{state?.title ?? thread}</h1>
-        {state ? <State state={state} /> : null}
+        {state ? <Side state={state} /> : null}
       </header>
       {gone ? (
         <main>

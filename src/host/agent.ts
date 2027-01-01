@@ -48,7 +48,13 @@ export type Said =
   | { readonly kind: "want"; readonly call: Call }
   // After one of these it does not work any more.
   | { readonly kind: "ask"; readonly ask: string; readonly choices: string[] }
-  | { readonly kind: "fault"; readonly why: string; readonly again?: number }
+  /** `asks`: another try would give the same, so a person is asked at once. */
+  | {
+      readonly kind: "fault";
+      readonly why: string;
+      readonly again?: number;
+      readonly asks?: boolean;
+    }
   /** `point` is the place in its session where a branch can start. */
   | { readonly kind: "end"; readonly text: string; readonly point?: string | undefined };
 

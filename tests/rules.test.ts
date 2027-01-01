@@ -345,6 +345,54 @@ test("another machine gets it with its next run, from its last save", async () =
   });
 });
 
+test("a thread goes only when it rests, and its name stays", async () => {
+  const { say, send, write, take, state } = await makeThread();
+  const gone = { kind: "delete", saves: ["f1"] } as const;
+  send("t1");
+  expect(say(gone)).toEqual({ kind: "no", why: '"a" has tasks. Stop it first.' });
+  take();
+  expect(say(gone)).toEqual({ kind: "no", why: '"a" works now. Stop it first.' });
+  write(give("all"));
+  write({ kind: "end", text: "Later." });
+  say({ kind: "stopped", lease: 1 });
+  expect(say(gone)).toEqual({ kind: "no", why: 'Other threads still work for "a".' });
+  for (const child of ["a.1", "a.2"]) say(ended(child));
+  say({ kind: "stop" });
+
+  // What waits in a stopped thread goes too.
+  expect(say(gone)).toMatchObject({ kind: "step", lines: [], tell: true, wipe: true });
+  expect(state()).toMatchObject({ title: "", waiting: [], gone: { saves: ["f1"] } });
+  expect(say(gone)).toEqual({ kind: "same" });
+  for (const input of [{ kind: "look" }, { kind: "go" }] as const) {
+    expect(say(input)).toEqual({
+      kind: "no",
+      why: '"a" is deleted. Give a new thread another name.',
+    });
+  }
+});
+
+test("a thread stays while the one that gave it work waits for the result", async () => {
+  const { say, send, take, write } = await makeThread();
+  const order = { thread: "p", task: "p e1", depth: 1 };
+
+  say({
+    kind: "send",
+    task: { id: "p e1", by: "p", text: "x", how: "next", at: 1 },
+    had: false,
+    project: "home",
+    agent: "script",
+    order,
+  });
+  take();
+  write({ kind: "end", text: "Done." });
+  say({ kind: "stopped", lease: 1 });
+  const gone = { kind: "delete", saves: [] } as const;
+  expect(say(gone)).toEqual({ kind: "no", why: '"p" still waits for the result of "a".' });
+  say({ kind: "told", task: "p e1" });
+  expect(say(gone)).toMatchObject({ kind: "step" });
+  expect(send("t2").kind).toBe("no");
+});
+
 const give = (back: "all" | "each" | "no"): Word => {
   const tasks = [{ text: "x" }, { text: "y" }];
   return { kind: "want", call: { name: "send", input: "2 tasks", share: { tasks, back } } };
@@ -425,5 +473,17 @@ test("a result of a check counts only for a task that has one", async () => {
   expect(write({ kind: "checked", run: "bun test", text: "", passed: true })).toEqual({
     kind: "no",
     why: "This task has no check now.",
+  });
+});
+
+test("a fault that another try cannot change asks at once", async () => {
+  const { send, take, write, state } = await makeThread();
+  send("t1");
+  take();
+  write({ kind: "fault", why: "It ended with 1: false", asks: true });
+  expect(state()?.question).toMatchObject({
+    about: "tries",
+    ask: "It ended with 1: false",
+    choices: ["try again", "skip"],
   });
 });

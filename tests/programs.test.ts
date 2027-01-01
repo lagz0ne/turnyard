@@ -1,4 +1,6 @@
 import { createHmac } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 
 import { makeTestClock } from "@tinkered/core/testing";
 import { afterEach, describe, expect, test } from "vite-plus/test";
@@ -154,6 +156,23 @@ describe("a webhook", () => {
       { type: "thread.question", data: { thread: "a", ask: "Which?", choices: ["blue", "red"] } },
       { type: "task.end", data: { thread: "a", end: "done" } },
     ]);
+  });
+
+  test("ends with its thread", async () => {
+    const { line, home, pass, follow } = await makeFollowed();
+    await line(["send", "a", "say Hi", "--wait"]);
+    const id = await follow();
+
+    const kept = () => readFile(join(home, "webhooks.json"), "utf8");
+    expect(await kept()).toContain(id);
+
+    await line(["delete", "a", "--yes"]);
+    await expect
+      .poll(async () => {
+        pass(60_000);
+        return kept();
+      })
+      .not.toContain(id);
   });
 
   test("can want only the end, and also of what came before it", async () => {

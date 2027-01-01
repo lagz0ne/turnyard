@@ -123,7 +123,7 @@ const threads = resource({
       const rows = await db`SELECT 1 FROM turnyard.tasks WHERE thread = ${id} AND id = ${task}`;
       return rows.length > 0;
     },
-    commit: async ({ thread, lines, tell, busy, task }) => {
+    commit: async ({ thread, lines, tell, busy, task, wipe = false }) => {
       const { id, rev } = thread;
       const state = JSON.stringify(thread);
       const told = tell ? rev : 0;
@@ -142,7 +142,9 @@ const threads = resource({
         said AS (INSERT INTO turnyard.lines SELECT step.id, one.n, one.at, one.body
           FROM step, json_to_recordset(${said}::text::json) AS one (n int, at bigint, body text)),
         known AS (INSERT INTO turnyard.tasks SELECT step.id, ${task ?? null}::text FROM step
-          WHERE ${task !== undefined})
+          WHERE ${task !== undefined}),
+        no_lines AS (DELETE FROM turnyard.lines WHERE ${wipe} AND thread IN (SELECT id FROM step)),
+        no_tasks AS (DELETE FROM turnyard.tasks WHERE ${wipe} AND thread IN (SELECT id FROM step))
         SELECT id FROM step`;
       if (!rows.length) return false;
 
@@ -263,6 +265,11 @@ const list = resource({
               WHERE ${project ?? null}::text IS NULL OR project = ${project ?? null}::text
               ORDER BY at DESC`
           : await db`SELECT shows FROM turnyard.list WHERE id = ${id}`;
+      const all = showsRows.parse(rows).map(({ shows }) => rowShape.parse(JSON.parse(shows)));
+      return all.filter(({ state }) => state !== "gone");
+    },
+    gone: async () => {
+      const rows = await db`SELECT shows FROM turnyard.list WHERE shows::json->>'state' = 'gone'`;
       return showsRows.parse(rows).map(({ shows }) => rowShape.parse(JSON.parse(shows)));
     },
   }),

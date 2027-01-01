@@ -112,6 +112,23 @@ const family = async (page: Page, press: (name: string) => Promise<void>) => {
   await look(page, "results");
 };
 
+/** You delete a thread that rests, and it is not in the list any more. */
+const deleted = async (page: Page, press: (name: string) => Promise<void>) => {
+  await page.goto(`${url}/t/team`);
+  const text = page.getByText("go, for good.");
+  must(!(await text.isVisible()), "the page asks before it deletes");
+  await page.getByLabel("More").click();
+  await text.waitFor();
+  await look(page, "delete");
+  await press("Delete this thread");
+  await page.getByText('There is no thread "team".').waitFor();
+  await look(page, "deleted");
+
+  await page.getByLabel("All threads").click();
+  await page.getByRole("region", { name: "rests" }).waitFor();
+  must((await page.locator('a[href="/t/team"]').count()) === 0, "the list without it");
+};
+
 /** You change who pays for a thread of a real agent. Its task is for a later year. */
 const payers = async (page: Page) => {
   const task = ["--project", "shop", "--agent", "claude", "--at", "2099-01-01T02:00:00"];
@@ -414,6 +431,7 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   await family(page, press);
   await drawn(page, press);
   await planned(page);
+  await deleted(page, press);
 };
 
 if (pictures) await mkdir(pictures, { recursive: true });

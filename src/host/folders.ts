@@ -9,6 +9,7 @@ import { z } from "zod/mini";
 
 import type { Thread } from "@/thread/shapes";
 
+import { dirOf } from "./names";
 import type { Once, Work } from "./runner";
 
 // Each thread has its own folder, so two agents never write in one place. A folder is a small Git
@@ -135,17 +136,6 @@ const nameOf = operation({
 });
 
 const placeIn = { thread: z.custom<Thread>(), repo: z.optional(z.string()) };
-
-/** The name of a folder. A thread can have any name, also "..". After each move it gets a new one, so
- * a thread that comes back does not find its old files. */
-const dirOf = operation({
-  label: "folders.dirOf",
-  input: z.object({ id: z.string(), moves: z.optional(z.number()) }),
-  run: (_, { input: { id, moves } }) => {
-    const name = encodeURIComponent(id).replaceAll(".", "%2E");
-    return moves === undefined ? name : `${name}+${moves}`;
-  },
-});
 
 const hashOf = operation({
   label: "folders.hashOf",

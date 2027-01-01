@@ -5,6 +5,7 @@ import { offerShape } from "@/mediator/shapes";
 import { sumsShape } from "@/numbers/shape";
 import { rowShape } from "@/stores/slots";
 import { factShape } from "@/thread/crew";
+import { goneShape } from "@/thread/gone";
 import { askShape } from "@/thread/harness";
 import { grownShape } from "@/thread/hint";
 import { laterShape, lineShape, savedShape, threadShape, wordShape } from "@/thread/shapes";
@@ -61,6 +62,7 @@ export const asks = {
   find: z.object({ project: z.string() }),
   agents: z.object({ project: z.string() }),
   offer: z.object({ project: z.string() }),
+  gone: z.object({}),
   later: laterShape,
   use: z.object({
     project: z.string(),
@@ -103,6 +105,9 @@ export const findAnswer = z.object({ rows: z.array(rowShape) });
 export const agentsAnswer = z.object({ agents: z.array(z.string()) });
 
 export const offerAnswer = z.object({ tools: z.array(offerShape) });
+
+/** The threads that you deleted, for the files that this machine has of them. */
+export const goneAnswer = goneShape;
 
 export const pressedAnswer = z.object({ press: z.number() });
 

@@ -13,6 +13,7 @@ import { kit } from "@/agents/claude/kit";
 import { codex } from "@/agents/codex";
 import { codexPlan } from "@/agents/codex/plan";
 import { codexProgram } from "@/agents/codex/program";
+import { command } from "@/agents/command";
 import { npm } from "@/agents/npm";
 import { push } from "@/agents/push";
 import { script } from "@/agents/script";
@@ -22,6 +23,7 @@ import { accounts } from "@/host/accounts";
 import { bases } from "@/host/bases";
 import { boxes } from "@/host/boxes";
 import { bwrap } from "@/host/bwrap";
+import { clear } from "@/host/clear";
 import { copies } from "@/host/copies";
 import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
@@ -135,7 +137,7 @@ await run(async ({ env, stdout, signal }) => {
     all: settings.data.agents,
     which: (name) => Bun.which(name, { PATH }),
   });
-  const known = ["claude", "codex", "script", ...Object.keys(settings.data.agents)];
+  const known = ["claude", "codex", "script", "command", ...Object.keys(settings.data.agents)];
   const error = `TURNYARD_AGENT: there is no agent "${agent}". There is: ${known.join(", ")}.`;
   z.enum(known, { error }).parse(agent);
 
@@ -198,7 +200,7 @@ await run(async ({ env, stdout, signal }) => {
     paused: held.accounts,
     project: work.find,
     list: work.list,
-    free: ["script"],
+    free: ["script", "command"],
     guest: mine.find,
     guests: mine.list,
     signIn: signIns.read,
@@ -319,11 +321,12 @@ await run(async ({ env, stdout, signal }) => {
     box: inside.open,
     listen: wanted.listenAsk,
   });
+  const plain = command({ run: inside.bare });
   const box = host({
     name,
     places,
     offers: payer.offers,
-    agents: [player.work, coder.work, other.work, third.work],
+    agents: [player.work, coder.work, other.work, third.work, plain.work],
     save: between.save,
     bring: between.bring,
     give: added.give,
@@ -441,6 +444,7 @@ await run(async ({ env, stdout, signal }) => {
   const table = desk({
     send: core.send,
     tell: core.tell,
+    remove: core.remove,
     state: core.state,
     find: core.find,
     read: core.read,
@@ -477,6 +481,7 @@ await run(async ({ env, stdout, signal }) => {
         "thread.send": table.send,
         "thread.tell": table.tell,
         "thread.pick": table.pick,
+        "thread.remove": table.remove,
         "yard.see": table.seeYard,
         "yard.turn": table.turnPause,
         "phone.here": ringer.here,
@@ -522,6 +527,7 @@ await run(async ({ env, stdout, signal }) => {
     removeFollow: hooks.remove,
     send: core.send,
     tell: core.tell,
+    remove: core.remove,
     state: core.state,
     find: core.find,
     alarms: wrong.all,
@@ -541,6 +547,14 @@ await run(async ({ env, stdout, signal }) => {
     invite: doors.invite,
     phones: doors.list,
     forget: doors.forget,
+  });
+  const cleaner = clear({
+    home,
+    gone: core.gone,
+    git: place.git,
+    volume: tool.dropVolume,
+    objects,
+    pull: shared.pull,
   });
   const gitDoor = linkGit({
     home,
@@ -568,6 +582,7 @@ await run(async ({ env, stdout, signal }) => {
     state: core.state,
     find: core.find,
     agents: core.agents,
+    gone: core.gone,
     offer: others.offer,
     later: core.later,
     use: others.use,
@@ -648,6 +663,7 @@ await run(async ({ env, stdout, signal }) => {
       added,
       ground,
       shared,
+      cleaner,
       between,
       wanted,
       origin,
@@ -669,6 +685,7 @@ await run(async ({ env, stdout, signal }) => {
       other,
       mine,
       third,
+      plain,
       box,
       looker,
       keeper,

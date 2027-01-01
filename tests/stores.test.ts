@@ -311,6 +311,27 @@ describe.each(backends)("%s", (_, fresh) => {
 
     expect(await list.find({ project: "shop" })).toEqual([row("b", 1, 30), row("a", 2, 20)]);
     expect(await list.find({})).toHaveLength(3);
+
+    await list.put({ ...row("a", 3, 50), state: "gone" });
+    await list.put(row("a", 2, 20));
+    expect((await list.find({})).map(({ id }) => id)).toEqual(["c", "b"]);
+    expect(await list.find({ id: "a" })).toEqual([]);
+    expect(await list.gone()).toEqual([{ ...row("a", 3, 50), state: "gone" }]);
+  });
+
+  test("the lines and tasks of a deleted thread go in the same step", async () => {
+    const { threads } = await (await fresh())();
+    await threads.commit(commit("a", 1, { lines: [text(1)], task: "t1" }));
+    await threads.commit(commit("b", 1, { lines: [text(1)], task: "t1" }));
+    expect(await threads.commit(commit("a", 1, { wipe: true }))).toBe(false);
+    expect(await threads.read({ id: "a", after: 0, most: 9 })).toHaveLength(1);
+
+    expect(await threads.commit(commit("a", 2, { wipe: true }))).toBe(true);
+    expect(await threads.read({ id: "a", after: 0, most: 9 })).toEqual([]);
+    expect(await threads.has({ id: "a", task: "t1" })).toBe(false);
+    expect(await threads.load("a")).toEqual(thread("a", 2));
+    expect(await threads.read({ id: "b", after: 0, most: 9 })).toHaveLength(1);
+    expect(await threads.has({ id: "b", task: "t1" })).toBe(true);
   });
 });
 

@@ -65,9 +65,10 @@ const failed = operation({
     now: z.number(),
     why: z.string(),
     again: z.optional(z.number()),
+    asks: z.optional(z.boolean()),
   }),
   depends: { free, ask, step },
-  run: ({ free, ask, step }, { input: { thread, now, why, again = 0 } }): Step => {
+  run: ({ free, ask, step }, { input: { thread, now, why, again = 0, asks } }): Step => {
     const { turn } = thread;
     const rest = free.run({ input: { thread } });
     if (!turn) return step.run({ input: { thread: rest, now } });
@@ -75,14 +76,14 @@ const failed = operation({
     const tries = turn.tries + 1;
     const next = { ...rest, turn: { ...turn, tries } };
     const fault: Body = { kind: "fault", why, tries };
-    if (tries >= TRIES) {
+    if (asks || tries >= TRIES) {
       return ask.run({
         input: {
           thread: next,
           now,
           question: {
             about: "tries",
-            ask: `It failed ${tries} times. ${why}`,
+            ask: asks ? why : `It failed ${tries} times. ${why}`,
             choices: ["try again", "skip"],
           },
           before: fault,
@@ -465,7 +466,7 @@ const word = operation({
           },
         });
       case "fault":
-        return failed.run({ input: { thread, now, why: word.why, again: word.again } });
+        return failed.run({ input: { thread, now, ...word } });
       case "end":
         return end.run({ input: { thread, now, word } });
     }

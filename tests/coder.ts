@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { chmod, copyFile, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as rest } from "node:timers/promises";
 
 import { makeHouse } from "./house";
 import { makeModel } from "./model";
@@ -52,6 +53,17 @@ export const begin = async (options: Options = {}) => {
     house.line(["send", thread, `script: ${script}`, "--wait", ...flags]);
   const answer = (thread: string, value: string) => house.line(["answer", thread, value, "--wait"]);
   return { model, house, folder, send, answer };
+};
+
+/** The time of a server, which the test can move on. */
+export const makeLate = () => {
+  let more = 0;
+  const clock = {
+    currentTimeMillis: () => Date.now() + more,
+    currentTimeNanos: () => BigInt(Date.now() + more) * 1_000_000n,
+    sleep: (ms: number, signal?: AbortSignal) => rest(ms, undefined, { signal }),
+  };
+  return { clock, pass: (ms: number) => (more += ms) };
 };
 
 type House = Awaited<ReturnType<typeof makeHouse>>;

@@ -61,6 +61,10 @@ const sendSlot = tag<Op<Promise<Changed>, Sent>>({ label: "desk.send" });
 
 const tellSlot = tag<Op<Promise<Changed>, { thread: string; said: Told }>>({ label: "desk.tell" });
 
+const removeSlot = tag<Op<Promise<Changed>, { thread: string; by: string }>>({
+  label: "desk.remove",
+});
+
 const stateSlot = tag<Op<Promise<Thread | undefined>, { thread: string }>>({ label: "desk.state" });
 
 const findSlot = tag<Op<Promise<readonly Row[]>, { id?: string | undefined }>>({
@@ -276,6 +280,14 @@ const tell = operation({
   },
 });
 
+const remove = operation({
+  label: "desk.removeThread",
+  input: api["thread.remove"].input,
+  depends: { remove: removeSlot.required, viewer: viewer.required, said },
+  run: async ({ remove, viewer, said }, { input: { thread } }) =>
+    said.run({ input: await remove.run({ input: { thread, by: viewer.name } }) }),
+});
+
 /** The part that somebody used. None: there is no such part in this line. */
 const partIn = operation({
   label: "desk.partIn",
@@ -466,6 +478,7 @@ export const desk = capsule({
   config: {
     send: sendSlot.required,
     tell: tellSlot.required,
+    remove: removeSlot.required,
     state: stateSlot.required,
     find: findSlot.required,
     read: readSlot.required,
@@ -486,6 +499,7 @@ export const desk = capsule({
     turn: turnSlot.required,
   },
   exports: {
+    remove,
     signedIn,
     loadRows,
     loadThreads,

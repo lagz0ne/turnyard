@@ -9,7 +9,7 @@ import { coders } from "./accounts";
 // file `turnyard.json` of a machine names them, so a server cannot name a file of another machine.
 
 /** These names are ours. */
-const OURS = [...coders, "script"];
+const OURS = [...coders, "script", "command"];
 
 export const guestShape = z.strictObject({
   /** Its program, a path or a name, and what it needs to speak ACP: `["opencode", "acp"]`. It must

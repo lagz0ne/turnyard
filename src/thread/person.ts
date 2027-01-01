@@ -502,3 +502,41 @@ export const on = operation({
     return step.run({ input: { thread: { ...thread, ...place, notBefore: undefined }, now } });
   },
 });
+
+/** Why a thread cannot go now. */
+const stays = operation({
+  label: "thread.stays",
+  input: z.object({ thread: z.custom<Thread>() }),
+  depends: { awaits, ordersOf },
+  run: ({ awaits, ordersOf }, { input: { thread } }): string | undefined => {
+    const { id, turn, lease } = thread;
+    if (turn || lease.host !== undefined) return `"${id}" works now. Stop it first.`;
+    if (thread.waiting.length && !thread.paused) return `"${id}" has tasks. Stop it first.`;
+    if (awaits.run({ input: { thread } })) return `Other threads still work for "${id}".`;
+
+    const order = ordersOf.run({ input: { thread } }).find(({ told }) => !told);
+    return order && `"${order.thread}" still waits for the result of "${id}".`;
+  },
+});
+
+/** The thread goes. Its name stays: a late word of a machine must not make it new. */
+export const remove = operation({
+  label: "thread.remove",
+  input: z.object({ ...given, input: z.custom<InputOf<"delete">>() }),
+  depends: { stays },
+  run: ({ stays }, { input: { thread, input } }): Step | No => {
+    const why = stays.run({ input: { thread } });
+    if (why !== undefined) return { kind: "no", why };
+
+    const { id, rev, project, agent, lease, moved, last } = thread;
+    const left = { id, rev: rev + 1, project, agent, lease, moved, last };
+    const gone = { saves: [...input.saves] };
+    return {
+      kind: "step",
+      thread: { ...left, title: "", waiting: [], paused: false, gone },
+      lines: [],
+      tell: true,
+      wipe: true,
+    };
+  },
+});

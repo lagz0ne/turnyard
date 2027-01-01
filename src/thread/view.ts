@@ -124,6 +124,7 @@ export const rowOf = operation({
     const { id, rev, title, project, agent } = thread;
     const row = { id, rev, title, project, agent, at: now };
 
+    if (thread.gone) return { ...row, state: "gone" };
     if (thread.question) return { ...row, state: "needs you" };
     const rests = atRest.run({ input: { thread } }) && !awaits.run({ input: { thread } });
     if (rests) return { ...row, state: "rests" };

@@ -229,15 +229,32 @@ const tellAll = operation({
   },
 });
 
+/** The webhooks of a deleted thread end. */
+const dropGone = operation({
+  label: "webhooks.dropGone",
+  input: z.object({ threads: z.array(z.string()) }),
+  depends: { state: stateSlot.required, changeHooks },
+  run: async ({ state, changeHooks }, { input: { threads } }) => {
+    for (const thread of new Set(threads)) {
+      // A new thread can be missing in the list for a moment.
+      if (await state.run({ input: { thread } })) continue;
+      const change = (hooks: readonly Hook[]) => hooks.filter((hook) => hook.thread !== thread);
+      await changeHooks.run({ input: { change } });
+    }
+  },
+});
+
 /** One round. It answers how long the next one can wait. */
 const round = operation({
   label: "webhooks.round",
-  depends: { readHooks, isAlone, find: findSlot.required, looked, tellAll },
-  run: async ({ readHooks, isAlone, find, looked, tellAll }, { clock, signal }) => {
+  depends: { readHooks, isAlone, find: findSlot.required, looked, tellAll, dropGone },
+  run: async ({ readHooks, isAlone, find, looked, tellAll, dropGone }, { clock, signal }) => {
     const hooks = (await readHooks.run()).filter(({ off }) => !off);
     if (!hooks.length || !(await isAlone.run({ input: { work: "webhooks" } }))) return AGAIN;
 
     const revs = new Map((await find.run({ input: {} })).map(({ id, rev }) => [id, rev]));
+    const threads = hooks.map(({ thread }) => thread).filter((thread) => !revs.has(thread));
+    await dropGone.run({ input: { threads } });
     const now = clock.currentTimeMillis();
     await Promise.all(
       hooks.map(async (hook) => {

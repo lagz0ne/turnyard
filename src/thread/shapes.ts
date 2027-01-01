@@ -439,6 +439,9 @@ export const threadShape = z.object({
   notBefore: z.optional(z.number()),
   /** The number of the last line. */
   last: z.number(),
+  /** You deleted it. Only its name is here, so that nobody gets it again, and the commits that each
+   * machine must still remove. */
+  gone: z.optional(z.object({ saves: z.array(z.string()) })),
 });
 
 export type Thread = z.infer<typeof threadShape>;
@@ -472,7 +475,13 @@ export const wordShape = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("want"), call: callShape }),
   // The host stops the agent first, and then says one of these.
   z.object({ kind: z.literal("ask"), ask: z.string(), choices: z.array(z.string()) }),
-  z.object({ kind: z.literal("fault"), why: z.string(), again: z.optional(z.number()) }),
+  z.object({
+    kind: z.literal("fault"),
+    why: z.string(),
+    again: z.optional(z.number()),
+    /** Another try by itself has no sense. */
+    asks: z.optional(z.boolean()),
+  }),
   z.object({ kind: z.literal("end"), text: z.string(), point: z.optional(z.string()) }),
 ]);
 
@@ -517,6 +526,8 @@ export type Input =
   /** Before that task. None: at the end. */
   | { readonly kind: "move"; readonly task: string; readonly before?: string }
   | { readonly kind: "drop"; readonly task: string }
+  /** The thread goes, with all its lines. `saves`: the files that you gave it, and its pushes. */
+  | { readonly kind: "delete"; readonly saves: readonly string[] }
   /** This account pays, from the next run on. */
   | { readonly kind: "use"; readonly account: string }
   /** This machine works on it, from the next run on. */
@@ -566,6 +577,8 @@ export type Step = {
   readonly tell: boolean;
   /** A task that is new. */
   readonly task?: string;
+  /** All lines and tasks from before go. */
+  readonly wipe?: true;
   /** The server that wrote this step makes this call, once. */
   readonly act?: Effect;
 };

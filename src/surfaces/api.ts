@@ -59,6 +59,10 @@ const recordsSlot = tag<Op<Promise<readonly Recorded[]>, { days: number }>>({
 
 const numbersSlot = tag<Op<Promise<Sums>, { days: number }>>({ label: "api.numbers" });
 
+const removeSlot = tag<Op<Promise<Changed>, { thread: string; by: string }>>({
+  label: "api.remove",
+});
+
 const readSlot = tag<
   Op<Promise<readonly Line[]>, { thread: string; after: number; most?: number | undefined }>
 >({ label: "api.read" });
@@ -236,6 +240,17 @@ const stop = operation({
   input: asked,
   depends: { say },
   run: ({ say }, { input }) => say.run({ input: { kind: "stop", asked: input } }),
+});
+
+/** All of it goes, for good. */
+const removeThread = operation({
+  label: "api.removeThread",
+  input: asked,
+  depends: { remove: removeSlot.required, changed },
+  run: async ({ remove, changed }, { input: { at } }) => {
+    const got = await remove.run({ input: { thread: at.thread ?? "", by: "you" } });
+    return changed.run({ input: { got } });
+  },
 });
 
 const go = operation({
@@ -621,6 +636,7 @@ type Route = Op<Response | Promise<Response>, Asked>;
 const routes: readonly (readonly [need: Need, method: string, path: string, op: Route])[] = [
   ["read", "GET", "/threads", list],
   ["read", "GET", "/threads/:thread", show],
+  ["own", "DELETE", "/threads/:thread", removeThread],
   ["read", "GET", "/threads/:thread/lines", lines],
   ["read", "GET", "/threads/:thread/why", why],
   ["send", "POST", "/threads/:thread/tasks", send],
@@ -721,6 +737,7 @@ export const api = capsule({
     removeFollow: removeFollowSlot.required,
     send: sendSlot.required,
     tell: tellSlot.required,
+    remove: removeSlot.required,
     state: stateSlot.required,
     find: findSlot.required,
     alarms: alarmsSlot.required,

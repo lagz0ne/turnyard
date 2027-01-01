@@ -10,6 +10,7 @@ import { limitsSlot, listSlot, liveSlot, queueSlot, threadsSlot, timersSlot } fr
 
 import { type Acted, actSlot, calls, change, type Changed, noteSlot } from "./change";
 import { ear, heardHost, heardLook, heardOf, offerShape } from "./crew";
+import { gone, remove } from "./gone";
 import { ALL, grownShape, hintShape, tellAll } from "./hint";
 import {
   agentsOf,
@@ -114,7 +115,7 @@ const originOf = operation({
   run: async ({ threads, closeOf, homeOf }, { input: { branch } }): Promise<Start | No> => {
     const { thread: id, after } = branch;
     const from = await threads.load(id);
-    if (!from) return { kind: "no", why: `There is no thread "${id}".` };
+    if (!from || from.gone) return { kind: "no", why: `There is no thread "${id}".` };
 
     const close = await closeOf.run({ input: { thread: id, task: after } });
     if (!close) {
@@ -183,7 +184,7 @@ const fromOf = operation({
   ): Promise<No | { readonly kind: "from"; readonly from: NonNullable<Task["from"]> }> => {
     const { thread: other, saves } = await savedThread.run({ input: { id: take } });
 
-    if (!other) return { kind: "no", why: `There is no thread "${take}".` };
+    if (!other || other.gone) return { kind: "no", why: `There is no thread "${take}".` };
     if (other.project !== project) {
       return { kind: "no", why: `"${take}" is in the project "${other.project}".` };
     }
@@ -214,7 +215,8 @@ const placeOf = operation({
   input: z.object({ thread: z.string(), on: z.string(), start: z.custom<Start>() }),
   depends: { threads: threadsSlot.required, outOf },
   run: async ({ threads, outOf }, { input: { thread, on, start } }): Promise<Start | No> => {
-    if (await threads.load(thread)) {
+    const had = await threads.load(thread);
+    if (had && !had.gone) {
       const why = `"${thread}" is there already. To move it: turnyard use ${thread} --on ${on}`;
       return { kind: "no", why };
     }
@@ -619,7 +621,10 @@ export const state = operation({
   label: "harness.state",
   input: z.object({ thread: z.string() }),
   depends: { threads: threadsSlot.required },
-  run: ({ threads }, { input: { thread } }) => threads.load(thread),
+  run: async ({ threads }, { input: { thread: id } }) => {
+    const thread = await threads.load(id);
+    return thread?.gone ? undefined : thread;
+  },
 });
 
 export const find = operation({
@@ -805,6 +810,8 @@ export const harness = capsule({
     find,
     follow,
     why,
+    remove,
+    gone,
     next,
     wait,
     grow,

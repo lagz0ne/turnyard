@@ -82,6 +82,7 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
   turnyard edit <thread> <task> <words>
   turnyard move <thread> <task> [--before <task>]
   turnyard drop <thread> <task>
+  turnyard delete <thread> --yes       all of it goes, for good: its words, files and saves
 
   --json prints the answer of the server as it is.
   Exit codes: 0 done, 1 a fault, 2 wrong words, 10 it needs you.
@@ -1253,6 +1254,27 @@ const drop = operation({
   },
 });
 
+/** With no `--yes`, it only says what goes. */
+const deleteOne = operation({
+  label: "cli.delete",
+  input: words,
+  depends: { simple, print },
+  run: async ({ simple, print }, { input: words }) => {
+    const [thread = ""] = words.args;
+    if (!words.flags.yes) {
+      const text = [
+        `All words, files and saves of ${thread} go, for good.`,
+        "What it pushed to a repository stays there.",
+        `  turnyard delete ${thread} --yes`,
+      ].join("\n");
+      print.run({ input: { text } });
+      return NEEDS_YOU;
+    }
+    const done = `${thread} is deleted. Its files go in some minutes.`;
+    return simple.run({ input: { words, method: "DELETE", parts: ["threads", thread], done } });
+  },
+});
+
 const text = { type: "string" } as const;
 const yes = { type: "boolean" } as const;
 const json = yes;
@@ -1299,6 +1321,7 @@ const commands = {
   edit: { least: 3, options: { json } },
   move: { least: 2, options: { before: text, json } },
   drop: { least: 2, options: { json } },
+  delete: { least: 1, options: { yes, json } },
 } as const;
 
 const names = z.enum([
@@ -1324,6 +1347,7 @@ const names = z.enum([
   "edit",
   "move",
   "drop",
+  "delete",
 ]);
 
 /** The words and flags of a command. None: they are wrong. */
@@ -1377,6 +1401,7 @@ const command = operation({
     edit,
     move,
     drop,
+    delete: deleteOne,
   },
   run: async ({ parsed, note, ...of }, { input }): Promise<number> => {
     const got = parsed.run({ input });

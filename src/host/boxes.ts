@@ -243,6 +243,64 @@ const open = operation({
   },
 });
 
+/** A command that is the agent. It works where the other agents work, with the same addresses, and no
+ * account. */
+const bare = operation({
+  label: "boxes.bare",
+  input: z.object({
+    thread: z.custom<Thread>(),
+    command: z.string(),
+    until: z.instanceof(AbortSignal),
+  }),
+  depends: {
+    door: door.required,
+    project: projectSlot.required,
+    place: placeSlot.required,
+    given: givenSlot.required,
+    way: waySlot.required,
+    launch: startSlot.required,
+    end: endSlot.required,
+    ready: readySlot.required,
+    proxyEnv,
+  },
+  run: async (deps, { input: { thread, command, until }, random }) => {
+    const { repo, hosts, image } = deps.project.run({ input: { name: thread.project } });
+    await deps.ready.run({ input: { image } });
+    const place = await deps.place.run({ input: { thread, repo, image, until } });
+    const given = await deps.given.run({ input: { thread: thread.id } });
+    const { pass, end: endPass } = await deps.way.run({ input: { hosts } });
+
+    const name = `turnyard-${random.uuid()}`;
+    const child = deps.launch.run({
+      input: {
+        launch: {
+          name,
+          image,
+          mounts: [
+            `${place.state}:/home/agent`,
+            `${deps.door}:/gate:ro`,
+            `${given}:/given:ro`,
+            ...place.reads.map((path) => `${path}:${path}:ro`),
+          ],
+          work: place.work,
+          env: { ...place.env, ...deps.proxyEnv.run({ input: { pass } }), HOME: "/home/agent" },
+          command: ["sh", "-c", ENTRY, "sh", "-c", `exec 2>&1\n${command}`],
+        },
+      },
+    });
+    let ending: Promise<void> | undefined;
+    const end = () => {
+      endPass();
+      until.removeEventListener("abort", stop);
+      return (ending ??= deps.end.run({ input: { name, child } }));
+    };
+    const stop = () => void end();
+    until.addEventListener("abort", stop, { once: true });
+    if (until.aborted) stop();
+    return { child, end };
+  },
+});
+
 /** Runs a command, and writes the end of its words and its exit code. */
 const PROVE = `timeout --kill-after=5 "$2" sh -c "$1" > /tmp/words 2>&1 < /dev/null
 code=$?
@@ -324,5 +382,5 @@ export const boxes = capsule({
     way: waySlot.required,
     once: onceSlot.required,
   },
-  exports: { open, check },
+  exports: { open, bare, check },
 });

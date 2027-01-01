@@ -340,6 +340,7 @@ test("a new thread can start with each agent that its project has an account for
     .poll(() => starts())
     .toEqual([
       { project: "home", agent: "script", accounts: [], machines: ["box"] },
+      { project: "home", agent: "command", accounts: [], machines: ["box"] },
       { project: "home", agent: "codex", accounts: ["work"], machines: ["box"] },
     ]);
 
@@ -413,6 +414,20 @@ test("a phone changes the account of a thread, and hears why not", async () => {
   expect(await use("other")).toMatchObject({ kind: "no" });
   await use("own");
   await expect.poll(() => state()?.account).toBe("own");
+});
+
+test("a phone deletes a thread that rests, and hears why not", async () => {
+  const { open, line } = await makeBoth();
+  await line(["send", "a", "ask Which? | red | blue; say Bye"]);
+  const phone = await open();
+  const list = openList(phone);
+  await expect.poll(list.shows).toEqual([["needs you", "a"]]);
+
+  const remove = () => phone.scope.run(api["thread.remove"], { input: { thread: "a" } });
+  expect(await remove()).toEqual({ kind: "no", why: '"a" works now. Stop it first.' });
+  await line(["answer", "a", "red", "--wait"]);
+  await expect.poll(remove).toEqual({ kind: "done" });
+  await expect.poll(list.shows).toEqual([]);
 });
 
 test("a phone moves a thread to another machine, and hears why not", async () => {

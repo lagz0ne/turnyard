@@ -92,6 +92,7 @@ api.phoneList value writes{}
 api.recordList value writes{}
 api.removeOneHost value writes{}
 api.removeOneKey value writes{}
+api.removeThread value writes{}
 api.resume value writes{page.paused}
 api.resume value writes{}
 api.say value writes{page.grows}
@@ -110,6 +111,7 @@ bases.make value writes{}
 bases.open value writes{}
 bases.tidy value writes{}
 bases.used value writes{}
+boxes.bare value writes{}
 boxes.check value writes{}
 boxes.gitEnv value writes{}
 boxes.open key writes{}
@@ -207,6 +209,15 @@ claude.startOf value writes{}
 claude.stopWorks value writes{}
 claude.wordId value writes{}
 claude.work value writes{}
+clear.dirs value writes{}
+clear.dirsOf value writes{}
+clear.freeLayer value writes{}
+clear.objects value writes{}
+clear.refsOf value writes{}
+clear.removeDir value writes{}
+clear.round value writes{}
+clear.shrink value writes{}
+clear.store value writes{}
 cli.addFile value writes{}
 cli.addHost value writes{}
 cli.addKey value writes{}
@@ -217,6 +228,7 @@ cli.branch value writes{}
 cli.call value writes{}
 cli.changes value writes{}
 cli.command value writes{}
+cli.delete value writes{}
 cli.doneTask value writes{}
 cli.drop value writes{}
 cli.edit value writes{}
@@ -309,6 +321,11 @@ codexProgram.install there writes{}
 codexProgram.load value writes{}
 codexProgram.look value writes{}
 codexProgram.parts value writes{}
+command.blockOf value writes{}
+command.doneBefore value writes{}
+command.play value writes{}
+command.playAll value writes{}
+command.work value writes{}
 copies.add value writes{}
 copies.folderOf value writes{}
 copies.git value writes{}
@@ -335,6 +352,8 @@ desk.partIn value writes{}
 desk.pick done writes{}
 desk.pick no writes{}
 desk.readRows value writes{}
+desk.removeThread done writes{}
+desk.removeThread no writes{}
 desk.said done writes{}
 desk.said no writes{}
 desk.seeAlarms value writes{page.alarms}
@@ -352,6 +371,7 @@ desk.turnPause value writes{page.paused}
 desk.wantMessages done writes{}
 desk.wantMessages no writes{}
 docker.command value writes{}
+docker.dropVolume value writes{}
 docker.end value writes{}
 docker.flags value writes{}
 docker.hear value writes{}
@@ -362,6 +382,7 @@ docker.removeOld value writes{}
 docker.start value writes{}
 docker.sweep value writes{}
 docker.version value writes{}
+docker.volumeOf value writes{}
 docker.workFlag value writes{}
 enter.join joined writes{}
 enter.join no writes{}
@@ -383,7 +404,6 @@ files.readOne value writes{}
 files.serve value writes{}
 files.show value writes{}
 files.takeIn value writes{}
-folders.dirOf value writes{}
 folders.fresh value writes{}
 folders.git value writes{}
 folders.has value writes{}
@@ -438,6 +458,13 @@ github.tasks value writes{}
 github.tasksApp value writes{}
 github.tasksMade value writes{}
 github.write value writes{}
+gone.commitOf value writes{}
+gone.needsOf value writes{}
+gone.pushOf value writes{}
+gone.readNeeds value writes{}
+gone.revsOf value writes{}
+gone.savesIn value writes{}
+gone.savesOf value writes{}
 guests.find value writes{}
 guests.list value writes{}
 guests.load value writes{}
@@ -488,6 +515,7 @@ harness.follow value writes{}
 harness.fromOf from writes{}
 harness.fromOf no writes{}
 harness.giveBack value writes{}
+harness.gone value writes{}
 harness.grow value writes{page.grows}
 harness.grow value writes{}
 harness.handOver value writes{}
@@ -524,6 +552,9 @@ harness.pressAll value writes{}
 harness.pressed value writes{}
 harness.read value writes{}
 harness.refusal value writes{}
+harness.remove no writes{}
+harness.remove same writes{}
+harness.remove step writes{}
 harness.ruleFor value writes{}
 harness.savedThread value writes{}
 harness.send no writes{}
@@ -557,9 +588,11 @@ harness.whyNotOn value writes{}
 harness.worksOn value writes{}
 harness.writeDown value writes{}
 harness.wrongIn value writes{}
+host.dirOf value writes{}
 host.past value writes{}
 host.run value writes{page.grows}
 host.run value writes{}
+host.signOf value writes{}
 hub.bringBoth value writes{}
 hub.carry value writes{}
 hub.openPlace value writes{}
@@ -597,6 +630,7 @@ lease.isMine value writes{}
 lease.open value writes{}
 lineText value writes{}
 lineText.checkedOf value writes{}
+lineText.closed value writes{}
 lineText.movedOf value writes{}
 lineText.plain value writes{}
 lineText.runOf value writes{}
@@ -607,6 +641,7 @@ link.callAgents value writes{}
 link.callCounted value writes{}
 link.callFind value writes{}
 link.callGit value writes{}
+link.callGone value writes{}
 link.callGrow value writes{page.grows}
 link.callGrow value writes{}
 link.callJoin value writes{}
@@ -644,6 +679,7 @@ linkClient.agents value writes{}
 linkClient.call value writes{}
 linkClient.counted value writes{}
 linkClient.find value writes{}
+linkClient.gone value writes{}
 linkClient.grow value writes{}
 linkClient.joinGrown value writes{}
 linkClient.later value writes{}
@@ -1021,6 +1057,8 @@ stores.openBell value writes{}
 stores.openFiles value writes{}
 stores.ownWord value writes{}
 stores.ringNear value writes{}
+thread.afterAll no writes{}
+thread.afterAll same writes{}
 thread.again value writes{}
 thread.answer no writes{}
 thread.answer same writes{}
@@ -1093,6 +1131,9 @@ thread.recall same writes{}
 thread.recall step writes{}
 thread.recallAll value writes{}
 thread.refusal value writes{}
+thread.remove no writes{}
+thread.remove step writes{}
+thread.remove value writes{}
 thread.resultOf value writes{}
 thread.resultsTask value writes{}
 thread.rowOf value writes{}
@@ -1102,6 +1143,7 @@ thread.send same writes{}
 thread.send step writes{}
 thread.send value writes{}
 thread.startShare step writes{}
+thread.stays value writes{}
 thread.step step writes{}
 thread.stop same writes{}
 thread.stop step writes{}
@@ -1170,6 +1212,7 @@ vault.carry value writes{}
 vault.codeOf value writes{}
 vault.commitsOf value writes{}
 vault.getOne value writes{}
+vault.inTurn value writes{}
 vault.mark value writes{}
 vault.nameOf value writes{}
 vault.pull value writes{}
@@ -1189,6 +1232,7 @@ webhooks.callHook gone writes{}
 webhooks.callHook later writes{}
 webhooks.callHook sent writes{}
 webhooks.changeHooks value writes{}
+webhooks.dropGone value writes{}
 webhooks.eventOf value writes{}
 webhooks.failedOnce value writes{}
 webhooks.list value writes{}

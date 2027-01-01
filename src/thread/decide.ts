@@ -12,12 +12,24 @@ import {
   newThread,
   on,
   recall,
+  remove,
   send,
   stop,
   told,
   use,
 } from "./person";
 import type { Decision, Input, Thread } from "./shapes";
+
+/** A deleted thread hears nothing any more. */
+const afterAll = operation({
+  label: "thread.afterAll",
+  input: z.object({ id: z.string(), input: z.custom<Input>() }),
+  run: (_, { input: { id, input } }) => {
+    // The answer to the first time got lost.
+    if (input.kind === "delete") return { kind: "same" } as const;
+    return { kind: "no", why: `"${id}" is deleted. Give a new thread another name.` } as const;
+  },
+});
 
 /**
  * One step of a thread: the state, what is said to it, and the time. It reads nothing else and
@@ -32,6 +44,7 @@ export const decide = operation({
     now: z.number(),
   }),
   depends: {
+    afterAll,
     newThread,
     send,
     answer,
@@ -40,6 +53,7 @@ export const decide = operation({
     edit,
     move,
     drop,
+    remove,
     use,
     on,
     take,
@@ -55,6 +69,7 @@ export const decide = operation({
     told,
   },
   run: (deps, { input: { id, thread: had, input, now } }): Decision => {
+    if (had?.gone) return deps.afterAll.run({ input: { id, input } });
     if (input.kind === "send") {
       const thread = had ?? deps.newThread.run({ input: { id, input } });
       return deps.send.run({ input: { thread, now, input } });
@@ -76,6 +91,8 @@ export const decide = operation({
         return deps.move.run({ input: { thread, now, input } });
       case "drop":
         return deps.drop.run({ input: { thread, now, input } });
+      case "delete":
+        return deps.remove.run({ input: { thread, now, input } });
       case "use":
         return deps.use.run({ input: { thread, now, input } });
       case "on":

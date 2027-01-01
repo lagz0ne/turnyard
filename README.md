@@ -358,6 +358,21 @@ turnyard hosts --look
 - **Subagents and background commands belong to the task.** You see each one start and end, and the steps of a subagent have its name in front. The task is done when they are done. What still runs ten minutes after the last words of the agent is stopped, and so is everything when the agent asks you something.
 - **Codex works alone:** it has no subagents here yet, and what still runs at its last words is stopped.
 
+## A plain command as the agent
+
+Some work needs no model, such as tests or a build. Then a command is the agent:
+
+```sh
+turnyard send checks-1 \
+  --agent command "bun run test"
+```
+
+- It runs in a container, in the folder of its thread, with the files that a new thread starts with. It costs no tokens and gets no account.
+- **The task is done when it ends with 0.** Its words are the answer, and they grow while it runs. The last 20,000 characters stay.
+- **When it ends with another number,** the thread asks you at once: try again, or skip. When its machine stops in the middle, it runs again from its start.
+- `turnyard take shop-1 checks-1 "bun run test"` tests the work of another thread. An agent can give such a task to a thread too.
+- It cannot push.
+
 ## Work on more than one machine
 
 One server has the queue, the threads and the settings. Each other machine runs agents for it. It calls the server, so it needs no open port. The server needs an address over HTTPS, as for your phone below.
@@ -590,26 +605,40 @@ turnyard branch shop-1 shop-3 \
 - Files that Git ignores are not in a save. The line of the save names them.
 - Threads of one project can read the saves of each other. Other projects cannot.
 
+## Delete a thread
+
+```sh
+turnyard delete shop-1 --yes
+```
+
+On the page, it is behind the three dots at the top of a thread.
+
+- **For good:** its words go at once. Its files and its saves go in some minutes, on each machine. A machine that is off does it when it comes back.
+- **Only a thread that rests, or that you stopped.** One that still works for another thread stays.
+- **Nobody gets its name again.** So a late word of it cannot make it new.
+- Files that another thread still starts from stay until that thread has its own.
+- What was pushed stays in your repository. A backup from before has the words, but not the files.
+
 ## Settings
 
-| Name                                                                   | What                                                                          | If you say nothing   |
-| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------- | -------------------- |
-| `TURNYARD_HOME`                                                        | The folder for all data.                                                      | `~/.turnyard`        |
-| `TURNYARD_POSTGRES`                                                    | The store for the threads: `postgres://name:password@host/database`.          | a file in the folder |
-| `TURNYARD_NATS`                                                        | Carries the growing text to other servers: `nats://host:4222`.                | only this server     |
-| `TURNYARD_NAME`                                                        | The name of this server, when there are more.                                 | `here`               |
-| `TURNYARD_GATE`                                                        | The address of the gate, when it runs alone.                                  | each server has one  |
-| `TURNYARD_FILES`                                                       | Where servers share the saved work: a folder, or `s3://bucket`.               | only this server     |
-| `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | The bucket, and who you are there.                                            | Amazon               |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`            | A collector for the traces: `http://host:4318`.                               | only files           |
-| `TURNYARD_PORT`                                                        | The port, only on this machine.                                               | 4717                 |
-| `TURNYARD_PUBLIC`                                                      | The address of the page, if you open it from another device.                  | only this machine    |
-| `TURNYARD_GITHUB`                                                      | The one GitHub account that can sign in to the page.                          | only links           |
-| `TURNYARD_PLACES`                                                      | How many agents work at once.                                                 | 3                    |
-| `TURNYARD_AGENT`                                                       | The agent for a thread that names none: `claude`, `codex`, `script` or yours. | `script`             |
-| `TURNYARD_CLAUDE_MODEL`                                                | The model of Claude Code.                                                     | its own choice       |
-| `TURNYARD_CODEX_MODEL`                                                 | The model of Codex.                                                           | its own choice       |
-| `TURNYARD_URL`, `TURNYARD_KEY`                                         | A server in another place, for the command line.                              | this machine         |
+| Name                                                                   | What                                                                                     | If you say nothing   |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------- |
+| `TURNYARD_HOME`                                                        | The folder for all data.                                                                 | `~/.turnyard`        |
+| `TURNYARD_POSTGRES`                                                    | The store for the threads: `postgres://name:password@host/database`.                     | a file in the folder |
+| `TURNYARD_NATS`                                                        | Carries the growing text to other servers: `nats://host:4222`.                           | only this server     |
+| `TURNYARD_NAME`                                                        | The name of this server, when there are more.                                            | `here`               |
+| `TURNYARD_GATE`                                                        | The address of the gate, when it runs alone.                                             | each server has one  |
+| `TURNYARD_FILES`                                                       | Where servers share the saved work: a folder, or `s3://bucket`.                          | only this server     |
+| `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | The bucket, and who you are there.                                                       | Amazon               |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`            | A collector for the traces: `http://host:4318`.                                          | only files           |
+| `TURNYARD_PORT`                                                        | The port, only on this machine.                                                          | 4717                 |
+| `TURNYARD_PUBLIC`                                                      | The address of the page, if you open it from another device.                             | only this machine    |
+| `TURNYARD_GITHUB`                                                      | The one GitHub account that can sign in to the page.                                     | only links           |
+| `TURNYARD_PLACES`                                                      | How many agents work at once.                                                            | 3                    |
+| `TURNYARD_AGENT`                                                       | The agent for a thread that names none: `claude`, `codex`, `command`, `script` or yours. | `script`             |
+| `TURNYARD_CLAUDE_MODEL`                                                | The model of Claude Code.                                                                | its own choice       |
+| `TURNYARD_CODEX_MODEL`                                                 | The model of Codex.                                                                      | its own choice       |
+| `TURNYARD_URL`, `TURNYARD_KEY`                                         | A server in another place, for the command line.                                         | this machine         |
 
 `turnyard host` uses `TURNYARD_HOME`, `TURNYARD_PLACES`, `TURNYARD_RUNNER`, the two models and the two names of the collector on its own machine. All else comes from the server.
 
@@ -800,7 +829,7 @@ processors:
 - `src/stores/`: memory, SQLite, Postgres, NATS, and the folder or bucket for files. All that do the same work pass the same tests.
 - `src/host/`: runs an agent for a thread: its folder, its container, and the gate.
 - `src/link/`: how another machine joins, gets its work, and sends its files.
-- `src/agents/`: Claude Code, Codex, the agents that speak ACP, and the script.
+- `src/agents/`: Claude Code, Codex, the agents that speak ACP, a plain command, and the script.
 - `image/`: what an agent finds in its container.
 - `src/page/`: the page: what it shows, and what it can do.
 - `src/parts/`: the choice and the form that an agent can draw, and their text for a place that cannot.

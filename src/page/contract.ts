@@ -182,6 +182,8 @@ export const api = rpc({
     input: z.object({ thread: z.string(), tap: tapShape }),
     output: said,
   },
+  /** The thread goes, with its words, files and saves. */
+  "thread.remove": { input: z.object({ thread: z.string() }), output: said },
   /** What you picked or wrote in a part that an agent drew. It is the next task, once. */
   "thread.pick": {
     input: z.object({

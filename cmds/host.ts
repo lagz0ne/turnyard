@@ -13,6 +13,7 @@ import { kit } from "@/agents/claude/kit";
 import { codex } from "@/agents/codex";
 import { codexPlan } from "@/agents/codex/plan";
 import { codexProgram } from "@/agents/codex/program";
+import { command } from "@/agents/command";
 import { npm } from "@/agents/npm";
 import { script } from "@/agents/script";
 import { host } from "@/host";
@@ -20,6 +21,7 @@ import { accounts } from "@/host/accounts";
 import { bases } from "@/host/bases";
 import { boxes } from "@/host/boxes";
 import { bwrap } from "@/host/bwrap";
+import { clear } from "@/host/clear";
 import { copies } from "@/host/copies";
 import { docker } from "@/host/docker";
 import { folders } from "@/host/folders";
@@ -136,7 +138,7 @@ await run(async ({ env, stdout, signal }) => {
     paused: line.paused,
     project: work.find,
     list: work.list,
-    free: ["script"],
+    free: ["script", "command"],
     guest: mine.find,
     guests: mine.list,
     signIn: signIns.read,
@@ -242,11 +244,12 @@ await run(async ({ env, stdout, signal }) => {
     box: inside.open,
     listen: wanted.listenAsk,
   });
+  const plain = command({ run: inside.bare });
   const box = host({
     name,
     places,
     offers: payer.offers,
-    agents: [player.work, coder.work, other.work, third.work],
+    agents: [player.work, coder.work, other.work, third.work, plain.work],
     save: files.save,
     bring: files.bring,
     give: added.give,
@@ -283,6 +286,7 @@ await run(async ({ env, stdout, signal }) => {
     needs: work.needs,
     works: signIns.works,
   });
+  const cleaner = clear({ home, gone: line.gone, git: place.git, volume: tool.dropVolume });
   return createScope({
     signal,
     capsules: [
@@ -319,9 +323,11 @@ await run(async ({ env, stdout, signal }) => {
       other,
       mine,
       third,
+      plain,
       box,
       looker,
       keeper,
+      cleaner,
     ],
   });
 });
