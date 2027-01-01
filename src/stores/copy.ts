@@ -23,6 +23,8 @@ const PAPERS = [
   "messages",
   "keys",
   "webhooks",
+  "slack",
+  "slack-threads",
 ];
 
 const loads = operation({

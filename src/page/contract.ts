@@ -101,11 +101,13 @@ export const starts = data<readonly Start[]>({ label: "page.starts", initial: []
 
 /** This server can take tasks from the issues of your repositories. */
 export const issues = data<boolean>({ label: "page.issues", initial: false });
+/** And from Slack. */
+export const chats = data<boolean>({ label: "page.chats", initial: false });
 
 /** What is wrong with Turnyard itself. */
 export const alarms = data<readonly Alarm[]>({ label: "page.alarms", initial: [] });
 
-export const board = remoteData({ rows, threads, lines, grows, starts, issues, alarms });
+export const board = remoteData({ rows, threads, lines, grows, starts, issues, chats, alarms });
 
 const said = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("done") }),

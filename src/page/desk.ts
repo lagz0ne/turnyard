@@ -25,6 +25,7 @@ import {
   api,
   board,
   grows,
+  chats,
   issues,
   type LineView,
   PAGE,
@@ -100,6 +101,7 @@ const startsSlot = tag<
 const alarmsSlot = tag<Op<Promise<readonly Alarm[]>, void>>({ label: "desk.alarms" });
 
 const withIssues = tag<boolean>({ label: "desk.issues" });
+const withChats = tag<boolean>({ label: "desk.chats" });
 
 /** Who taps. */
 const viewer = tag<Viewer>({ label: "desk.viewer" });
@@ -402,6 +404,7 @@ export const desk = capsule({
     /** What the machines of a project can run. */
     starts: startsSlot.required,
     issues: withIssues.required,
+    chats: withChats.required,
     alarms: alarmsSlot.required,
   },
   exports: { signedIn, loadRows, loadThreads, loadLines, send, tell, pick, want },
@@ -412,6 +415,7 @@ export const desk = capsule({
       await run(seeAlarms, {}, words);
 
       load(issues, words).set(config.issues);
+      load(chats, words).set(config.chats);
       await load(ear, words);
       return next();
     },

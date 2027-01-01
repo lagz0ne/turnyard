@@ -65,6 +65,7 @@ import { messages } from "@/surfaces/messages";
 import { pageDoor } from "@/surfaces/page-door";
 import { phones } from "@/surfaces/phones";
 import { programs } from "@/surfaces/programs";
+import { slack } from "@/surfaces/slack";
 import { webhooks } from "@/surfaces/webhooks";
 import { harness } from "@/thread/harness";
 import { ALL, type Grown, hintShape } from "@/thread/hint";
@@ -182,6 +183,15 @@ const makePaper = () => {
     text: () => text,
   };
 };
+
+type Chat = { url: string; wire: typeof fetch; projects?: string[] | undefined };
+
+/** The Slack to ask, and the projects that it can name. */
+const makeChat = ({ url = "", wire = fetch, projects = ["home"] }: Partial<Chat> = {}) => ({
+  url,
+  wire,
+  projects,
+});
 
 /** Who can sign in with GitHub, and the GitHub to ask. */
 type Github = { person: string; hub: { url: string; wire: typeof fetch } };
@@ -311,6 +321,8 @@ export const makeHouse = async (
     /** The agents that you bring, as in `turnyard.json`. */
     guests?: Record<string, unknown>;
     github?: Github;
+    /** The Slack to ask. */
+    chat?: Chat;
     /** The MCP servers of other people, as in `turnyard.json`, and the way to them. */
     servers?: Record<string, unknown>;
     far?: typeof fetch;
@@ -541,6 +553,26 @@ export const makeHouse = async (
     pressed: core.pressed,
   });
   const { doors, people } = makeDoors(book, options.github);
+  const { url: slackAt, wire: slackWire, projects: named } = makeChat(options.chat);
+  const chat = slack({
+    book,
+    url: "https://turnyard.example",
+    site: "https://api.slack.com/apps",
+    api: slackAt,
+    wire: slackWire,
+    paper: doors.paper,
+    known: doors.known,
+    projects: named,
+    find: core.find,
+    send: core.send,
+    tell: core.tell,
+    state: core.state,
+    read: core.read,
+    live: here.live,
+    limits: store.limits,
+    server: name,
+    pace: 20,
+  });
   const bridges = people.map(({ tasksApp }) =>
     bridge({
       book,
@@ -593,6 +625,7 @@ export const makeHouse = async (
     starts: core.starts,
     alarms: wrong.all,
     issues: Boolean(options.github),
+    chats: Boolean(options.chat),
   });
   const socket = ws.server({
     path: "/rpc",
@@ -627,6 +660,7 @@ export const makeHouse = async (
     doors,
     ...people,
     ...bridges,
+    chat,
   ];
   const allies = programs({ book });
   const hooks = webhooks({
@@ -715,12 +749,14 @@ export const makeHouse = async (
     port: 0,
     hostname: "127.0.0.1",
     websocket: front,
-    handlers: [doors, ...people, shown, machines, keyGate, calls],
+    handlers: [doors, ...people, chat, shown, machines, keyGate, calls],
     paths: [
       "/in",
       "/files",
       "/github",
       "/github/*",
+      "/slack",
+      "/slack/*",
       "/link/*",
       "/gate/*",
       "/threads",

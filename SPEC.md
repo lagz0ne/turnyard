@@ -441,6 +441,10 @@ $ turnyard read shop-1 --follow
 - There, only a comment of your own account counts. One that somebody changed, or that an app wrote, does not. The words of others go to the agent as information.
 - An issue hears only about its own tasks: a question, and the end. What you write on the page stays out of it.
 - The thread of an issue has the mark `outside`: strangers write in it, and read its answers. So its agent sees no other thread, gives work only to new ones, and gets none from others. Its children have the same mark. You say yes to each call of a tool of another MCP server.
+- In Slack, a message to our app is a task, and so is one in a channel that names it. Each thread there is one thread here. `shop:` at its start names the project. Questions have buttons.
+- You show once which account there is yours: you write a code from our page. Others can write in the thread, and the agent gets it as information.
+- A thread from a channel has the mark `outside` too. A thread of only you and the app does not.
+- Slack calls us, and each call has its signature and its time. We say yes only when the task is in the thread. Else Slack calls again, and the time of the message is the id of the task, so it is there once.
 - We ask GitHub for new comments every 15 seconds. Our comment has a mark, so after a stop we find it and do not write it twice.
 - The key of a program says what it may do: send, read, answer. "Answer" is a separate choice.
 - No key of a program changes machines, accounts, phones or keys. What it sends is in its name.

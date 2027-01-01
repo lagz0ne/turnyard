@@ -62,6 +62,7 @@ import { messages } from "@/surfaces/messages";
 import { pageDoor } from "@/surfaces/page-door";
 import { phones } from "@/surfaces/phones";
 import { programs } from "@/surfaces/programs";
+import { slack } from "@/surfaces/slack";
 import { webhooks } from "@/surfaces/webhooks";
 import { harness } from "@/thread/harness";
 import { traces } from "@/traces";
@@ -383,6 +384,24 @@ await run(async ({ env, stdout, signal }) => {
       server: name,
     }),
   );
+  const chat = slack({
+    book,
+    url: open,
+    site: "https://api.slack.com/apps",
+    api: "https://slack.com/api",
+    wire: fetch,
+    paper: doors.paper,
+    known: doors.known,
+    projects: Object.keys(settings.data.projects),
+    find: core.find,
+    send: core.send,
+    tell: core.tell,
+    state: core.state,
+    read: core.read,
+    live,
+    limits: store.limits,
+    server: name,
+  });
   const wrong = alarms({
     book,
     live: live,
@@ -418,6 +437,8 @@ await run(async ({ env, stdout, signal }) => {
     starts: core.starts,
     alarms: wrong.all,
     issues: Boolean(person),
+    // Slack calls only an address that the world can reach.
+    chats: open.startsWith("https:"),
   });
   const socket = ws.server({
     path: "/rpc",
@@ -453,6 +474,7 @@ await run(async ({ env, stdout, signal }) => {
     doors,
     ...people,
     ...bridges,
+    chat,
   ];
   const allies = programs({ book });
   const hooks = webhooks({
@@ -549,7 +571,7 @@ await run(async ({ env, stdout, signal }) => {
     // Only this machine. A page or a phone comes in through your own proxy.
     hostname: "127.0.0.1",
     websocket: front,
-    handlers: [doors, ...people, fixed, shown, machines, keyGate, calls],
+    handlers: [doors, ...people, chat, fixed, shown, machines, keyGate, calls],
     pages: { "/*": index },
     paths: [
       "/in",
@@ -557,6 +579,8 @@ await run(async ({ env, stdout, signal }) => {
       "/icon.png",
       "/files",
       ...(person ? ["/github", "/github/*"] : []),
+      "/slack",
+      "/slack/*",
       "/threads",
       "/threads/*",
       "/link/*",

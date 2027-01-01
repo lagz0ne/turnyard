@@ -7,7 +7,7 @@ You write tasks. Coding agents do them, one at a time in each thread. What needs
 - The core, the API and the command line.
 - The real Claude Code, in a container for each thread. A gate keeps your sign-in outside it, and a Git push waits for your yes.
 - The page for your phone, and the same in a terminal.
-- Tasks from the issues of your GitHub repositories.
+- Tasks from the issues of your GitHub repositories, and from Slack.
 - An agent gives parts of its work to other agents, in new threads or old ones, and gets their results.
 - More than one machine, with one queue.
 - Your own agent, when it speaks ACP.
@@ -490,6 +490,33 @@ Eyes on your comment say that a thread has the task. A question and the result c
 - Turnyard asks GitHub every 15 seconds. A comment from a time when it was off still counts.
 - The app reads and writes issues, and not your code. Its key is in `github.json` in `~/.turnyard`.
 
+## Give it work from Slack
+
+Your page needs an `https` address that the world can reach, because Slack calls it. Tap "Tasks from Slack" under the list:
+
+1. Tap the link there. It opens Slack with a new app, and all its settings are in it already. Make the app, and install it to your workspace.
+2. Copy two texts from Slack to the page: the Signing Secret and the Bot User OAuth Token.
+3. The page shows a code. Write it to Turnyard in Slack, as in `me 3f9a12bc`. So it knows which account is yours.
+
+Slack can ask you to check the address of the app. Then open "App Manifest" in its settings, and tap "Verify".
+
+Now write a task to Turnyard in Slack, or name it in a channel:
+
+```text
+@Turnyard shop: fix the slow search
+```
+
+- `shop:` is the project. With only one project, you can leave it out.
+- **Eyes on your message say that the thread has the task.** No eyes after five minutes: write it again.
+- Each thread in Slack is one thread here, as in `shop-slack-1798800000-000100`. Your next message in it is its next task. In a channel, name `@Turnyard` in each one.
+- A question comes with buttons. You can also write `answer:` and your words. When you answer in another place, the buttons go away.
+- `stop` stops the thread.
+- **Only you can give work, and only you can say yes.** What others write in that thread goes to the agent as information.
+- **Who can read the channel can read the result.** What you write on the page stays out of it. The agent of a thread in a channel cannot read your other threads.
+- Files from Slack do not come with the task. Add them on the page.
+
+The app reads a channel only in the threads where you name it. Its two texts are in `slack.json` in `~/.turnyard`. To end it, open the same page and tap "Disconnect".
+
 ## Give it work from a program
 
 Your CI, a script or another tool can send tasks, and hear when they are over. Give each program its own key:
@@ -653,7 +680,7 @@ turnyard serve
 - **Use the same `turnyard.json` on each of them,** and sign in to the accounts on each one, or let the gate run alone, as below. A Claude or ChatGPT plan stays where you signed in. Keys of `turnyard key` stay on one server too.
 - Put one address before all of them, in your proxy, and set it as `TURNYARD_PUBLIC`. A page, a phone or a machine that loses its server asks that address again and gets another one.
 - If a server is gone for good, move its threads: `turnyard use shop --on two`. They go on with their last save. Then remove its name: `turnyard hosts --remove here`.
-- Only one of them tells your phone and reads the GitHub issues. If it stops, another one does it after a minute.
+- Only one of them tells your phone, reads the GitHub issues and writes to Slack. If it stops, another one does it after a minute.
 
 **The gate alone.** The API keys can be in one place, which does nothing else. Then no server and no machine has one:
 
@@ -751,7 +778,7 @@ processors:
 - `src/parts/`: the choice and the form that an agent can draw, and their text for a place that cannot.
 - `src/term/`: the terminal app. It uses the parts of the page, and draws them with [OpenTUI](https://opentui.com).
 - `src/alarms/`: looks if something is wrong, and tells you. `src/numbers/`: how well all runs go together.
-- `src/surfaces/`: the API, the command line, the messages to phones, the tasks from GitHub issues, and the sign-in of phones and with GitHub.
+- `src/surfaces/`: the API, the command line, the messages to phones, the tasks from GitHub issues and Slack, and the sign-in of phones and with GitHub.
 - `cmds/`: the start files. Only they name an agent or a surface. `src/stores/open.ts` picks the stores.
 - `model/`: runs `decide` in each order of events, with proofs.
 - `docs/page/`: makes the page of the spec: `bun docs/page/build.ts`.

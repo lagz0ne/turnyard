@@ -123,6 +123,15 @@ function Issues() {
   ) : null;
 }
 
+/** You connect your Slack. */
+function Chats() {
+  return useData(board.chats) ? (
+    <form action="/slack">
+      <button className="quiet">Tasks from Slack</button>
+    </form>
+  ) : null;
+}
+
 /** What is wrong with Turnyard itself, and what you can do. */
 function Alarms() {
   return (
@@ -168,6 +177,7 @@ export function List() {
           </section>
         ))}
         <Issues />
+        <Chats />
       </main>
     </>
   );
