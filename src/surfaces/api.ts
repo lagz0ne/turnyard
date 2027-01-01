@@ -6,6 +6,9 @@ import type { Alarm } from "@/alarms/shape";
 import { DAYS, type Sums } from "@/numbers/shape";
 import type { Row } from "@/stores/slots";
 import type { Phone } from "@/surfaces/phones";
+import { type Need, type Program, type Right, rightShape } from "@/surfaces/programs";
+import type { Followed } from "@/surfaces/webhooks";
+import { wantShape } from "@/surfaces/webhooks/kept";
 import type { Changed } from "@/thread/change";
 import type { News } from "@/thread/harness";
 import type { Machines } from "@/thread/looks";
@@ -80,6 +83,33 @@ const phonesSlot = tag<Op<Promise<readonly Phone[]>, void>>({ label: "api.phones
 
 const forgetSlot = tag<Op<Promise<boolean>, { id: string }>>({ label: "api.forget" });
 
+const whoSlot = tag<Op<Promise<Program | undefined>, { key: string }>>({ label: "api.who" });
+
+const keysSlot = tag<Op<Promise<readonly Program[]>, void>>({ label: "api.keys" });
+
+const addKeySlot = tag<Op<Promise<string>, { name: string; may: Right[] }>>({
+  label: "api.addKey",
+});
+
+const removeKeySlot = tag<Op<Promise<boolean>, { name: string }>>({ label: "api.removeKey" });
+
+type Want = z.infer<typeof wantShape>;
+
+const followsSlot = tag<Op<Promise<readonly Followed[]>, { thread: string }>>({
+  label: "api.follows",
+});
+
+const addFollowSlot = tag<
+  Op<
+    Promise<{ kind: "added"; id: string; secret: string } | { kind: "no"; why: string }>,
+    { thread: string; url: string; want: Want[]; after?: number | undefined; by: string }
+  >
+>({ label: "api.addFollow" });
+
+const removeFollowSlot = tag<Op<Promise<boolean>, { thread: string; id: string }>>({
+  label: "api.removeFollow",
+});
+
 /** An open page hears something at least this often, so that nobody closes the line. */
 const PULSE = 15_000;
 
@@ -89,6 +119,8 @@ type Asked = {
   /** The parts of the path that have a name. */
   readonly at: Readonly<Record<string, string>>;
   readonly body: unknown;
+  /** The program that asks. None: it is you, with your own key. */
+  readonly program?: string | undefined;
   readonly closing: AbortSignal;
 };
 
@@ -139,7 +171,7 @@ const send = operation({
   label: "api.sendTask",
   input: asked,
   depends: { send: sendSlot.required, inWay, changed, no },
-  run: async ({ send, inWay, changed, no }, { input: { at, body, request }, random }) => {
+  run: async ({ send, inWay, changed, no }, { input: { at, body, request, program }, random }) => {
     const sent = sentShape.safeParse(body);
     if (!sent.success) return no.run({ input: { status: 400, why: z.prettifyError(sent.error) } });
     if (!sent.data.text && sent.data.take === undefined) {
@@ -148,7 +180,7 @@ const send = operation({
 
     // The same key twice is one task. So a caller can repeat a call that got no answer.
     const id = request.headers.get("idempotency-key") || random.uuid();
-    const { way, ...task } = sent.data;
+    const { way, ...task } = { ...sent.data, by: program ?? sent.data.by };
     const text = task.text && inWay.run({ input: { text: task.text, way } });
     const got = await send.run({ input: { ...task, text, way, thread: at.thread ?? "", id } });
     return changed.run({ input: { got, task: id } });
@@ -163,7 +195,13 @@ const say = operation({
   run: async ({ tell, changed, no }, { input: { kind, asked } }) => {
     const body = z.record(z.string(), z.unknown()).safeParse(asked.body ?? {});
     const { thread = "", task } = asked.at;
-    const said = saidShape.safeParse({ by: "api", ...body.data, kind, task });
+    const said = saidShape.safeParse({
+      by: "api",
+      ...body.data,
+      ...(asked.program === undefined ? {} : { by: asked.program }),
+      kind,
+      task,
+    });
     if (!said.success) return no.run({ input: { status: 400, why: z.prettifyError(said.error) } });
 
     const got = await tell.run({ input: { thread, said: said.data } });
@@ -409,29 +447,116 @@ const lines = operation({
   },
 });
 
+const keys = operation({
+  label: "api.keyList",
+  input: asked,
+  depends: { keys: keysSlot.required },
+  run: async ({ keys }) => Response.json({ keys: await keys.run() }),
+});
+
+/** A key for a program. Nobody sees it again. */
+const addKey = operation({
+  label: "api.addOneKey",
+  input: asked,
+  depends: { add: addKeySlot.required, no },
+  run: async ({ add, no }, { input: { body } }) => {
+    const given = z
+      .object({
+        name: z.string().check(z.regex(/^[\w.-]{1,40}$/)),
+        may: z.array(rightShape).check(z.minLength(1)),
+      })
+      .safeParse(body);
+    if (!given.success) {
+      const why = 'It needs a name with no spaces, and "send", "read" or "answer".';
+      return no.run({ input: { status: 400, why } });
+    }
+    return Response.json({ ...given.data, key: await add.run({ input: given.data }) });
+  },
+});
+
+const removeKey = operation({
+  label: "api.removeOneKey",
+  input: asked,
+  depends: { remove: removeKeySlot.required, no },
+  run: async ({ remove, no }, { input: { at } }) => {
+    const { key: name = "" } = at;
+    if (await remove.run({ input: { name } })) return Response.json({ name });
+    return no.run({ input: { status: 404, why: `There is no key "${name}".` } });
+  },
+});
+
+const webhooks = operation({
+  label: "api.webhookList",
+  input: asked,
+  depends: { follows: followsSlot.required },
+  run: async ({ follows }, { input: { at } }) =>
+    Response.json({ webhooks: await follows.run({ input: { thread: at.thread ?? "" } }) }),
+});
+
+/** A program wants a call when this thread asks something, or when a task of it is over. */
+const follow = operation({
+  label: "api.followOne",
+  input: asked,
+  depends: { add: addFollowSlot.required, no },
+  run: async ({ add, no }, { input: { at, body, program = "api" } }) => {
+    const given = z
+      .object({
+        url: z.string(),
+        want: z.array(wantShape).check(z.minLength(1)),
+        after: z.optional(z.int().check(z.gte(0))),
+      })
+      .safeParse(body);
+    if (!given.success) {
+      return no.run({ input: { status: 400, why: z.prettifyError(given.error) } });
+    }
+
+    const input = { ...given.data, thread: at.thread ?? "", by: program };
+    const got = await add.run({ input });
+    if (got.kind === "no") return no.run({ input: { status: 409, why: got.why } });
+    return Response.json({ id: got.id, secret: got.secret });
+  },
+});
+
+const unfollow = operation({
+  label: "api.unfollowOne",
+  input: asked,
+  depends: { remove: removeFollowSlot.required, no },
+  run: async ({ remove, no }, { input: { at } }) => {
+    const { thread = "", webhook: id = "" } = at;
+    if (await remove.run({ input: { thread, id } })) return Response.json({ id });
+    return no.run({ input: { status: 404, why: `There is no webhook "${id}".` } });
+  },
+});
+
 type Route = Op<Response | Promise<Response>, Asked>;
 
-const routes: readonly (readonly [method: string, path: string, op: Route])[] = [
-  ["GET", "/threads", list],
-  ["GET", "/threads/:thread", show],
-  ["GET", "/threads/:thread/lines", lines],
-  ["GET", "/threads/:thread/why", why],
-  ["POST", "/threads/:thread/tasks", send],
-  ["PATCH", "/threads/:thread/tasks/:task", patch],
-  ["DELETE", "/threads/:thread/tasks/:task", drop],
-  ["POST", "/threads/:thread/answers", answer],
-  ["POST", "/threads/:thread/stop", stop],
-  ["POST", "/threads/:thread/use", use],
-  ["POST", "/threads/:thread/on", on],
-  ["POST", "/threads/:thread/go", go],
-  ["GET", "/numbers", numbers],
-  ["GET", "/hosts", hosts],
-  ["POST", "/hosts/look", look],
-  ["POST", "/hosts", addHost],
-  ["DELETE", "/hosts/:host", removeHost],
-  ["GET", "/phones", phones],
-  ["POST", "/phones", invite],
-  ["DELETE", "/phones/:phone", forget],
+const routes: readonly (readonly [need: Need, method: string, path: string, op: Route])[] = [
+  ["read", "GET", "/threads", list],
+  ["read", "GET", "/threads/:thread", show],
+  ["read", "GET", "/threads/:thread/lines", lines],
+  ["read", "GET", "/threads/:thread/why", why],
+  ["send", "POST", "/threads/:thread/tasks", send],
+  ["send", "PATCH", "/threads/:thread/tasks/:task", patch],
+  ["send", "DELETE", "/threads/:thread/tasks/:task", drop],
+  ["answer", "POST", "/threads/:thread/answers", answer],
+  ["send", "POST", "/threads/:thread/stop", stop],
+  ["own", "POST", "/threads/:thread/use", use],
+  ["own", "POST", "/threads/:thread/on", on],
+  ["send", "POST", "/threads/:thread/go", go],
+  ["read", "GET", "/numbers", numbers],
+  ["read", "GET", "/hosts", hosts],
+  ["own", "POST", "/hosts/look", look],
+  ["own", "POST", "/hosts", addHost],
+  ["own", "DELETE", "/hosts/:host", removeHost],
+  ["own", "GET", "/phones", phones],
+  ["own", "POST", "/phones", invite],
+  ["own", "DELETE", "/phones/:phone", forget],
+  ["own", "GET", "/keys", keys],
+  ["own", "POST", "/keys", addKey],
+  ["own", "DELETE", "/keys/:key", removeKey],
+  ["read", "GET", "/threads/:thread/webhooks", webhooks],
+  ["read", "POST", "/threads/:thread/webhooks", follow],
+  ["read", "DELETE", "/threads/:thread/webhooks/:webhook", unfollow],
 ];
 
 /** The parts of a path that fit a route. */
@@ -440,7 +565,7 @@ const match = operation({
   input: z.object({ method: z.string(), path: z.string() }),
   run: (_, { input: { method, path } }) => {
     const parts = path.split("/");
-    for (const [verb, pattern, op] of routes) {
+    for (const [need, verb, pattern, op] of routes) {
       const names = pattern.split("/");
       const fits =
         verb === method &&
@@ -451,21 +576,39 @@ const match = operation({
       const at = names.flatMap((name, i) =>
         name.startsWith(":") ? [[name.slice(1), decodeURIComponent(parts[i] ?? "")]] : [],
       );
-      return { op, at: z.record(z.string(), z.string()).parse(Object.fromEntries(at)) };
+      return { need, op, at: z.record(z.string(), z.string()).parse(Object.fromEntries(at)) };
     }
     return undefined;
   },
 });
 
-/** Only someone with the key gets in. */
-const allowed = operation({
-  label: "api.allowed",
-  input: z.object({ header: z.nullable(z.string()) }),
+/** Your own key. */
+const isOwn = operation({
+  label: "api.isOwn",
+  input: z.object({ header: z.string() }),
   depends: { key: key.required },
   run: ({ key }, { input: { header } }) => {
-    const given = new Bun.CryptoHasher("sha256").update(header ?? "").digest();
+    const given = new Bun.CryptoHasher("sha256").update(header).digest();
     const right = new Bun.CryptoHasher("sha256").update(`Bearer ${key}`).digest();
     return crypto.timingSafeEqual(given, right);
+  },
+});
+
+/** Your own key may do all, and the key of a program only what it says. */
+const allowed = operation({
+  label: "api.allowed",
+  input: z.object({ header: z.nullable(z.string()), need: z.custom<Need>() }),
+  depends: { isOwn, who: whoSlot.required },
+  run: async ({ isOwn, who }, { input: { header, need } }) => {
+    const text = header ?? "";
+    if (isOwn.run({ input: { header: text } })) return { kind: "yes" } as const;
+
+    const program = await who.run({ input: { key: text.replace(/^Bearer /, "") } });
+    if (!program) return { kind: "no", status: 401, why: "The key is missing or wrong." } as const;
+    const { name, may } = program;
+    if (need !== "own" && may.includes(need)) return { kind: "yes", program: name } as const;
+    const why = `The key "${name}" may not do this. It may: ${may.join(", ")}.`;
+    return { kind: "no", status: 403, why } as const;
   },
 });
 
@@ -474,6 +617,14 @@ export const api = capsule({
   config: {
     /** Who has it may do all. */
     key: key.required,
+    /** The keys of programs, which may do less. */
+    who: whoSlot.required,
+    keys: keysSlot.required,
+    addKey: addKeySlot.required,
+    removeKey: removeKeySlot.required,
+    follows: followsSlot.required,
+    addFollow: addFollowSlot.required,
+    removeFollow: removeFollowSlot.required,
     send: sendSlot.required,
     tell: tellSlot.required,
     state: stateSlot.required,
@@ -510,14 +661,14 @@ export const api = capsule({
         if (!found) return Response.json({ why: "There is no such call." }, { status: 404 });
 
         const header = request.headers.get("authorization");
-        if (!scope.run(allowed, { input: { header } })) {
-          return Response.json({ why: "The key is missing or wrong." }, { status: 401 });
-        }
+        const { need, op, at } = found;
+        const may = await scope.run(allowed, { input: { header, need } });
+        if (may.kind === "no") return Response.json({ why: may.why }, { status: may.status });
 
         const text = await request.text();
         const body = text ? z.json().parse(JSON.parse(text)) : undefined;
-        const { op, at } = found;
-        return scope.run(op, { input: { request, url, at, body, closing } });
+        const { program } = may;
+        return scope.run(op, { input: { request, url, at, body, program, closing } });
       };
 
       return {

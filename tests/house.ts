@@ -64,6 +64,8 @@ import { github } from "@/surfaces/github";
 import { messages } from "@/surfaces/messages";
 import { pageDoor } from "@/surfaces/page-door";
 import { phones } from "@/surfaces/phones";
+import { programs } from "@/surfaces/programs";
+import { webhooks } from "@/surfaces/webhooks";
 import { harness } from "@/thread/harness";
 import { ALL, type Grown, hintShape } from "@/thread/hint";
 import { HERE } from "@/thread/numbers";
@@ -112,11 +114,13 @@ const outsideOf = ({
   claude,
   agent = claude ? "claude" : "script",
   maker = fetch,
+  webhooks: places = [],
 }: {
   claude?: string;
   agent?: string;
   maker?: typeof fetch;
-}) => ({ provider: claude ?? "http://127.0.0.1:9", usual: agent, maker });
+  webhooks?: string[];
+}) => ({ provider: claude ?? "http://127.0.0.1:9", usual: agent, maker, places });
 
 /** One server of more, on the same stores. */
 type Among = { name: string; postgres: string; nats: string; files?: string | undefined };
@@ -312,13 +316,15 @@ export const makeHouse = async (
     far?: typeof fetch;
     /** The maker of the phones, which takes our messages for them. */
     maker?: typeof fetch;
+    /** The addresses that may hear about its threads. */
+    webhooks?: string[];
     /** The folder of a server that stopped. */
     home?: string | undefined;
     /** It is one of more servers. */
     among?: Among;
   } = {},
 ) => {
-  const { provider, usual, maker } = outsideOf(options);
+  const { provider, usual, maker, places } = outsideOf(options);
   const {
     name,
     home,
@@ -622,8 +628,27 @@ export const makeHouse = async (
     ...people,
     ...bridges,
   ];
+  const allies = programs({ book });
+  const hooks = webhooks({
+    book,
+    places,
+    wire: fetch,
+    find: core.find,
+    state: core.state,
+    read: core.read,
+    live: here.live,
+    limits: store.limits,
+    server: name,
+  });
   const calls = api({
     key: KEY,
+    who: allies.who,
+    keys: allies.list,
+    addKey: allies.add,
+    removeKey: allies.remove,
+    follows: hooks.list,
+    addFollow: hooks.add,
+    removeFollow: hooks.remove,
     send: core.send,
     tell: core.tell,
     state: core.state,
@@ -701,6 +726,8 @@ export const makeHouse = async (
       "/threads",
       "/threads/*",
       "/numbers",
+      "/keys",
+      "/keys/*",
       "/hosts",
       "/hosts/*",
       "/phones",
@@ -755,6 +782,8 @@ export const makeHouse = async (
     box,
     looker,
     ...both,
+    allies,
+    hooks,
     calls,
   ];
   const secrets = { work: options.token ?? TOKEN, ...options.more };

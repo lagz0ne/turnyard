@@ -7,6 +7,7 @@ import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { LARGEST } from "@/host/copies";
+import type { Need } from "@/surfaces/programs";
 import type { Copy, Thread } from "@/thread/shapes";
 
 // The files that an agent names in its words: a picture in the page, or a file to open. They come from
@@ -38,7 +39,9 @@ const talkSlot = tag<Op<Promise<void>, { project: string; way: "fetch" | "push" 
 });
 
 /** A program shows this header, and has the key. */
-const trustedSlot = tag<Op<boolean, { header: string | null }>>({ label: "files.trusted" });
+const trustedSlot = tag<Op<Promise<{ kind: "yes" | "no" }>, { header: string | null; need: Need }>>(
+  { label: "files.trusted" },
+);
 
 /** Keeps a file that somebody adds to a task. */
 const addSlot = tag<
@@ -164,14 +167,17 @@ const take = operation({
   },
 });
 
-/** Somebody who signed in on the page, or a program with the key. */
+/** Somebody who signed in on the page, or a program whose key allows it. */
 const mayUse = operation({
   label: "files.mayUse",
   input: z.object({ request: z.instanceof(Request) }),
   depends: { known: knownSlot.required, trusted: trustedSlot.required },
   run: async ({ known, trusted }, { input: { request } }) => {
     const header = request.headers.get("authorization");
-    if (header !== null) return trusted.run({ input: { header } });
+    if (header !== null) {
+      const need = request.method === "POST" ? "send" : "read";
+      return (await trusted.run({ input: { header, need } })).kind === "yes";
+    }
     return Boolean(await known.run({ input: { cookie: request.headers.get("cookie") } }));
   },
 });

@@ -60,6 +60,13 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
   turnyard gate                        only the gate: it has your API keys, for all machines
   turnyard phone <name>                a link that signs in a phone or a computer, once
   turnyard phones [--forget <id>]      who is signed in to the page?
+  turnyard keys                        which programs have a key, and what may they do?
+      --add <name> --may send,read     a key for one; "answer" says yes for you
+      --remove <name>                  its key ends
+  turnyard webhooks <thread>           which addresses hear about it?
+      --add <url> [--want question,end]  call this one when it asks, or when a task is over
+      --after <n>                      also about what came after line n
+      --remove <id>
   turnyard read <thread> [--after <n>] all lines after line n
       --follow     and then each new line
   turnyard stop <thread>               end the turn; the list waits
@@ -681,6 +688,18 @@ const showHost = operation({
   },
 });
 
+/** Something ends at the server: a machine, a phone, a key or a webhook. */
+const remove = operation({
+  label: "cli.remove",
+  input: z.object({ parts: z.array(z.string()), text: z.string(), json: z.boolean() }),
+  depends: { call, pathOf, print },
+  run: async ({ call, pathOf, print }, { input: { parts, text, json } }) => {
+    await call.run({ input: { method: "DELETE", path: pathOf.run({ input: { parts } }) } });
+    if (!json) print.run({ input: { text } });
+    return 0;
+  },
+});
+
 /** What you type on the new machine. */
 const addHost = operation({
   label: "cli.addHost",
@@ -708,18 +727,16 @@ const addHost = operation({
 const hosts = operation({
   label: "cli.hosts",
   input: words,
-  depends: { call, pathOf, addHost, showHost, print },
-  run: async ({ call, pathOf, addHost, showHost, print }, { input: { flags } }) => {
+  depends: { call, remove, addHost, showHost, print },
+  run: async ({ call, remove, addHost, showHost, print }, { input: { flags } }) => {
     if (typeof flags.add === "string") {
       return addHost.run({ input: { name: flags.add, json: Boolean(flags.json) } });
     }
     if (typeof flags.remove === "string") {
-      const path = pathOf.run({ input: { parts: ["hosts", flags.remove] } });
-      await call.run({ input: { method: "DELETE", path } });
-      if (!flags.json) {
-        print.run({ input: { text: `${flags.remove} can not work here any more.` } });
-      }
-      return 0;
+      const text = `${flags.remove} can not work here any more.`;
+      return remove.run({
+        input: { parts: ["hosts", flags.remove], text, json: Boolean(flags.json) },
+      });
     }
 
     const press = { method: "POST", path: "/hosts/look" };
@@ -757,13 +774,13 @@ const phonesShape = z.object({
 const phones = operation({
   label: "cli.phones",
   input: words,
-  depends: { call, pathOf, print },
-  run: async ({ call, pathOf, print }, { input: { flags } }) => {
+  depends: { call, remove, print },
+  run: async ({ call, remove, print }, { input: { flags } }) => {
     if (typeof flags.forget === "string") {
-      const path = pathOf.run({ input: { parts: ["phones", flags.forget] } });
-      await call.run({ input: { method: "DELETE", path } });
-      if (!flags.json) print.run({ input: { text: "It must sign in again." } });
-      return 0;
+      const text = "It must sign in again.";
+      return remove.run({
+        input: { parts: ["phones", flags.forget], text, json: Boolean(flags.json) },
+      });
     }
 
     const got = await call.run({ input: { path: "/phones" } });
@@ -777,6 +794,52 @@ const phones = operation({
   },
 });
 
+const keysShape = z.object({
+  keys: z.array(z.object({ name: z.string(), may: z.array(z.string()), at: z.number() })),
+});
+
+/** A key for a program. */
+const addKey = operation({
+  label: "cli.addKey",
+  input: words,
+  depends: { call, print },
+  run: async ({ call, print }, { input: { flags } }) => {
+    if (typeof flags.may !== "string") throw new Refused("Say what it may do: --may send,read");
+    const body = { name: flags.add, may: flags.may.split(",") };
+    const got = await call.run({ input: { method: "POST", path: "/keys", body } });
+    const sent = z.object({ name: z.string(), key: z.string() }).parse(await got.json());
+
+    const text = `${sent.key}\nThe key of ${sent.name}. You see it only now.`;
+    print.run({ input: { text: flags.json ? JSON.stringify(sent) : text } });
+    return 0;
+  },
+});
+
+const keys = operation({
+  label: "cli.keys",
+  input: words,
+  depends: { call, remove, addKey, print },
+  run: async ({ call, remove, addKey, print }, { input }) => {
+    const { flags } = input;
+    if (flags.add !== undefined) return addKey.run({ input });
+    if (typeof flags.remove === "string") {
+      const text = `The key of ${flags.remove} ended.`;
+      return remove.run({
+        input: { parts: ["keys", flags.remove], text, json: Boolean(flags.json) },
+      });
+    }
+
+    const got = await call.run({ input: { path: "/keys" } });
+    const { keys } = keysShape.parse(await got.json());
+    const rows = keys.map(
+      ({ name, may, at }) => `${name}  ${new Date(at).toLocaleDateString()}  may ${may.join(", ")}`,
+    );
+    const text = rows.join("\n") || "No program has a key.";
+    print.run({ input: { text: flags.json ? JSON.stringify(keys) : text } });
+    return 0;
+  },
+});
+
 const afterOf = operation({
   label: "cli.afterOf",
   input: words,
@@ -784,6 +847,78 @@ const afterOf = operation({
     const after = Number(flags.after ?? 0);
     if (!Number.isSafeInteger(after) || after < 0) throw new Refused("--after needs a number.");
     return after;
+  },
+});
+
+const webhooksShape = z.object({
+  webhooks: z.array(
+    z.object({
+      id: z.string(),
+      url: z.string(),
+      want: z.array(z.string()),
+      told: z.number(),
+      failed: z.optional(z.object({ times: z.number(), next: z.number() })),
+      off: z.optional(z.boolean()),
+    }),
+  ),
+});
+
+type Webhook = z.infer<typeof webhooksShape>["webhooks"][number];
+
+const showWebhook = operation({
+  label: "cli.showWebhook",
+  input: z.custom<Webhook>(),
+  run: (_, { input: { id, url, want, failed, off } }) => {
+    const again = failed ? new Date(failed.next).toLocaleTimeString() : "";
+    const state = off ? "it did not answer for three days, so it is off" : `again at ${again}`;
+    const row = `${id}  ${url}  ${want.join(", ")}`;
+    return failed ? `${row}\n    ${failed.times} calls failed: ${state}` : row;
+  },
+});
+
+const addWebhook = operation({
+  label: "cli.addWebhook",
+  input: words,
+  depends: { call, pathOf, afterOf, print },
+  run: async ({ call, pathOf, afterOf, print }, { input }) => {
+    const { args, flags } = input;
+    const path = pathOf.run({ input: { parts: ["threads", args[0] ?? "", "webhooks"] } });
+    const body = {
+      url: flags.add,
+      want: String(flags.want ?? "question,end").split(","),
+      after: flags.after === undefined ? undefined : afterOf.run({ input }),
+    };
+    const got = await call.run({ input: { method: "POST", path, body } });
+    const sent = z.object({ id: z.string(), secret: z.string() }).parse(await got.json());
+
+    const text = `${sent.secret}\nIts secret: with it, the program checks that a call is from here. You see it only now.`;
+    print.run({ input: { text: flags.json ? JSON.stringify(sent) : text } });
+    return 0;
+  },
+});
+
+const webhooks = operation({
+  label: "cli.webhooks",
+  input: words,
+  depends: { call, pathOf, remove, addWebhook, showWebhook, print },
+  run: async ({ call, pathOf, remove, addWebhook, showWebhook, print }, { input }) => {
+    const { args, flags } = input;
+    if (flags.add !== undefined) return addWebhook.run({ input });
+
+    const parts = ["threads", args[0] ?? "", "webhooks"];
+    if (typeof flags.remove === "string") {
+      const text = "It hears nothing any more.";
+      return remove.run({
+        input: { parts: [...parts, flags.remove], text, json: Boolean(flags.json) },
+      });
+    }
+
+    const got = await call.run({ input: { path: pathOf.run({ input: { parts } }) } });
+    const { webhooks } = webhooksShape.parse(await got.json());
+    const rows = webhooks.map((input) => showWebhook.run({ input }));
+    const text = rows.join("\n") || "No address hears about it.";
+    print.run({ input: { text: flags.json ? JSON.stringify(webhooks) : text } });
+    return 0;
   },
 });
 
@@ -1048,6 +1183,11 @@ const commands = {
   hosts: { least: 0, options: { look: yes, add: text, remove: text, json } },
   phone: { least: 1, options: { json } },
   phones: { least: 0, options: { forget: text, json } },
+  keys: { least: 0, options: { add: text, may: text, remove: text, json } },
+  webhooks: {
+    least: 1,
+    options: { add: text, want: text, after: text, remove: text, json },
+  },
   read: { least: 1, options: { after: text, follow: yes, json } },
   stop: { least: 1, options: { all: yes, json } },
   go: { least: 1, options: { json } },
@@ -1068,6 +1208,8 @@ const names = z.enum([
   "hosts",
   "phone",
   "phones",
+  "keys",
+  "webhooks",
   "read",
   "stop",
   "go",
@@ -1116,6 +1258,8 @@ const command = operation({
     hosts,
     phone,
     phones,
+    keys,
+    webhooks,
     read,
     stop,
     go,

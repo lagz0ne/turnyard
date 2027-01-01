@@ -490,6 +490,55 @@ Eyes on your comment say that a thread has the task. A question and the result c
 - Turnyard asks GitHub every 15 seconds. A comment from a time when it was off still counts.
 - The app reads and writes issues, and not your code. Its key is in `github.json` in `~/.turnyard`.
 
+## Give it work from a program
+
+Your CI, a script or another tool can send tasks, and hear when they are over. Give each program its own key:
+
+```sh
+turnyard keys --add ci --may send,read
+```
+
+- `send`: it adds tasks and files, changes its tasks that wait, and stops a thread.
+- `read`: it sees all threads, and can follow one.
+- `answer`: it answers questions. That is a yes in your name, also to a push. Most programs do not need it.
+- No key of a program can change machines, accounts, phones or keys.
+- What it sends is in its name. `turnyard keys` shows all of them, and `turnyard keys --remove ci` ends one.
+
+```sh
+curl https://turnyard.example/threads/ci-481/tasks \
+  -H "Authorization: Bearer $KEY" \
+  -H "Idempotency-Key: ci-481" \
+  -d '{"text": "Why does the build fail?"}'
+```
+
+The same `Idempotency-Key` twice is one task. So the program can send again when it got no answer.
+
+**Turnyard calls your program** when a thread asks something, or when a task is over. Name the start of its address in `turnyard.json`, and start the server again:
+
+```json
+{ "webhooks": ["https://ci.example.com"] }
+```
+
+Then the thread gets the address, by the command line or by a program that may `read`:
+
+```sh
+turnyard webhooks ci-481 \
+  --add https://ci.example.com/done --want end
+```
+
+```text
+POST /threads/ci-481/webhooks
+{ "url": "https://ci.example.com/done",
+  "want": ["question", "end"],
+  "after": 12 }
+```
+
+- It hears what comes after line `after`. The answer of a sent task has the newest line, in `thread.last`. So nothing is missed between the two calls. With no `after`, it starts from now.
+- The answer has a secret, once. Each call is signed as [Standard Webhooks](https://www.standardwebhooks.com) says, and there is a library for most languages to check it.
+- There are two kinds: `thread.question` and `task.end`.
+- The calls of one thread come in order. One can come twice, and then it has the same `webhook-id`.
+- When your program does not answer with a 2xx in 20 seconds, Turnyard tries again, for three days. `turnyard webhooks ci-481` shows that. The answer 410 ends it.
+
 ## Work moves between threads
 
 After each run, the host saves the files of the thread as a Git commit of its own. Your branch and your commits do not change.
@@ -578,7 +627,7 @@ turnyard restored
 
 - It makes the queue, the timers and the list again from the threads.
 - **What went out after the backup,** such as a push, is not in the backup. Turnyard keeps a small note of each such call outside the database, in `acts/` of the folder or with the saved work, for 30 days. If a thread does not know a call, it asks you: did it happen? So nothing is pushed twice by itself.
-- **All sign in again:** each phone, and each machine that joined.
+- **All sign in again:** each phone and each machine that joined. Each program needs a new key.
 - **No work starts for 3 minutes,** because an agent from before can still run.
 - For one day, the page says that the data is from a backup, and how old it is.
 

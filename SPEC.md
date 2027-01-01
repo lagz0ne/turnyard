@@ -154,7 +154,6 @@ type Thread = {
   turn?: Turn;
   question?: Question;
   notBefore?: number;  // next try
-  followers: Follower[];
   last: number;        // line
 };
 ```
@@ -444,8 +443,12 @@ $ turnyard read shop-1 --follow
 - The thread of an issue has the mark `outside`: strangers write in it, and read its answers. So its agent sees no other thread, gives work only to new ones, and gets none from others. Its children have the same mark. You say yes to each call of a tool of another MCP server.
 - We ask GitHub for new comments every 15 seconds. Our comment has a mark, so after a stop we find it and do not write it twice.
 - The key of a program says what it may do: send, read, answer. "Answer" is a separate choice.
+- No key of a program changes machines, accounts, phones or keys. What it sends is in its name.
 - For each follower, the thread notes the last line that it told. A line can come twice, and none gets lost.
 - A webhook of ours follows Standard Webhooks.
+- A webhook calls only an address whose start you named in the settings of the server. A program cannot send the words of a thread to another place.
+- It tells two things: a thread asks something, and a task is over. The calls of one thread come in order, each with the same id when it comes again.
+- When the program does not answer, we try again for three days. Then the webhook is off, and the list of webhooks says so.
 - A message to a phone is Web Push. It is locked, so only the phone can read it. The maker of the phone sees when one comes, and not what it says.
 - A newer message of a thread takes the place of the one before. The same one twice, as after a stop, rings once.
 - "You are here" ends when you put the page away, or 3 minutes after you last touched it.

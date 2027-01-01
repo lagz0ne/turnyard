@@ -61,6 +61,8 @@ import { github } from "@/surfaces/github";
 import { messages } from "@/surfaces/messages";
 import { pageDoor } from "@/surfaces/page-door";
 import { phones } from "@/surfaces/phones";
+import { programs } from "@/surfaces/programs";
+import { webhooks } from "@/surfaces/webhooks";
 import { harness } from "@/thread/harness";
 import { traces } from "@/traces";
 import { collector } from "@/traces/collector";
@@ -452,8 +454,27 @@ await run(async ({ env, stdout, signal }) => {
     ...people,
     ...bridges,
   ];
+  const allies = programs({ book });
+  const hooks = webhooks({
+    book,
+    places: settings.data.webhooks,
+    wire: fetch,
+    find: core.find,
+    state: core.state,
+    read: core.read,
+    live,
+    limits: store.limits,
+    server: name,
+  });
   const calls = api({
     key,
+    who: allies.who,
+    keys: allies.list,
+    addKey: allies.add,
+    removeKey: allies.remove,
+    follows: hooks.list,
+    addFollow: hooks.add,
+    removeFollow: hooks.remove,
     send: core.send,
     tell: core.tell,
     state: core.state,
@@ -545,6 +566,8 @@ await run(async ({ env, stdout, signal }) => {
       "/hosts/*",
       "/phones",
       "/phones/*",
+      "/keys",
+      "/keys/*",
     ],
     stdout,
   });
@@ -598,6 +621,8 @@ await run(async ({ env, stdout, signal }) => {
       gitDoor,
       machines,
       keyGate,
+      allies,
+      hooks,
       calls,
     ],
   });

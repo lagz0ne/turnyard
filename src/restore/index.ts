@@ -42,7 +42,7 @@ const signOut = operation({
   label: "restore.signOut",
   depends: { changePaper, stays },
   run: async ({ changePaper, stays }) => {
-    for (const name of ["phones", "links", "codes", "hosts"]) {
+    for (const name of ["phones", "links", "codes", "keys", "hosts"]) {
       const change = (text?: string) => stays.run({ input: { name, text } });
       await changePaper.run({ input: { name, change } });
     }

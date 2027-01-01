@@ -55,6 +55,17 @@ export const settingsShape = z.strictObject({
   agents: z._default(guestsShape, {}),
   /** The MCP servers of other people. Only the server reads this. */
   servers: z._default(serversShape, {}),
+  /** The addresses that hear about threads, such as "https://ci.example.com". */
+  webhooks: z._default(
+    z.array(
+      z.string().check(
+        z.refine((text) => URL.canParse(text) && new URL(text).origin === text, {
+          error: 'It needs the start of an address, such as "https://ci.example.com".',
+        }),
+      ),
+    ),
+    [],
+  ),
 });
 
 export type Projects = Readonly<Record<string, Project>>;

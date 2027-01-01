@@ -16,6 +16,7 @@ import { flat, piecesOf, taskOf } from "@/parts";
 import type { Part } from "@/parts/shape";
 import { questionText } from "@/surfaces/bridge/words";
 import { files } from "@/surfaces/files";
+import type { Need } from "@/surfaces/programs";
 import type { Thread } from "@/thread/shapes";
 
 import { makeHouse } from "./house";
@@ -194,8 +195,9 @@ test("a file comes from the save of its thread, and only for somebody who signed
   const shown = files({
     trusted: operation({
       label: "test.trusted",
-      input: z.object({ header: z.nullable(z.string()) }),
-      run: (_, { input: { header } }) => header === "Bearer key",
+      input: z.object({ header: z.nullable(z.string()), need: z.custom<Need>() }),
+      run: async (_, { input: { header } }) =>
+        header === "Bearer key" ? ({ kind: "yes" } as const) : ({ kind: "no" } as const),
     }),
     add: operation({
       label: "test.add",

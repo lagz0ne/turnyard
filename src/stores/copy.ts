@@ -13,7 +13,17 @@ const fillSlot = tag<Operation.Handle<Promise<boolean>, { loads: AsyncIterable<L
 });
 
 /** The papers that go with the threads. Each server brings its key by itself. */
-const PAPERS = ["phones", "links", "hosts", "codes", "github", "bridge", "messages"];
+const PAPERS = [
+  "phones",
+  "links",
+  "hosts",
+  "codes",
+  "github",
+  "bridge",
+  "messages",
+  "keys",
+  "webhooks",
+];
 
 const loads = operation({
   label: "copy.loads",
