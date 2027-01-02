@@ -355,7 +355,12 @@ test("when the preset wants your yes, you see the new screen first", async () =>
 
 test.each([
   ["no right", MASTER.replace(/ {4}screens:.*\n/, ""), false, "gives you no screens"],
-  ["another screen", MASTER.replace("[any]", "[more]"), false, "change only: more."],
+  [
+    "another screen",
+    MASTER.replace("change: [any]", "change: [more]"),
+    false,
+    "change only: more.",
+  ],
   ["words of strangers", MASTER, true, "gives you no screens"],
 ])("with %s, an agent changes nothing", async (_, preset, outside, why) => {
   const { send, rest, shown, bodies } = await makeThread(preset);

@@ -7,6 +7,8 @@ roles:
   agent:
     agent: claude
     files: write
+    checkBefore: any
+    skills: [any]
     tools: [ask, list, read,
       take, later, push]
     instructions: ""`],
@@ -24,6 +26,7 @@ memory:
 roles:
   coordinator:
     files: read
+    checkBefore: any
     memory:
       decided: write
       lessons: write
@@ -33,7 +36,8 @@ roles:
         delivery: [queued, immediate]
         approval: none
         maxParallel: 4
-        maxTotal: 20`],
+        maxTotal: 20
+        timeout: none`],
 ['Mission',[['One goal, and "done when"','The role "lead"'],['A leg of the road','A doer, with its own check'],['After 3 failed tries','You decide'],['A doer cannot push','"push" is not in its tools'],['What failed is kept for 7 days','So no doer tries it again']],`name: mission
 start: lead
 maxTries: 3
@@ -56,7 +60,8 @@ roles:
         delivery: [queued, immediate]
         approval: none
         maxParallel: 5
-        maxTotal: 30`]];
+        maxTotal: 30
+        timeout: none`]];
 const $=id=>document.getElementById(id);let at=0;
 const draw=()=>{const s=list[at];$('preacts').innerHTML=list.map((x,i)=>`<button data-u="${i}" class="${i===at?'on':''}" aria-pressed="${i===at}">${x[0]}</button>`).join('');
 $('pre').innerHTML=s[1].map(([a,b])=>`<div><b>${a}</b><span>${b}</span></div>`).join('');$('precode').textContent=s[2]};

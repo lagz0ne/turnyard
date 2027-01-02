@@ -63,6 +63,8 @@ type Filled = ReturnType<typeof filled.run>;
 
 const ROLE = ["agent", "instructions", "files", "tools"];
 const DELEGATE = ["threads", "delivery", "approval", "maxParallel", "maxTotal"];
+/** They came later, so a version that was saved before has none of them. */
+const LATER = { role: ["checkBefore", "skills"], delegate: ["timeout"] };
 const BANK = ["scope", "autoRecall", "ttl", "limit"];
 /** The fields of each right that is a part of its own. */
 const RIGHTS = { screens: ["change", "approval"], secrets: ["use", "approval", "maxCalls"] };
@@ -72,18 +74,26 @@ const parts = z.record(z.string(), z.looseObject({}));
 /** The fields that it needs and does not have. */
 const missing = operation({
   label: "presets.missing",
-  input: z.custom<Filled>(),
-  run: (_, { input: { roles, ...top } }) => {
+  input: z.object({ all: z.custom<Filled>(), saved: z.optional(z.boolean()) }),
+  run: (_, { input: { all: filled, saved } }) => {
+    const { roles, ...top } = filled;
+
+    const later = saved ? { role: [], delegate: [] } : LATER;
     const tops = ["name", "start", "maxTries"].filter((field) => !(field in top));
+
     const banks = Object.entries(
       parts.safeParse(Object.entries(top).find(([name]) => name === "memory")?.[1]).data ?? {},
     ).flatMap(([name, bank]) =>
       BANK.filter((field) => !(field in bank)).map((field) => `memory.${name}.${field}`),
     );
+
     const all = Object.entries(roles).flatMap(([name, role]) => {
       const gives = parts.safeParse(role["delegate"]).data ?? {};
+
       return [
-        ...ROLE.filter((field) => !(field in role)).map((field) => `roles.${name}.${field}`),
+        ...[...ROLE, ...later.role]
+          .filter((field) => !(field in role))
+          .map((field) => `roles.${name}.${field}`),
         ...Object.entries(RIGHTS).flatMap(([right, fields]) => {
           const has = z.looseObject({}).safeParse(role[right]).data;
           if (!has) return [];
@@ -92,12 +102,13 @@ const missing = operation({
             .map((field) => `roles.${name}.${right}.${field}`);
         }),
         ...Object.entries(gives).flatMap(([to, one]) =>
-          DELEGATE.filter((field) => !(field in one)).map(
-            (field) => `roles.${name}.delegate.${to}.${field}`,
-          ),
+          [...DELEGATE, ...later.delegate]
+            .filter((field) => !(field in one))
+            .map((field) => `roles.${name}.delegate.${to}.${field}`),
         ),
       ];
     });
+
     return [...tops, ...banks, ...all].map((field) => `${field} is missing.`);
   },
 });
@@ -256,9 +267,13 @@ const yamlOf = operation({
 /** Reads the form, and not yet if its names make sense. */
 export const parse = operation({
   label: "presets.parse",
-  input: z.object({ text: z.string() }),
+  input: z.object({
+    text: z.string(),
+    /** It is a version that somebody saved already. */
+    saved: z.optional(z.boolean()),
+  }),
   depends: { yamlOf, wordsOf, unused, filled, missing },
-  run: (deps, { input: { text } }): Parsed => {
+  run: (deps, { input: { text, saved } }): Parsed => {
     const { yamlOf, wordsOf, unused, filled, missing } = deps;
     const read = yamlOf.run({ input: { text } });
     if (!read) return { kind: "no", why: ["This is no YAML."] };
@@ -269,7 +284,10 @@ export const parse = operation({
     }
 
     const all = filled.run({ input: written.data });
-    const less = [...unused.run({ input: written.data }), ...missing.run({ input: all })];
+    const less = [
+      ...unused.run({ input: written.data }),
+      ...missing.run({ input: { all, saved } }),
+    ];
     if (less.length) return { kind: "no", why: less };
 
     const whole = presetShape.safeParse(all);

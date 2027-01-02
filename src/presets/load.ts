@@ -35,7 +35,7 @@ export const load = operation({
 
     const paper = await textOf.run({ input });
     if (!paper) throw new Error(`There is no preset "${name}".`);
-    const got = parse.run({ input: { text: paper.text } });
+    const got = parse.run({ input: { text: paper.text, saved: true } });
     if (got.kind === "no") throw new Error(`The preset "${name}" is broken: ${got.why.join(" ")}`);
     known.set(name, got.preset);
     return got.preset;

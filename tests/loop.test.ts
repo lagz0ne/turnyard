@@ -43,6 +43,7 @@ type Options = {
   /** Whose kind of model calls it makes. */
   readonly calls?: Coder;
   readonly context?: number;
+  readonly skills?: string[];
 };
 
 /** The agent and who talks with it. `says` is all that it said. */
@@ -67,6 +68,7 @@ const begin = async (answers: readonly (Answer | Response)[], options: Options =
     provider: { url: "http://gate", key: "pass", calls },
     model: calls === "claude" ? "claude-opus-5-6" : "deep/seek",
     context,
+    skills: options.skills,
     wire,
   });
   const scope = createScope({
@@ -227,6 +229,11 @@ test("its system prompt has the words of Turnyard, the rules and the skills of t
       expect.stringMatching(/- release \(\.agents\/skills\/release\/SKILL\.md\): For a release\.$/),
     ),
   });
+
+  // Its role names the skills that it is told about.
+  const less = await begin([{ blocks: [{ text: "Yes." }] }], { work, skills: ["other"] });
+  await less.prompt(await less.open(), "Hi");
+  expect(JSON.stringify(less.mind.asked[0])).not.toContain("For a release.");
 });
 
 test("its shell stays for the next command, and says how each one ended", async () => {

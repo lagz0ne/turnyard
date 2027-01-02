@@ -278,6 +278,24 @@ test("your rule can refuse a push, or ask you", async () => {
   });
 });
 
+test("a refused push names the roles that may push", async () => {
+  const may = { files: "write", push: true } as const;
+  const no = { files: "read", push: false } as const;
+  const say = async (team: Record<string, typeof may | typeof no>) => {
+    const { send, take, write } = await makeThread({ role: makeRights({ tools: [], team }) });
+    send("t1");
+    take();
+    const said = write(push);
+    return said.kind === "step" && said.lines[0]?.body.kind === "outcome"
+      ? said.lines[0].body.text
+      : "";
+  };
+  expect(await say({ lead: no, ship: may, build: may })).toContain(
+    'Only "ship" and "build" may push.',
+  );
+  expect(await say({ lead: no })).toContain("No role of it may push.");
+});
+
 test("stop ends the turn, and the list waits for go", async () => {
   const { say, send, take, write, state } = await makeThread();
   send("t1");
@@ -483,6 +501,99 @@ test("a task with a check ends only after its check passed", async () => {
     kind: "no",
     why: "Its check did not pass.",
   });
+});
+
+test("with checkBefore any, a check that passes already starts the work, and proves nothing", async () => {
+  const { send, take, write, state } = await makeThread({
+    role: makeRights({ checkBefore: "any" }),
+  });
+  send("t1", { check: { run: "test -e a" } });
+  take();
+
+  const checked = { kind: "checked", run: "test -e a", passed: true, text: "" } as const;
+  expect(write(checked)).toMatchObject({ lines: [{ body: { when: "before", passed: true } }] });
+  expect(write({ kind: "end", text: "done" })).toEqual({
+    kind: "no",
+    why: "Its check did not pass.",
+  });
+  expect(state()?.turn?.check).toBe("failed");
+});
+
+const MINUTE = 60_000;
+
+/** A task of the thread "q", which may be at work for ten minutes. */
+const makeTimed = async (old = false) => {
+  const thread = await makeThread({
+    order: { thread: "q", task: "t1", depth: 1, timeout: "10m", old },
+  });
+  return {
+    ...thread,
+    order: () => thread.state()?.orders?.[0],
+    look: () => thread.say({ kind: "look" }),
+  };
+};
+
+test("only the time at work counts, and not the wait for a person", async () => {
+  const { say, send, take, write, answer, wait, look, order, state } = await makeTimed();
+  send("t1");
+  wait(20 * MINUTE);
+  take();
+  wait(2 * MINUTE);
+  write({ kind: "ask", ask: "Which one?", choices: [] });
+  expect(order()).toMatchObject({ spent: 2 * MINUTE, since: undefined });
+
+  wait(60 * MINUTE);
+  answer("the red one");
+  take();
+  wait(2 * MINUTE);
+  say({ kind: "beat", lease: state()?.lease.n ?? 0 });
+  expect(look()).toEqual({ kind: "same" });
+  expect(order()?.end).toBeUndefined();
+});
+
+test("when the time is over, the agent stops, its files are saved, and its giver gets what is there", async () => {
+  const { say, send, take, write, wait, look, order, state } = await makeTimed();
+  send("t1");
+  take();
+  write({ kind: "text", text: "Half of it is done." });
+  for (let i = 0; i < 5; i += 1) {
+    wait(2 * MINUTE);
+    say({ kind: "beat", lease: 1 });
+  }
+  expect(look()).toMatchObject({ kind: "step", lines: [] });
+  // Its host still works on the stop.
+  expect(look()).toEqual({ kind: "same" });
+  expect(write({ kind: "text", text: "more" })).toMatchObject({ kind: "no" });
+  expect(take("other")).toMatchObject({ kind: "no" });
+
+  const saved = { commit: "c1", left: [] };
+  expect(say({ kind: "stopped", lease: 1, saved })).toMatchObject({
+    lines: [
+      { body: { kind: "saved" } },
+      { body: { kind: "close", task: "t1", end: "timeout", text: expect.stringContaining("10m") } },
+    ],
+  });
+  expect(order()?.end).toMatchObject({
+    how: "timeout",
+    text: "Its time is over: 10m of work.\n\nHalf of it is done.",
+    save: "c1",
+  });
+  expect(state()).toMatchObject({ turn: undefined, paused: false });
+});
+
+test("a host that is gone does not keep work whose time is over", async () => {
+  const { say, send, take, wait, look, order } = await makeTimed();
+  send("t1");
+  take();
+  for (let i = 0; i < 5; i += 1) {
+    wait(2 * MINUTE);
+    say({ kind: "beat", lease: 1 });
+  }
+
+  look();
+  wait(LEASE);
+  expect(look()).toMatchObject({ lines: [{ body: { kind: "close", end: "timeout" } }] });
+  expect(order()?.end).toMatchObject({ how: "timeout", text: "Its time is over: 10m of work." });
 });
 
 test("a result of a check counts only for a task that has one", async () => {

@@ -17,6 +17,14 @@ export type Letter = {
   readonly input: InputOf<"send"> | InputOf<"recall"> | InputOf<"back">;
 };
 
+/** How long the work may take. Words to the one that gave the work have no limit. */
+const timeFor = operation({
+  label: "family.timeFor",
+  input: z.object({ thread: z.custom<Thread>(), child: z.custom<Child>() }),
+  run: (_, { input: { thread, child } }) =>
+    child.steers ? undefined : thread.role?.delegate?.[child.role ?? ""]?.timeout,
+});
+
 /** Gives the work to its thread, and makes this thread when it is new. */
 const give = operation({
   label: "family.give",
@@ -26,8 +34,8 @@ const give = operation({
     child: z.custom<Child>(),
     now: z.number(),
   }),
-  depends: { seat: seatSlot.required },
-  run: async ({ seat }, { input: { thread, group, child, now } }): Promise<Letter> => {
+  depends: { seat: seatSlot.required, timeFor },
+  run: async ({ seat, timeFor }, { input: { thread, group, child, now } }): Promise<Letter> => {
     const { role: pin } = thread;
     // Its place is in the same version as the one of its giver.
     const got = pin && (await seat.run({ input: { pin, role: child.role } }));
@@ -35,6 +43,7 @@ const give = operation({
     const { id, text, agent, old, check, immediate, steers } = child;
     const task = `${thread.id} ${group.id}`;
     const { depth = 1, asked, save } = group;
+    const timeout = timeFor.run({ input: { thread, child } });
     return {
       to: id,
       input: {
@@ -56,7 +65,7 @@ const give = operation({
         // Another agent cannot use it.
         account: agent === thread.agent ? thread.account : undefined,
         outside: thread.outside,
-        order: { thread: thread.id, task, depth, asked, save, old, steers },
+        order: { thread: thread.id, task, depth, asked, save, old, steers, timeout },
       },
     };
   },

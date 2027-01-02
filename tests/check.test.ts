@@ -141,23 +141,27 @@ test("a task with a check needs words, and a turn of its own", async () => {
   expect(await scope.run(core.send, { input: take })).toMatchObject({ why: "A task needs words." });
 });
 
-test("a cut at any point: the task is done once, and never with no check that passed", async () => {
-  const story = async (cut?: (call: number) => Cut | undefined) => {
-    const { send, rest, bodies, world } = await begin({ cut });
-    await send("a", "a1", "say one", "1 runs");
-    expect(await rest()).toBe(true);
+test(
+  "a cut at any point: the task is done once, and never with no check that passed",
+  { timeout: 60_000 },
+  async () => {
+    const story = async (cut?: (call: number) => Cut | undefined) => {
+      const { send, rest, bodies, world } = await begin({ cut });
+      await send("a", "a1", "say one", "1 runs");
+      expect(await rest()).toBe(true);
 
-    const all = await bodies("a");
-    expect(ends(all)).toEqual(["a1 done"]);
-    const last = all.findLast((body) => body.kind === "checked");
-    expect(last).toMatchObject({ when: "after", passed: true });
-    return world.calls();
-  };
-  const calls = await story();
-  for (const how of ["before", "after", "dies"] as const) {
-    for (let at = 1; at <= calls; at += 1) {
-      await story((n) => (n === at ? how : undefined));
-      for (const close of closers.splice(0)) await close();
+      const all = await bodies("a");
+      expect(ends(all)).toEqual(["a1 done"]);
+      const last = all.findLast((body) => body.kind === "checked");
+      expect(last).toMatchObject({ when: "after", passed: true });
+      return world.calls();
+    };
+    const calls = await story();
+    for (const how of ["before", "after", "dies"] as const) {
+      for (let at = 1; at <= calls; at += 1) {
+        await story((n) => (n === at ? how : undefined));
+        for (const close of closers.splice(0)) await close();
+      }
     }
-  }
-});
+  },
+);

@@ -245,6 +245,7 @@ turnyard send shop-4 \
 
 - **It needs an API key or a proxy.** A Claude or ChatGPT plan pays only in Claude Code or in Codex. `calls` says which kind of model calls it makes: `claude` for those of Anthropic, `codex` for those of OpenAI.
 - **The container gets only our address and a pass.** Our gate writes them in place of `{url}` and `{pass}`. Your key stays outside.
+- **The skills of a role** come in place of `{skills}`, with a comma between the names. If `env` has no such place, the agent reads them as words.
 - **Its program must be one file** that runs alone on Linux. If it needs other programs or libraries, put those in an image of your own, `FROM turnyard`, and name it with `image` in the project.
 - It asks you, gives work to other threads, and shows its steps like the others. What you tell it while it works waits until its turn ends.
 - It needs MCP over HTTP. If it has none, the thread says so.
@@ -415,6 +416,8 @@ defaults:
   role:
     agent: claude
     files: write
+    checkBefore: fails
+    skills: [any]
 roles:
   lead:
     tools: [ask, list, read, take, push]
@@ -428,6 +431,7 @@ roles:
         approval: none
         maxParallel: 3
         maxTotal: 12
+        timeout: 2h
   worker:
     tools: [list, read]
     instructions: |
@@ -443,14 +447,20 @@ roles:
 | `agent`       | Who works: `claude`, `codex`, or a name from `agents` in `turnyard.json`.                                             |
 | `files`       | `write`, or `read`: a result with changes of its own is refused.                                                      |
 | `tools`       | `ask` you, `list` and `read` threads, `take` files, plan something for `later`, `push`, and your MCP servers by name. |
+| `checkBefore` | `fails`: when the check of a task passes already, nobody works on it. `any`: the work starts in each case.            |
+| `skills`      | The skills of your project that the agent is told about: names, `[any]`, or `[]` for none.                            |
 | `threads`     | Who gets the work: a `new` one, its `own` ones, its `giver`, or `any`.                                                |
 | `delivery`    | `queued`: its next task. `immediate`: into the task that it works on.                                                 |
 | `approval`    | `required`: you say yes each time. `none`: it goes without.                                                           |
 | `maxParallel` | So many open tasks at the same time, for this role.                                                                   |
 | `maxTotal`    | So many in total for each message of yours.                                                                           |
+| `timeout`     | So long may an agent work on it: `10m`, `2h`, or `none`. Then it stops, and the giver gets what is there.             |
 
 - **Nothing has a number that you do not see.** When a field is missing, the preset is not saved, and you hear which one.
 - **You can always do all.** The limits are for agents. And only you can say yes.
+- **The time of `timeout` runs only while an agent works.** A question to you, a wait for a free place, and work that it gave on do not count. The files are saved, and the thread goes on with its next task.
+- **`skills` is no lock.** It says what the agent is told. The files of a skill stay in its folder, and a skill cannot give a tool that the role does not have.
+- **A preset from before 0.44.0** still works as it did. When you save the next version, add `checkBefore`, `skills` and `timeout`.
 - A project can be stricter: with `"push": "no"`, no role pushes there.
 - To give a role its own model, name an agent for it, and write `strong` in the preset:
 

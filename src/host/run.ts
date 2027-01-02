@@ -5,10 +5,10 @@ import { prefaceOf } from "@/agents/words";
 import { countSlot } from "@/numbers/shape";
 import type { Grown } from "@/thread/hint";
 import { WHOLE } from "@/thread/numbers";
-import type { Body, Call, Joined, Saved, Task, Thread } from "@/thread/shapes";
+import type { Body, Call, Joined, Line, Saved, Task, Thread } from "@/thread/shapes";
 import { checkOf } from "@/thread/view";
 
-import { agentSlot, type Heard, type Said, type Talk } from "./agent";
+import { agentSlot, type Heard, type Said, type Skills, type Talk } from "./agent";
 import { type Lease, openLease } from "./lease";
 import { linesAfter, pastOf } from "./past";
 import { recallSlot } from "./tools";
@@ -28,6 +28,11 @@ export const saveSlot = tag<
 /** Saves the files of a thread before its agent starts for the first time: its role may not change them. */
 export const firstSlot = tag<Operation.Handle<Promise<Saved | undefined>, { thread: Thread }>>({
   label: "host.first",
+});
+
+/** The files of the skills that the folder of a thread has now. */
+export const skillsSlot = tag<Operation.Handle<Promise<readonly string[]>, { thread: Thread }>>({
+  label: "host.skills",
 });
 
 /** The files that a thread changed itself since this save: no thread that it took them from has them so. */
@@ -66,10 +71,32 @@ export const listenSlot = tag<Operation.Handle<() => void, { thread: string; hea
   label: "host.listen",
 });
 
+/** The skills that its agent is told about. Its preset can name one that is not there: the thread says so,
+ * once. */
+const skillsFor = operation({
+  label: "run.skillsFor",
+  input: z.object({ lease: z.custom<Lease>(), lines: z.custom<readonly Line[]>() }),
+  depends: { look: skillsSlot.required },
+  run: async ({ look }, { input: { lease, lines } }): Promise<Skills> => {
+    const thread = lease.thread();
+    const names = thread.role?.skills;
+    if (!names || names.includes("any")) return { off: [] };
+
+    const all = (await look.run({ input: { thread } })).map((file) => ({
+      file,
+      name: file.split("/").at(-2) ?? "",
+    }));
+    const lost = names.filter((name) => !all.some((one) => one.name === name));
+    const isNew = thread.session === undefined && !lines.some(({ body }) => body.kind === "lacks");
+    if (lost.length && isNew) await lease.say({ kind: "lacks", skills: lost });
+    return { names, off: all.filter(({ name }) => !names.includes(name)).map(({ file }) => file) };
+  },
+});
+
 /** Starts the agent that the thread wants. */
 const startAgent = operation({
   label: "run.startAgent",
-  input: z.object({ thread: z.custom<Thread>(), until: z.instanceof(AbortSignal) }),
+  input: z.object({ lease: z.custom<Lease>() }),
   depends: {
     agents: agentSlot.all,
     linesAfter,
@@ -77,9 +104,12 @@ const startAgent = operation({
     pastOf,
     words: wordsSlot.required,
     recall: recallSlot.required,
+    skillsFor,
   },
-  run: async (deps, { input: { thread, until } }): Promise<Talk> => {
-    const { agents, linesAfter, prefaceOf, pastOf, words, recall } = deps;
+  run: async (deps, { input: { lease } }): Promise<Talk> => {
+    const { agents, linesAfter, prefaceOf, pastOf, words, recall, skillsFor } = deps;
+    const { over: until } = lease;
+    const thread = lease.thread();
     const after = (thread.turn?.from ?? 1) - 1;
     const lines = await linesAfter.run({ input: { thread: thread.id, after } });
     const instructions = await words.run({ input: { thread: thread.id } });
@@ -89,8 +119,9 @@ const startAgent = operation({
       const { text: memory } = await recall.run({ input: { thread: thread.id, ask } });
       return prefaceOf.run({ input: { past: await pastOf.run({ input: { thread } }), memory } });
     };
+    const skills = () => skillsFor.run({ input: { lease, lines } });
     for (const agent of agents) {
-      const talk = agent.run({ input: { thread, lines, past, instructions, until } });
+      const talk = agent.run({ input: { thread, lines, past, instructions, skills, until } });
       if (talk) return talk;
     }
     throw new Error(`This host has no agent "${thread.agent}".`);
@@ -360,7 +391,7 @@ const keepBase = operation({
   },
 });
 
-/** Before the work, its check must fail. False: nobody works on this task. */
+/** Before the work, its check must fail, if its role does not say "any". False: nobody works on this task. */
 const mayStart = operation({
   label: "run.mayStart",
   input: z.object({ lease: z.custom<Lease>() }),
@@ -372,7 +403,8 @@ const mayStart = operation({
 
     const { run } = due;
     const got = await check.run({ input: { thread, run, until: lease.over } });
-    return (await lease.say({ kind: "checked", run, ...got })) && !got.passed;
+    const wrote = await lease.say({ kind: "checked", run, ...got });
+    return wrote && (!got.passed || thread.role?.checkBefore === "any");
   },
 });
 
@@ -478,7 +510,7 @@ const workWith = operation({
       return next;
     };
     const deaf = listen.run({ input: { thread: lease.thread().id, hears } });
-    const talk = await startAgent.run({ input: { thread: lease.thread(), until: lease.over } });
+    const talk = await startAgent.run({ input: { lease } });
     try {
       return await talkWith.run({ input: { lease, talk, trace } });
     } finally {

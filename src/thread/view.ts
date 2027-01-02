@@ -1,6 +1,7 @@
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { msOf } from "@/presets/time";
 import type { Row } from "@/stores/slots";
 
 import { HERE, RESULT } from "./numbers";
@@ -33,34 +34,25 @@ export const nextTask = operation({
     thread.paused ? undefined : thread.waiting.find((task) => (task.notBefore ?? 0) <= now),
 });
 
+/** Nobody can work on it now: a host has it, it waits for the person or for a call, or its time is over. */
+const isHeld = operation({
+  label: "thread.isHeld",
+  input: z.object({ thread: z.custom<Thread>() }),
+  run: (_, { input: { thread } }) => {
+    const { lease, question, turn } = thread;
+    return lease.host !== undefined || Boolean(question || turn?.effect || turn?.over);
+  },
+});
+
 /** The thread wants a host now. */
 export const wantsHost = operation({
   label: "thread.wantsHost",
   input: at,
-  depends: { nextTask },
-  run: ({ nextTask }, { input: { thread, now } }) => {
-    const { lease, question, turn, notBefore = 0 } = thread;
-    if (lease.host !== undefined || question || turn?.effect || notBefore > now) return false;
+  depends: { nextTask, isHeld },
+  run: ({ nextTask, isHeld }, { input: { thread, now } }) => {
+    const { turn, notBefore = 0 } = thread;
+    if (notBefore > now || isHeld.run({ input: { thread } })) return false;
     return turn !== undefined || nextTask.run({ input: { thread, now } }) !== undefined;
-  },
-});
-
-/** When the server must look at the thread again. A time that is over already is `now`. */
-export const nextLook = operation({
-  label: "thread.nextLook",
-  input: at,
-  run: (_, { input: { thread, now } }): number | undefined => {
-    const { lease, turn, question, notBefore, waiting, paused } = thread;
-    const ends = [
-      lease.host === undefined ? undefined : lease.until,
-      question ? undefined : turn?.effect?.until,
-    ];
-    const starts = [notBefore, ...(turn || paused ? [] : waiting.map((task) => task.notBefore))];
-    const next = Math.min(
-      ...ends.filter((time) => time !== undefined).map((time) => Math.max(time, now)),
-      ...starts.filter((time) => time !== undefined).filter((time) => time > now),
-    );
-    return Number.isFinite(next) ? next : undefined;
   },
 });
 
@@ -165,6 +157,67 @@ export const orderOf = operation({
       .find((order) => task === order.task || task.startsWith(`${order.task} `)),
 });
 
+/** An agent works on it at this moment. Not when it waits: for a person, for a machine, or for the work
+ * that it gave away. */
+const isAtWork = operation({
+  label: "thread.isAtWork",
+  input: z.object({ thread: z.custom<Thread>(), order: z.custom<Order>() }),
+  depends: { orderOf },
+  run: ({ orderOf }, { input: { thread, order } }) => {
+    const { turn, lease, question } = thread;
+    if (!turn || question || lease.host === undefined || order.end) return false;
+    const task = turn.task.id;
+    return order.into === task || orderOf.run({ input: { thread, task } })?.task === order.task;
+  },
+});
+
+/** When the time of this work is over. None: it has no limit, or it is not at work now. */
+export const overAt = operation({
+  label: "thread.overAt",
+  input: z.custom<Order>(),
+  depends: { msOf },
+  run: ({ msOf }, { input: { timeout, since, spent = 0, end } }): number | undefined =>
+    timeout === undefined || since === undefined || end
+      ? undefined
+      : since + msOf.run({ input: timeout }) - spent,
+});
+
+/** The times that end something: a lease, a call, work. */
+const endsAt = operation({
+  label: "thread.endsAt",
+  input: at,
+  depends: { overAt, ordersOf },
+  run: ({ overAt, ordersOf }, { input: { thread, now } }): (number | undefined)[] => {
+    const { lease, turn, question } = thread;
+    const held = lease.host === undefined ? undefined : lease.until;
+    if (turn?.over) return [held ?? now];
+
+    const orders = ordersOf.run({ input: { thread } });
+    return [
+      question ? undefined : turn?.effect?.until,
+      held,
+      ...orders.map((order) => overAt.run({ input: order })),
+    ];
+  },
+});
+
+/** When the server must look at the thread again. A time that is over already is `now`. */
+export const nextLook = operation({
+  label: "thread.nextLook",
+  input: at,
+  depends: { endsAt },
+  run: ({ endsAt }, { input: { thread, now } }): number | undefined => {
+    const { turn, notBefore, waiting, paused } = thread;
+    const ends = endsAt.run({ input: { thread, now } });
+    const starts = [notBefore, ...(turn || paused ? [] : waiting.map((task) => task.notBefore))];
+    const next = Math.min(
+      ...ends.filter((time) => time !== undefined).map((time) => Math.max(time, now)),
+      ...starts.filter((time) => time !== undefined).filter((time) => time > now),
+    );
+    return Number.isFinite(next) ? next : undefined;
+  },
+});
+
 /** More of this work is still to come: results that it waits for, or that wait for it. */
 const hasMore = operation({
   label: "thread.hasMore",
@@ -181,18 +234,36 @@ const hasMore = operation({
 
 type Close = Extract<Body, { kind: "close" }>;
 
+/** It may not change files, and it ended before anybody looked if it did. */
+const isLoose = operation({
+  label: "thread.isLoose",
+  input: z.object({
+    thread: z.custom<Thread>(),
+    order: z.custom<Order>(),
+    end: z.custom<Close["end"]>(),
+  }),
+  run: (_, { input: { thread, order, end } }) =>
+    thread.role?.files === "read" && end !== "done" && thread.saved !== order.save,
+});
+
 /** What the other thread hears about the end of its work. */
-const endOf = operation({
+export const endOf = operation({
   label: "thread.endOf",
   input: z.object({
     thread: z.custom<Thread>(),
     order: z.custom<Order>(),
-    close: z.custom<Close>(),
+    close: z.custom<Pick<Close, "end" | "text">>(),
   }),
-  run: (_, { input: { thread, order, close } }): End => {
+  depends: { isLoose },
+  run: ({ isLoose }, { input: { thread, order, close } }): End => {
     const { saved, unsaved } = thread;
     const long = close.text.length > RESULT;
     const text = long ? `${close.text.slice(0, RESULT)}\n(The rest is cut.)` : close.text;
+
+    if (isLoose.run({ input: { thread, order, end: close.end } })) {
+      const why = "(It may not change files, so you get none from it.)";
+      return { how: close.end, text: `${text}\n\n${why}`.trim() };
+    }
     if (!unsaved) return { how: close.end, text, from: order.save, save: saved };
     return { how: close.end, text: `${text}\n\n(Its files could not be saved.)`.trim() };
   },
@@ -250,6 +321,45 @@ const withEnds = operation({
   },
 });
 
+/** The same work, with the time that it was at work until now. */
+const timed = operation({
+  label: "thread.timed",
+  input: z.object({ thread: z.custom<Thread>(), order: z.custom<Order>(), now: z.number() }),
+  depends: { isAtWork },
+  run: ({ isAtWork }, { input: { thread, order, now } }): Order => {
+    const { since, spent = 0 } = order;
+    const works = isAtWork.run({ input: { thread, order } });
+    if (works === (since !== undefined)) return order;
+    return works
+      ? { ...order, since: now }
+      : { ...order, since: undefined, spent: spent + now - (since ?? now) };
+  },
+});
+
+/** Counts the time of work that has a limit, and keeps the last words of its agent. */
+const withTimes = operation({
+  label: "thread.withTimes",
+  input: z.object({
+    thread: z.custom<Thread>(),
+    now: z.number(),
+    bodies: z.custom<readonly Body[]>(),
+  }),
+  depends: { timed },
+  run: ({ timed }, { input: { thread, now, bodies } }): Thread => {
+    const { orders, turn } = thread;
+    if (!orders?.some(({ timeout }) => timeout !== undefined)) return thread;
+
+    const said = bodies.findLast((body) => body.kind === "text")?.text.slice(0, RESULT);
+    return {
+      ...thread,
+      turn: turn && said !== undefined ? { ...turn, said } : turn,
+      orders: orders.map((order) =>
+        order.timeout === undefined ? order : timed.run({ input: { thread, order, now } }),
+      ),
+    };
+  },
+});
+
 /** The next state with its lines. The only place that counts lines and steps. */
 export const step = operation({
   label: "thread.step",
@@ -261,11 +371,16 @@ export const step = operation({
     task: z.optional(z.string()),
     act: z.optional(z.custom<Effect>()),
   }),
-  depends: { withEnds },
-  run: ({ withEnds }, { input: { thread, now, bodies = [], tell = true, task, act } }): Step => ({
+  depends: { withEnds, withTimes },
+  run: (
+    { withEnds, withTimes },
+    { input: { thread, now, bodies = [], tell = true, task, act } },
+  ): Step => ({
     kind: "step",
     thread: {
-      ...withEnds.run({ input: { thread, bodies } }),
+      ...withTimes.run({
+        input: { thread: withEnds.run({ input: { thread, bodies } }), now, bodies },
+      }),
       rev: thread.rev + 1,
       last: thread.last + bodies.length,
     },

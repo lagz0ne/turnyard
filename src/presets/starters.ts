@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 // The presets that a new Turnyard has. You can read each one, change it and save it, as your own ones.
 
 /** One more for each change of the texts below. So a Turnyard that is there gets the new ones, once. */
-export const STARTERS = 4;
+export const STARTERS = 5;
 
 /** The presets that came with a later change than the first one, and with which. A Turnyard that is there gets
  * them too. */
@@ -18,6 +18,8 @@ roles:
   agent:
     agent: AGENT
     files: write
+    checkBefore: fails
+    skills: [any]
     tools: [ask, list, read, take, later, pushSERVERS]
     secrets: { use: [any], approval: required, maxCalls: 200 }
     instructions: ""
@@ -31,6 +33,8 @@ roles:
   master:
     agent: AGENT
     files: read
+    checkBefore: any
+    skills: [any]
     tools: [ask, list, read]
     screens: { change: [any], approval: none }
     instructions: |
@@ -59,6 +63,8 @@ roles:
   agent:
     agent: AGENT
     files: write
+    checkBefore: fails
+    skills: [any]
     tools: [ask, list, read, take, later, pushSERVERS]
     delegate:
       agent:
@@ -67,6 +73,7 @@ roles:
         approval: required
         maxParallel: 8
         maxTotal: 40
+        timeout: none
     instructions: ""
 `;
 
@@ -82,6 +89,8 @@ roles:
   coordinator:
     agent: AGENT
     files: read
+    checkBefore: any
+    skills: [any]
     tools: [ask, list, read, take, laterSERVERS]
     memory: { decided: write, lessons: write }
     delegate:
@@ -91,6 +100,7 @@ roles:
         approval: none
         maxParallel: 4
         maxTotal: 20
+        timeout: none
     instructions: |
       You are the coordinator of this project. The person writes to you, workers do the work, and you keep the whole in view. A worker is an agent in its own thread, with its own copy of the files. You see what a worker reports, and not what it did. When the report is not enough, \`read\` the thread. With \`take\` you get its files.
 
@@ -156,6 +166,8 @@ roles:
   worker:
     agent: AGENT
     files: write
+    checkBefore: fails
+    skills: [any]
     tools: [ask, list, read, take, later, pushSERVERS]
     secrets: { use: [any], approval: required, maxCalls: 200 }
     memory: { decided: read, lessons: write }
@@ -166,6 +178,7 @@ roles:
         approval: none
         maxParallel: 1
         maxTotal: 5
+        timeout: none
     instructions: |
       You are a worker. You do one piece of work, in your own thread and your own copy of the files. The coordinator gave it to you, and reads only your report. The person can write here too. Their words win over the task.
 
@@ -219,9 +232,12 @@ defaults:
   role:
     agent: AGENT
     files: write
+    checkBefore: fails
+    skills: [any]
   delegate:
     delivery: [queued, immediate]
     approval: none
+    timeout: none
 roles:
   lead:
     tools: [ask, list, read, take, later, pushSERVERS]

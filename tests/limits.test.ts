@@ -13,11 +13,18 @@ afterEach(async () => {
   for (const close of closers.splice(0)) await close();
 });
 
-type Numbers = { approval?: string; maxParallel?: number; maxTotal?: number; threads?: string };
+type Numbers = {
+  approval?: string;
+  maxParallel?: number;
+  maxTotal?: number;
+  threads?: string;
+  timeout?: string;
+};
 
 /** A lead that reads, and a worker that writes and can write back. */
 const teamOf = (more: Numbers = {}) => {
-  const { approval = "none", maxParallel = 2, maxTotal = 9, threads = "new, own" } = more;
+  const { approval = "none", maxParallel = 2, maxTotal = 9 } = more;
+  const { threads = "new, own", timeout = "none" } = more;
   return `name: team
 start: lead
 maxTries: 2
@@ -26,6 +33,8 @@ roles:
   lead:
     agent: script
     files: read
+    checkBefore: fails
+    skills: [any]
     tools: [ask, list, read, take]
     delegate:
       worker:
@@ -34,10 +43,13 @@ roles:
         approval: ${approval}
         maxParallel: ${maxParallel}
         maxTotal: ${maxTotal}
+        timeout: ${timeout}
     instructions: Lead.
   worker:
     agent: script
     files: write
+    checkBefore: fails
+    skills: [any]
     tools: [read, push]
     delegate:
       lead:
@@ -46,6 +58,7 @@ roles:
         approval: none
         maxParallel: 1
         maxTotal: 5
+        timeout: none
     instructions: Work.
 `;
 };
@@ -269,13 +282,48 @@ test("the person says yes first, when the preset wants it", async () => {
   expect(await state("a.1")).toBeDefined();
 });
 
+test("a worker that takes too long stops, and the lead gets what is there", async () => {
+  const { send, rest, closes, bodies, state } = await makeTeam({ timeout: "2m" });
+  await send("a", "a1", "give wait 1800s");
+  expect(await rest()).toBe(true);
+
+  expect(await closes("a.1")).toEqual(["timeout"]);
+  expect((await bodies("a")).filter((body) => body.kind === "back")).toMatchObject([
+    { thread: "a.1", end: { how: "timeout", text: "Its time is over: 2m of work." } },
+  ]);
+  expect((await state("a.1"))?.lease.host).toBeUndefined();
+  expect(await closes("a")).toEqual(["done", "done"]);
+
+  // It can get work again, with a new time.
+  await send("a", "a2", "give @a.1 say again");
+  expect(await rest()).toBe(true);
+  expect(await closes("a.1")).toEqual(["timeout", "done"]);
+});
+
+test("the time of words in the turn of somebody else ends alone", async () => {
+  const { send, rest, closes, bodies } = await makeTeam({
+    timeout: "2m",
+    threads: "new, own, any",
+  });
+  await send("w", "w1", "wait 10s; wait 600s; say mine", "worker");
+  await send("a", "a1", "wait 5s; give !@w say yours");
+  expect(await rest()).toBe(true);
+
+  expect(await closes("w")).toEqual(["done"]);
+  expect((await bodies("a")).filter((body) => body.kind === "back")).toMatchObject([
+    { thread: "w", end: { how: "timeout", text: expect.stringContaining("2m of work") } },
+  ]);
+});
+
 test("a push needs the right", async () => {
   const { send, rest, refused, world } = await makeTeam();
   await send("a", "a1", "push main");
   await send("w", "w1", "push main", "worker");
   expect(await rest()).toBe(true);
 
-  expect(await refused("a")).toEqual(['Your preset does not give you "push".']);
+  expect(await refused("a")).toEqual([
+    'Your preset does not give you "push". Only "worker" may push. Give the push to that role when you can. If you cannot, say in your result what is not pushed.',
+  ]);
   expect(await refused("w")).toEqual([]);
   expect(world.pushed).toHaveLength(1);
 });
@@ -305,6 +353,29 @@ test("files that it takes from a worker are not its own changes", async () => {
   expect(await closes("a.1")).toEqual(["done"]);
   expect((await bodies("a.1")).filter((body) => body.kind === "changed")).toEqual([]);
 });
+
+test.each(["before", "after", "dies"] as const)(
+  "the time of a worker ends, with a cut at each call, %s: one result comes back",
+  { timeout: 120_000 },
+  async (cut) => {
+    const story = async (at?: number) => {
+      const { world, send, rest, closes, bodies } = await makeTeam({ timeout: "1m" }, (call) =>
+        call === at ? cut : undefined,
+      );
+      await send("a", "a1", "give wait 1800s");
+      const rested = await rest();
+      const backs = (await bodies("a")).filter((body) => body.kind === "back");
+      return { calls: world.calls(), rested, backs: backs.length, ends: await closes("a.1") };
+    };
+
+    const { calls } = await story();
+    for (let at = 1; at <= calls; at += 1) {
+      const got = await story(at);
+      expect(got, `${cut} at ${at}`).toMatchObject({ rested: true, backs: 1, ends: ["timeout"] });
+      for (const close of closers.splice(0)) await close();
+    }
+  },
+);
 
 test.each(["before", "after", "dies"] as const)(
   "immediate words with a cut at each call, %s: they come once",

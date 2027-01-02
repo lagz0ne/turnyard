@@ -661,6 +661,7 @@ export const makeHouse = async (
     bring: between.bring,
     first: between.first,
     own: between.own,
+    skills: safe.skills,
     give: added.give,
     check: inside.check,
     listen: wanted.listen,

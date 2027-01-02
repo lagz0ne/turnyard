@@ -731,11 +731,14 @@ start: lead
 maxTries: 3
 maxDepth: 2      # when a role delegates
 defaults:
-  role:          # agent, files, tools
+  role:          # its five fields
     agent: claude
     files: write
-  delegate:      # its five fields
+    checkBefore: fails
+    skills: [any]
+  delegate:      # its six fields
     delivery: [queued, immediate]
+    timeout: 2h
 roles:
   lead:
     tools: [ask, list, read, take, push]
@@ -761,14 +764,23 @@ roles:
 | `agent` | An agent of the settings. There, a name such as `strong` can stand for an agent and its model. |
 | `files` | `write`, or `read`. With `read`, a result is refused when the agent changed files. What `take` brought does not count, but solving a conflict by hand does. |
 | `tools` | `ask`, `list`, `read`, `take`, `later`, `push`, and the MCP servers by name. What is not here, the agent does not see. |
+| `checkBefore` | What the check of a task must show before the work. `fails`: when it passes already, nobody works on the task. `any`: it runs, and the work starts in each case. After the work it must pass, always. `any` is for a role that reads, such as a reviewer. |
+| `skills` | The skills of the project that the agent is told about: their names, `[any]`, or `[]` for none. |
 | `threads` | `new`: a new one. `own`: one that this thread started. `giver`: the one that gave it the task. `any`: each one in the project with that role. |
 | `delivery` | `queued`: the next task. `immediate`: into the task that runs, at the next step of its agent. |
 | `approval` | `required`: a person says yes to each list. `none`: it goes without. |
 | `maxParallel` | So many open tasks for that role, from each giver. Immediate words into a task that it gave do not count. |
 | `maxTotal` | So many messages to that role for each message of a person. It counts again when a newer one reaches the giver, also through other threads. Words that go round after the same message end there. |
+| `timeout` | So long may an agent work on it: `10m`, `2h`, `1d`, or `none`. Then it stops, and the giver gets what is there. |
 
 - **Defaults:** `defaults.role` and `defaults.delegate` fill in what a role or a line of `delegate` leaves out. Its own value wins as a whole. Lists are never joined. One preset cannot inherit from another.
-- **Refused when you save,** with the name of the field: a missing or unknown field, an unknown role, tool or agent; a role that nothing starts; a default that nothing uses; a way deeper than `maxDepth`; `giver` for a role that gives no work to this one; `immediate` with only new threads; `maxTotal` below `maxParallel`.
+- **Refused when you save,** with the name of the field: a missing or unknown field, an unknown role, tool or agent; a role that nothing starts; a default that nothing uses; a way deeper than `maxDepth`; `giver` for a role that gives no work to this one; `immediate` with only new threads; `maxTotal` below `maxParallel`; `any` beside the name of a skill.
+- **A version from before a field came** is still read, and goes on as it did. The next one that you save must have the field.
+- **Skills** are no lock. They say what the agent is told, and the files of a skill are in its folder. A name that the folder does not have gives a line in the thread. Claude Code and Codex get the list as their own setting, and so does `loop`. An agent that you bring gets it in `{skills}` of its `env`, or else as words. A skill cannot give a tool: `allowed-tools` in its file adds no right.
+- **The time of `timeout`** runs only while an agent works on it. It stands still for a question, for a free place, and for work that was given on. At the end the host stops the agent and saves the files. The result says `timeout`, with the last words and the call that was on its way. Work that it gave on stops with it. This is no failed try, and the thread goes on with its next task.
+- Immediate words into the task of somebody else have their own time. When it is over, only their result goes back, and the agent works on.
+- A role with `files: read` that did not end well gives no files, because nobody looked if it changed some.
+- **An agent reads the rights of each role** that it can give work to: if it may change files, if it may push, and how long it may take. A push that its preset does not permit is refused, with the names of the roles that may.
 - **A saved version never changes.** Saving makes the next one: `team@2`.
 - **Selecting** is one step in the book. Two people at the same time: the first one counts, and the other hears it. The records say who did it.
 - A thread keeps its role, and the version that its project had when it started. Its children have the same version. A branch has the one that the project follows now.
@@ -1286,7 +1298,7 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | 8. Presets | Say in one file which roles a project has, and what each one may do. |
 | 9. Migration | Move a project to another preset. |
 | 10. Memory | Let a project remember, beyond one thread. |
-| 11. Topics | Let several agents and people talk about one subject. The topics are the to-do list too. |
+| 11. Entities | The preset names a thing, such as a piece of work, its states, and who may move it. They are the to-do list too. |
 | 12. Screens | Tell an agent what you want to see, and the page and the terminal change. |
 | 13. Secrets | Let an agent use a password or key that it never sees. |
 | 14. Password manager | Keep such a secret in the manager that you have already. |
@@ -1309,7 +1321,7 @@ Steps 1 to 10, 12 and 13 are built. Step 14 waits: until then, Turnyard keeps ea
 | 8 | The form, the check when you save, versions in the book, one selection for each project, roles, rights and limits in `delegate`, immediate words from an agent. | A limit of the preset holds with each cut, and no right exists that no preset names. |
 | 9 | A plan first, with what ends and what is still open. Then one step for the whole project. | A stop in the middle leaves the project on one preset. |
 | 10 | Instructions of a project, with versions. Memory banks in the preset, each with a scope, a time and a limit; `remember` and `recall` for a role. Only a person can forget. | A new thread knows what an old one learned. |
-| 11 | Topics in the preset: who may open one, who wakes, what it needs first, and when it is done. | Two agents end a topic without a person, or stop at a limit. |
+| 11 | Entities in the preset: the states, who may make or move one, who wakes, what it needs first, and when it is done. | Two agents bring one to its last state without a person, or stop at a limit. |
 | 12 | The screens as one file of whole blocks, with versions. The right `screens`, two tools, and what no screen can hide. | A change counts once with each cut, and a thread that needs you shows on each screen. |
 | 13 | Secrets: the page, the stand-in, the swap on the way out, the right `secrets`, the question for a new one, and the check of the words. | The real Claude Code and Codex use a key, and no line, file, log or trace has it. |
 | 14 | A password manager as the place of a secret. | You change a password there, and no agent has to know. |

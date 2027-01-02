@@ -13,14 +13,18 @@ defaults:
   role:
     agent: strong
     files: read
+    checkBefore: any
+    skills: [any]
     tools: [read, take]
   delegate:
     threads: [new]
     delivery: [queued]
     approval: none
+    timeout: none
 roles:
   main:
     files: write
+    checkBefore: fails
     tools: [ask, list, read, take, later, push]
     delegate:
       scout: { maxParallel: 2, maxTotal: 6 }
@@ -95,6 +99,7 @@ roles:
 
   worker:
     files: write
+    checkBefore: fails
     delegate:
       main:
         threads: [giver]

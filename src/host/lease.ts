@@ -48,6 +48,7 @@ const isMine = operation({
     thread.lease.n === lease &&
     thread.lease.host !== undefined &&
     thread.turn !== undefined &&
+    !thread.turn.over &&
     thread.question === undefined,
 });
 

@@ -104,29 +104,53 @@ const SCREENS = ["screens", CHANGES];
 const ASKS = "new-secret";
 const SECRETS = ["secrets", ASKS];
 
+/** What that role may do. */
+const describeRights = operation({
+  label: "tools.describeRights",
+  input: z.object({ may: z.custom<NonNullable<Rights["team"]>[string]>() }),
+  run: (_, { input: { may } }) => {
+    const files = may.files === "read" ? "only read files" : "change files";
+    const check =
+      may.checkBefore === "any" ? " The check of its task may pass before the work." : "";
+    return ` It may ${files}, and may${may.push ? "" : " not"} push.${check}`;
+  },
+});
+
 /** What its preset says about one role. */
 const describeRole = operation({
   label: "tools.describeRole",
   input: z.object({
     role: z.string(),
     line: z.custom<NonNullable<Rights["delegate"]>[string]>(),
+    /** What that role may do. */
+    may: z.custom<NonNullable<Rights["team"]>[string] | undefined>(),
   }),
-  run: (_, { input: { role, line } }) => {
-    const { threads, delivery, approval, maxParallel, maxTotal } = line;
+  depends: { describeRights },
+  run: ({ describeRights }, { input: { role, line, may } }) => {
+    const { threads, delivery, approval, maxParallel, maxTotal, timeout = "none" } = line;
+
     const where = threads.map((kind) => WHICH[kind]).join(", or ");
     const yes = approval === "required" ? " The person must say yes first." : "";
-    return `- "${role}": ${where}. Delivery: ${delivery.join(" or ")}.${yes} At most ${maxParallel} open at once, and ${maxTotal} in all until the person writes to you again.`;
+    const rights = may ? describeRights.run({ input: { may } }) : "";
+    const time =
+      timeout === "none" ? "" : ` After ${timeout} of work it stops, and you get what is there.`;
+
+    return `- "${role}": ${where}.${rights} Delivery: ${delivery.join(" or ")}.${yes} At most ${maxParallel} open at once, and ${maxTotal} in all until the person writes to you again.${time}`;
   },
 });
 
 /** What an agent reads about the tool that gives work away. */
 const describeDelegate = operation({
   label: "tools.describeDelegate",
-  input: z.object({ lines: z.custom<NonNullable<Rights["delegate"]>>(), outside: z.boolean() }),
+  input: z.object({
+    lines: z.custom<NonNullable<Rights["delegate"]>>(),
+    team: z.custom<Rights["team"]>(),
+    outside: z.boolean(),
+  }),
   depends: { describeRole },
-  run: ({ describeRole }, { input: { lines, outside } }) => {
+  run: ({ describeRole }, { input: { lines, team, outside } }) => {
     const roles = Object.entries(lines).map(([role, line]) =>
-      describeRole.run({ input: { role, line } }),
+      describeRole.run({ input: { role, line, may: team?.[role] } }),
     );
     const hasOld =
       !outside &&
@@ -168,7 +192,7 @@ ${roles.join("\n")}`,
                 check: {
                   type: "string",
                   description:
-                    "A shell command that proves the work, such as `bun test search`. We run it in the folder of that thread. It must fail before the work, and the task is done only when it passes. Give one when you can.",
+                    "A shell command that proves the work, such as `bun test search`. We run it in the folder of that thread. It must fail before the work, if the role says nothing else, and the task is done only when it passes. Give one when you can.",
                 },
               },
               required: ["text", "role", "delivery"],
@@ -842,10 +866,10 @@ const ownOf = operation({
     const { asks, describeDelegate, describeMemory, describeScreens, describeSecrets } = deps;
     const { id, role, outside = false } = thread;
 
-    const { delegate: lines, memory, screens, secrets } = role ?? {};
+    const { delegate: lines, team, memory, screens, secrets } = role ?? {};
     const more = asks.run({ input: { thread: id } }) ? [ask] : [];
     return [
-      ...(lines ? [describeDelegate.run({ input: { lines, outside } })] : []),
+      ...(lines ? [describeDelegate.run({ input: { lines, team, outside } })] : []),
       ...(memory ? describeMemory.run({ input: memory }) : []),
       ...(screens ? describeScreens.run({ input: screens }) : []),
       ...(secrets ? describeSecrets.run({ input: secrets }) : []),

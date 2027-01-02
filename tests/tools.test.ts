@@ -356,7 +356,10 @@ test("an agent that strangers can talk to gets no screens", async () => {
 
 test("an agent with the right sees its secrets by their stand-ins, and asks for a new one", async () => {
   const { ask, use, put, calls, keepSecret } = await begin({
-    preset: KEEPER.replace("name: team", "name: crew").replace("[any]", "[SHOP_KEY, POST_KEY]"),
+    preset: KEEPER.replace("name: team", "name: crew").replace(
+      "use: [any]",
+      "use: [SHOP_KEY, POST_KEY]",
+    ),
   });
   await put("a", "say Hello");
   const { tools } = (await ask("tools/list")).result;
@@ -435,6 +438,32 @@ test("an agent has the tools that its preset lists, and no other ones", async ()
       isError: true,
     });
   }
+});
+
+test("it reads what each role may do, and how long its work may take", async () => {
+  const line = {
+    threads: ["new"],
+    delivery: ["queued"],
+    approval: "none",
+    maxParallel: 1,
+    maxTotal: 5,
+  } satisfies NonNullable<Rights["delegate"]>[string];
+
+  const { ask } = await begin({
+    rights: {
+      delegate: { reviewer: { ...line, timeout: "10m" }, builder: { ...line, timeout: "none" } },
+      team: {
+        reviewer: { files: "read", push: false, checkBefore: "any" },
+        builder: { files: "write", push: true, checkBefore: "fails" },
+      },
+    },
+  });
+
+  const words = JSON.stringify((await ask("tools/list")).result);
+  expect(words).toContain("It may only read files, and may not push.");
+  expect(words).toContain("It may change files, and may push.");
+  expect(words.match(/The check of its task may pass before the work\./g)).toHaveLength(1);
+  expect(words.match(/After 10m of work it stops, and you get what is there\./g)).toHaveLength(1);
 });
 
 test("it sees the threads of its own project, and no others", async () => {

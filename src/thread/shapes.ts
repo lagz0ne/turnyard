@@ -99,7 +99,7 @@ export type Share = z.infer<typeof shareShape>;
 /** How the work ended that another thread gave. */
 const endShape = z.object({
   /** taken: the words went into a task that this thread gave before, whose result comes. */
-  how: z.enum(["done", "stopped", "skipped", "dropped", "failed", "taken"]),
+  how: z.enum(["done", "stopped", "skipped", "dropped", "timeout", "failed", "taken"]),
   text: z.string(),
   /** Its files when the work came, and at the end. */
   from: z.optional(z.string()),
@@ -165,6 +165,11 @@ const orderShape = z.object({
   steers: z.optional(z.boolean()),
   /** Its words came into this task, which was at work. They end together. */
   into: z.optional(z.string()),
+  /** It may be at work so long, as the preset writes it. None: for ever. */
+  timeout: z.optional(z.string()),
+  /** So long it was at work already, in milliseconds, and since when it is at work now. */
+  spent: z.optional(z.number()),
+  since: z.optional(z.number()),
   /** How it ended. The other thread hears it, once. */
   end: z.optional(endShape),
   /** The other thread heard it. */
@@ -340,6 +345,8 @@ export const bodyShape = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("work"), ...workShape.shape }),
   z.object({ kind: z.literal("used"), ...tokensShape.shape }),
   z.object({ kind: z.literal("summary"), ...summaryShape.shape }),
+  /** Its preset names these skills, and its folder does not have them. */
+  z.object({ kind: z.literal("lacks"), skills: z.array(z.string()) }),
   /** Before a call to the outside. */
   z.object({ kind: z.literal("wanted"), effect: z.string(), ...callShape.shape }),
   /** After it. */
@@ -397,7 +404,7 @@ export const bodyShape = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("close"),
     task: z.string(),
-    end: z.enum(["done", "stopped", "skipped", "dropped"]),
+    end: z.enum(["done", "stopped", "skipped", "dropped", "timeout"]),
     text: z.string(),
     /** None: its files are not saved. */
     mark: z.optional(markShape),
@@ -478,9 +485,13 @@ export const threadShape = z.object({
       /** Its first line. */
       from: z.number(),
       tries: z.number(),
-      /** What its check said the last time. */
+      /** `passed`: its check passed after the work. */
       check: z.optional(z.enum(["failed", "passed"])),
       effect: z.optional(effectShape),
+      /** The last words of its agent, when its time has a limit. */
+      said: z.optional(z.string()),
+      /** Its time is over. The host stops the agent and saves the files, and then the turn ends. */
+      over: z.optional(z.boolean()),
     }),
   ),
   question: z.optional(questionShape),
@@ -512,6 +523,8 @@ export const wordShape = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("did"), ...didShape.shape }),
   z.object({ kind: z.literal("used"), ...tokensShape.shape }),
   z.object({ kind: z.literal("summary"), ...summaryShape.shape }),
+  /** Its preset names these skills, and its folder does not have them. */
+  z.object({ kind: z.literal("lacks"), skills: z.array(z.string()) }),
   /** A subagent or a background command of the agent starts or ends. */
   z.object({ kind: z.literal("work"), ...workShape.shape }),
   /** The agent gets the words of a "now" task. */

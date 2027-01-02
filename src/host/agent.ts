@@ -66,6 +66,14 @@ export type Heard = {
   readonly outcome?: { readonly end: string; readonly text: string };
 };
 
+/** The skills that the folder of a thread has, as its role gets them. */
+export type Skills = {
+  /** Only these. None: each one. */
+  readonly names?: readonly string[] | undefined;
+  /** The files of the other ones, in the folder. */
+  readonly off: readonly string[];
+};
+
 export type Job = {
   readonly thread: Thread;
   /** All lines of this turn. An agent that starts again reads here what it did. */
@@ -75,6 +83,8 @@ export type Job = {
   readonly past: () => Promise<string>;
   /** What its preset says to it. */
   readonly instructions: string;
+  /** Before its session opens: which skills it is told about. */
+  readonly skills: () => Promise<Skills>;
   /** When it ends, the agent stops at once. */
   readonly until: AbortSignal;
 };

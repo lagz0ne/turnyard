@@ -17,15 +17,28 @@ const TICK = 60_000;
 
 /** "red" and "green": the check of the task fails before the work, and passes after it. "miss": the agent
  * says that it is done, and the check still fails. "mess": it says so too, and it changed files that its
- * role may only read. */
-type Item = "text" | "ask" | "push" | "fault" | "red" | "miss" | "green" | "mess" | "end";
+ * role may only read. "pass": the check passes before the work, and its role permits that. "slow": the
+ * agent works on and on, and another thread gave this task, with a limit for its time. */
+type Item =
+  | "text"
+  | "ask"
+  | "push"
+  | "fault"
+  | "pass"
+  | "red"
+  | "miss"
+  | "green"
+  | "mess"
+  | "slow"
+  | "end";
 
 /** What its preset permits. */
-const role = (files: Rights["files"]): Rights => ({
+const role = (files: Rights["files"], checkBefore: Rights["checkBefore"] = "fails"): Rights => ({
   preset: "p",
   version: 1,
   name: "agent",
   files,
+  checkBefore,
   tools: ["ask", "push"],
   maxTries: 5,
 });
@@ -33,6 +46,8 @@ const role = (files: Rights["files"]): Rights => ({
 /** One start of an agent. `age`: ticks since the last good beat was sent. */
 type Run = {
   lease: number;
+  /** The task that it works on. */
+  task: number;
   age: number;
   n: number;
   at: number;
@@ -151,8 +166,8 @@ const note = (w: World, { body }: Line) => {
       if (body.end === "done" && (!w.restored || itemNow(w) === "push")) w.got.push("push");
       return;
     case "checked":
-      if (body.passed) w.got.push("green");
-      else w.got.push(body.when === "before" ? "red" : "miss");
+      if (body.when === "before") w.got.push(body.passed ? "pass" : "red");
+      else w.got.push(body.passed ? "green" : "miss");
       return;
     case "changed":
       w.got.push("mess");
@@ -162,6 +177,9 @@ const note = (w: World, { body }: Line) => {
       if (body.end === "done") w.got.push("end");
       if (body.end === "done" && w.got.join() !== w.work[taskNo(body.task)]?.join()) {
         w.bad = `a turn ended with ${w.got.join()}`;
+      }
+      if (body.end === "skipped" && !w.work[taskNo(body.task)]?.includes("fault")) {
+        w.bad = "nobody worked on a task";
       }
       w.got = [];
       return;
@@ -207,7 +225,7 @@ const say = (w: World, r: Rules, input: Input): Decision => {
 
 type Next = { readonly say: string; readonly cut: string; readonly world: World };
 
-const input = (w: World, run: Run, item: Item): Input => {
+const input = (w: World, run: Run, item: Exclude<Item, "slow">): Input => {
   const about = { kind: "write", lease: run.lease, n: run.n + 1, rule: w.rule } as const;
   switch (item) {
     case "text":
@@ -218,13 +236,13 @@ const input = (w: World, run: Run, item: Item): Input => {
       return { ...about, word: { kind: "want", call: { name: "push", input: "main" } } };
     case "fault":
       return { ...about, word: { kind: "fault", why: "full" } };
+    case "pass":
     case "red":
     case "miss":
-    case "green":
-      return {
-        ...about,
-        word: { kind: "checked", run: "c", passed: item === "green", text: "" },
-      };
+    case "green": {
+      const passed = item === "green" || item === "pass";
+      return { ...about, word: { kind: "checked", run: "c", passed, text: "" } };
+    }
     case "mess":
       return { ...about, word: { kind: "changed", files: ["a"] } };
     case "end":
@@ -336,7 +354,10 @@ const next = (w: World, r: Rules): Next[] => {
     const n = w.sent.indexOf(false);
     if (n >= 0) {
       const id = `t${n}`;
-      const check = w.work[n]?.includes("red") ? { run: "c" } : undefined;
+      const all = w.work.flat();
+      const work = w.work[n] ?? [];
+      const check = work.includes("red") || work.includes("pass") ? { run: "c" } : undefined;
+      const order = { thread: "q", task: id, depth: 1, timeout: "2m" } as const;
       const task = { id, by: "me", text: "go", how: "next", at: 0, check } as const;
       const send = {
         kind: "send",
@@ -344,7 +365,8 @@ const next = (w: World, r: Rules): Next[] => {
         had: w.ids.includes(id),
         project: "p",
         agent: "a",
-        role: role(w.work.flat().includes("mess") ? "read" : "write"),
+        role: role(all.includes("mess") ? "read" : "write", all.includes("pass") ? "any" : "fails"),
+        order: work.includes("slow") ? order : undefined,
       } as const;
       const know = (c: World) => void (c.sent[n] = !c.deleted);
       add(`page: task ${n}`, (c) => {
@@ -405,7 +427,8 @@ const next = (w: World, r: Rules): Next[] => {
           // The agent can change the files again, so the host must check them again.
           if (c.got.at(-1) === "green") c.got.pop();
           const fresh = { age: 0, n: 0, on: true, ends: false, last: false };
-          c.runs.push({ ...fresh, lease, at: c.got.length });
+          const task = taskNo(said.thread.turn?.task.id ?? "t0");
+          c.runs.push({ ...fresh, lease, task, at: c.got.length });
         });
       }
     }
@@ -432,9 +455,9 @@ const next = (w: World, r: Rules): Next[] => {
       continue;
     }
 
-    const item = w.work[taskNo(thread?.turn?.task.id ?? "t0")]?.[run.at];
+    const item = w.work[run.task]?.[run.at];
     const waits = item === "push" && thread?.lease.n === run.lease && thread.lease.wrote > run.n;
-    if (item && (run.on || run.last) && !waits) {
+    if (item && item !== "slow" && (run.on || run.last) && !waits) {
       const last = ["ask", "fault", "miss", "mess", "end"].includes(item);
       if (item === "green" && run.on) {
         tell("a host that forgets the check", input(w, run, "end"), (c, said) => {
@@ -449,7 +472,7 @@ const next = (w: World, r: Rules): Next[] => {
           if (said.kind === "no") {
             mine(c, (own) => Object.assign(own, { on: false, ends: true, last: false }));
           } else if (last) drop(c);
-          else if (item === "text" || item === "red" || item === "green")
+          else if (["text", "pass", "red", "green"].includes(item))
             mine(c, (own) => Object.assign(own, { n: own.n + 1, at: own.at + 1 }));
         },
         (c) => {
@@ -574,6 +597,16 @@ const small = (w: World): World => {
       question: renamed,
       answered: known && { ...known, question: id(known.question) },
       notBefore: time(one.notBefore ?? 0) || undefined,
+      // So long it was at work already.
+      orders: one.orders?.map((order) =>
+        order.since === undefined
+          ? order
+          : {
+              ...order,
+              since: 0,
+              spent: Math.min(2 * TICK, (order.spent ?? 0) + c.now - order.since),
+            },
+      ),
     };
   };
 
@@ -691,6 +724,8 @@ const short: Item[][] = [["text", "push", "end"], ["end"]];
 const one: Item[][] = [["push", "end"]];
 const proven: Item[][] = [["red", "text", "miss", "text", "green", "end"], ["end"]];
 const reads: Item[][] = [["text", "mess", "text", "end"], ["end"]];
+const looks: Item[][] = [["pass", "text", "green", "end"], ["end"]];
+const slow: Item[][] = [["text", "slow"], ["end"]];
 
 /** The same rules with one of them taken away. */
 const without: Record<string, Rules> = {
@@ -805,6 +840,25 @@ const without: Record<string, Rules> = {
       return ask({ ...a, thread: { ...thread, role: role("write") } });
     },
   },
+  "a role says that a check may pass before the work": {
+    ...base,
+    in: world(looks, "yes", 0, 0),
+    decide: (a) => {
+      const { thread } = a;
+      if (!thread || a.input.kind !== "write" || a.input.word.kind !== "checked") return ask(a);
+      return ask({ ...a, thread: { ...thread, role: role("write") } });
+    },
+  },
+  "work whose time is over ends after its agent stopped": {
+    ...base,
+    in: world(slow, "yes", 0, 0),
+    decide: (a) => {
+      const said = ask(a);
+      if (said.kind !== "step" || a.input.kind !== "look" || !said.thread.turn?.over) return said;
+      const { lease } = said.thread;
+      return ask({ ...a, thread: { ...said.thread, lease: { ...lease, host: undefined } } });
+    },
+  },
   "a new run checks again": {
     ...base,
     in: world(proven, "yes", 1, 0),
@@ -853,6 +907,8 @@ const parts: Record<string, World> = {
   ),
   "a task with a check": world(proven, "yes", 1, 1),
   "a role that only reads": world(reads, "yes", 1, 1),
+  "a role whose check may pass before the work": world(looks, "yes", 1, 1),
+  "a task that takes too long": world(slow, "yes", 1, 1),
   "a thread that you delete": world(one, "yes", 1, 1, 0, 0, 1),
   "a backup that comes back": world(one, "yes", 0, 0, 0, 1),
   "a push, with more cuts": world(short, "yes", Number(flag("--cuts") ?? 2), 0),

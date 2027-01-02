@@ -264,6 +264,7 @@ export const makeShip = async (options: {
     bring: files.bring,
     first: files.first,
     own: files.own,
+    skills: safe.skills,
     give: added.give,
     check: inside.check,
     listen: wanted.listen,

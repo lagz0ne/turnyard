@@ -13,7 +13,7 @@ import { z } from "zod/mini";
 
 import { about, nameOfWords, newsOf, noteOf } from "@/agents/words";
 import type { Coder } from "@/host/accounts";
-import type { Heard, Job, Said, Talk } from "@/host/agent";
+import type { Heard, Job, Said, Skills, Talk } from "@/host/agent";
 import type { Box } from "@/host/boxes";
 import type { Rights } from "@/presets/shapes";
 import type { Line, Task, Thread } from "@/thread/shapes";
@@ -201,13 +201,15 @@ const optionsOf = operation({
     words: z.string(),
     /** Its preset lets it ask the person. */
     role: z.optional(z.custom<Rights>()),
+    /** The skills that it is told about. */
+    skills: z.custom<Skills>(),
     model: z.optional(z.string()),
     /** How its session starts: a new one, the old one, or a branch. */
     start: z.custom<Pick<Options, "resume" | "sessionId" | "forkSession" | "resumeSessionAt">>(),
   }),
   depends: { usual: model, guard },
   run: ({ usual, guard }, { input }): Options => {
-    const { box, lines, hearing, words, start, role, model = usual } = input;
+    const { box, lines, hearing, words, start, role, skills, model = usual } = input;
     const first: HookCallback = (raw) =>
       guard.run({ input: { call: callShape.parse(raw), lines, hearing } });
 
@@ -233,7 +235,7 @@ const optionsOf = operation({
         CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
       },
       settingSources: ["project"],
-      skills: "all",
+      skills: skills.names ? [...skills.names] : "all",
       systemPrompt: { type: "preset", preset: "claude_code", append: words },
       tools: [
         "Read",
@@ -462,6 +464,7 @@ const play = operation({
       // A session keeps the words that it started with.
       const goesOn = "resume" in start;
       const prompt = goesOn ? undefined : deps.nameOfWords.run({ input: { words } });
+      const skills = await input.skills();
       // The thread knows the session before the program does anything.
       yield { kind: "session", session, prompt };
       for (const lost of deps.lostWorks.run({ input: { lines } })) yield lost;
@@ -486,6 +489,7 @@ const play = operation({
           lines,
           hearing,
           words,
+          skills,
           role: thread.role,
           model: thread.model,
           start,

@@ -362,7 +362,8 @@ const filesOf = operation({
     role: z.optional(z.custom<Rights>()),
   }),
   run: (_, { input: { id, from, save, role } }) => {
-    if (save === undefined || save === from) return "It changed no files.";
+    if (save === undefined) return "";
+    if (save === from) return "It changed no files.";
     if (!role?.tools.includes("take")) return "It changed files.";
     if (role.files === "read") return `To see its files in your folder, call "take" with "${id}".`;
     return `Its files are not in your folder. To bring them in: \`git diff --binary ${from} ${save} | git apply\`. If that does not fit, read the same difference and bring it in by hand.`;

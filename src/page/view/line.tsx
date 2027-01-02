@@ -81,7 +81,12 @@ function Steps({ steps }: { steps: Extract<Block, { kind: "steps" }>["steps"] })
   );
 }
 
-const ENDS = { done: "Done", stopped: "Stopped", skipped: "Skipped" } as const;
+const ENDS = {
+  done: "Done",
+  stopped: "Stopped",
+  skipped: "Skipped",
+  timeout: "Time over",
+} as const;
 
 type Ended = Extract<LineView["body"], { kind: "close" }>;
 
@@ -188,6 +193,8 @@ function Line({ line, drawn }: { line: LineView; drawn?: Drawn | undefined }) {
       return <Used tokens={body} />;
     case "summary":
       return <Note>Its context got too long. It goes on with a summary.</Note>;
+    case "lacks":
+      return <p className="bad">Its folder has no skill {body.skills.join(", ")}</p>;
     case "saved":
       return body.left.length ? <Note>Saved, without {body.left.join(", ")}</Note> : null;
     case "unsaved":

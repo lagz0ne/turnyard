@@ -20,6 +20,7 @@ import {
   recallShape,
   type Rights,
 } from "./shapes";
+import { msOf } from "./time";
 
 // What agents keep for later ones, in the banks that their preset names. There is one paper for each
 // project, and a memory in it never changes. What counts now is a look at all of them, and the time.
@@ -46,7 +47,6 @@ type Memory = z.infer<typeof memoryShape>;
 
 const paperShape = z.array(memoryShape);
 
-const HOUR = 3_600_000;
 /** So many characters of an answer. */
 const LONG = 20_000;
 
@@ -78,16 +78,6 @@ const placeOf = operation({
   },
 });
 
-/** The time that a memory counts, in milliseconds. */
-const timeOf = operation({
-  label: "memory.timeOf",
-  input: z.object({ ttl: z.string() }),
-  run: (_, { input: { ttl } }) => {
-    if (ttl === "none") return Infinity;
-    return Number.parseInt(ttl) * (ttl.endsWith("d") ? 24 : 1) * HOUR;
-  },
-});
-
 /** All places of a preset for memories, each with its bank. */
 export const placesIn = operation({
   label: "memory.placesIn",
@@ -115,8 +105,8 @@ const look = operation({
     follow: z.custom<Follow>(),
     places: z.custom<ReadonlyMap<string, Bank>>(),
   }),
-  depends: { placeOf, timeOf },
-  run: ({ placeOf, timeOf }, { input: { all, follow, places }, clock }): readonly Seen[] => {
+  depends: { placeOf, msOf },
+  run: ({ placeOf, msOf }, { input: { all, follow, places }, clock }): readonly Seen[] => {
     const old = new Set(all.flatMap((memory) => memory.supersedes));
     const now = clock.currentTimeMillis();
 
@@ -125,7 +115,7 @@ const look = operation({
       if (memory.forgotten) return "forgotten";
       if (!bank) return "archived";
       if (old.has(memory.id)) return "superseded";
-      return now - memory.at < timeOf.run({ input: bank }) ? "active" : "expired";
+      return now - memory.at < msOf.run({ input: bank.ttl }) ? "active" : "expired";
     };
     return all.map((memory) => {
       const { id, text, at, thread, line } = memory;

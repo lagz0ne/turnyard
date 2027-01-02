@@ -93,6 +93,18 @@ const rightsOf = operation({
   },
 });
 
+/** The skills that it may use, as words. None: nothing to say, because its program knows them. */
+const aboutSkills = operation({
+  label: "words.aboutSkills",
+  input: z.object({ skills: z.optional(z.custom<readonly string[]>()) }),
+  run: (_, { input: { skills } }) => {
+    if (!skills) return "";
+    if (!skills.length) return "\nDo not use the skills of the project.";
+    const names = skills.map((name) => `"${name}"`).join(", ");
+    return `\nOf the skills of the project, use only these: ${names}.`;
+  },
+});
+
 /** What it must know about this place. */
 export const about = operation({
   label: "words.about",
@@ -105,11 +117,13 @@ export const about = operation({
     instructions: z.string(),
     /** What happens to work that it starts and does not wait for. */
     beside: z.string(),
+    /** The only skills that it may use, for an agent that we cannot set. */
+    skills: z.optional(z.custom<readonly string[]>()),
     thread: z.custom<Pick<Thread, "outside" | "role">>(),
   }),
-  depends: { rightsOf },
-  run: ({ rightsOf }, { input }) => {
-    const { hosts, remote, ask, instructions, beside, thread } = input;
+  depends: { rightsOf, aboutSkills },
+  run: ({ rightsOf, aboutSkills }, { input }) => {
+    const { hosts, remote, ask, instructions, beside, skills, thread } = input;
     const { role, outside = false } = thread;
     const asks = role?.tools.includes("ask")
       ? `Ask with ${ask}, and only when the answer changes your work.`
@@ -120,7 +134,7 @@ export const about = operation({
     return `You work on the tasks of a queue. The person is often away, and each question can wait for hours.
 ${asks}
 You work in a container.
-${rightsOf.run({ input: { role, remote, outside } })}
+${rightsOf.run({ input: { role, remote, outside } })}${aboutSkills.run({ input: { skills } })}
 ${beside}
 Your words are Markdown, and the person reads them on a phone. They see tables, and a code change in a block with the name \`diff\`. They see a picture of your folder with \`![what it shows](chart.png)\`, and can open a file with \`[name](out/report.pdf)\`.
 You can also draw a part that the person uses, as a block with its name and JSON in it. What they pick or write is your next task, so you do not wait for it:
@@ -226,9 +240,11 @@ export const noteOf = operation({
       "",
     );
     if (!task.check) return note || undefined;
+    const first = lines.map(({ body }) => body).findLast((body) => body.kind === "checked");
+    const now = first?.kind === "checked" && first.passed ? "passes" : "fails";
     return `${note}
 
-(This task has a check, and it fails now: \`${task.check.run}\`. When you end your turn, we run it in your folder. The task is done only when it passes. Do the work, and do not change what the check looks at only to make it pass.)`;
+(This task has a check, and it ${now} now: \`${task.check.run}\`. When you end your turn, we run it in your folder. The task is done only when it passes. Do the work, and do not change what the check looks at only to make it pass.)`;
   },
 });
 

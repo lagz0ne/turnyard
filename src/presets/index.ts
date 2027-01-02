@@ -173,18 +173,32 @@ const banksOf = operation({
   },
 });
 
+/** What each role may do, in short. */
+const teamOf = operation({
+  label: "presets.teamOf",
+  input: z.object({ roles: z.custom<Preset["roles"]>() }),
+  run: (_, { input: { roles } }): Rights["team"] =>
+    Object.fromEntries(
+      Object.entries(roles).map(([name, { files, tools, checkBefore }]) => [
+        name,
+        { files, push: tools.includes("push"), checkBefore },
+      ]),
+    ),
+});
+
 /** All that a thread keeps of a role. None: the preset has no such role. */
 const seatOf = operation({
   label: "presets.seatOf",
   input: z.object({ pin: pinShape, role: z.optional(z.string()) }),
-  depends: { load, banksOf, agentOf },
-  run: async ({ load, banksOf, agentOf }, { input: { pin, role } }): Promise<Seat | undefined> => {
+  depends: { load, banksOf, agentOf, teamOf },
+  run: async (deps, { input: { pin, role } }): Promise<Seat | undefined> => {
+    const { load, banksOf, agentOf, teamOf } = deps;
     const { roles, start, maxTries, maxDepth, memory } = await load.run({ input: pin });
     const name = role ?? start;
     const one = Object.hasOwn(roles, name) ? roles[name] : undefined;
     if (!one) return undefined;
 
-    const { files, tools, delegate, agent, screens, secrets } = one;
+    const { files, checkBefore, skills, tools, delegate, agent, screens, secrets } = one;
     const { preset, version, epoch, instructions } = pin;
     const rights: Rights = {
       preset,
@@ -193,6 +207,8 @@ const seatOf = operation({
       instructions,
       name,
       files,
+      checkBefore,
+      skills,
       tools,
       delegate,
       maxTries,
@@ -200,6 +216,7 @@ const seatOf = operation({
       memory: banksOf.run({ input: { role: one, memory } }),
       screens,
       secrets,
+      team: teamOf.run({ input: { roles } }),
     };
     return { role: rights, ...agentOf.run({ input: { name: agent } }) };
   },

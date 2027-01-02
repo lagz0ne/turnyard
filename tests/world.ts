@@ -265,6 +265,12 @@ export const makeWorld = async (
           return files ? { commit: (all ?? ["start"]).join("+"), left: [] } : undefined;
         }),
     });
+    const skills = operation({
+      label: "cut.skills",
+      input: z.custom<{ thread: Thread }>(),
+      run: () =>
+        through(async () => [".agents/skills/ship/SKILL.md", ".claude/skills/look/SKILL.md"]),
+    });
     const own = operation({
       label: "cut.own",
       input: z.custom<{ thread: Thread; base: string; takes: readonly string[] }>(),
@@ -293,7 +299,7 @@ export const makeWorld = async (
       run: async () => [{ project: "home", agent: "script", accounts: ["own"] }],
     });
     const wanted = wishes();
-    const folders = { save, bring, first, own, give, check };
+    const folders = { save, bring, first, own, skills, give, check };
     const made = { offers, ...folders, agents: [counted], listen: wanted.listen };
     return { made, parts: [player, wanted] };
   };

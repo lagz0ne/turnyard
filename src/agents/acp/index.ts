@@ -12,7 +12,7 @@ import { z } from "zod/mini";
 import { missed, wordId, type Words } from "@/agents/missed";
 import { about, nameOfWords } from "@/agents/words";
 import type { Coder } from "@/host/accounts";
-import type { Heard, Job, Said, Talk } from "@/host/agent";
+import type { Heard, Job, Said, Skills, Talk } from "@/host/agent";
 import type { Box } from "@/host/boxes";
 import type { Guest } from "@/host/guests";
 import type { AsksPerson } from "@/host/wishes";
@@ -53,12 +53,14 @@ const envOf = operation({
     env: z.custom<Guest["env"]>(),
     box: z.custom<Box>(),
     model: z.optional(z.string()),
+    skills: z.custom<Skills>(),
   }),
-  run: (_, { input: { env, box, model = "" } }) => {
+  run: (_, { input: { env, box, model = "", skills } }) => {
+    const names = skills.names?.join(",") ?? "any";
     const all = Object.entries(env).map(([name, value]) => {
       const text = typeof value === "string" ? value : JSON.stringify(value);
       const told = text.replaceAll("{url}", box.url).replaceAll("{pass}", box.pass);
-      return [name, told.replaceAll("{model}", model)];
+      return [name, told.replaceAll("{model}", model).replaceAll("{skills}", names)];
     });
     return { ...box.env, ...Object.fromEntries(all) };
   },
@@ -267,6 +269,17 @@ const greet = operation({
   },
 });
 
+/** The skills that we must tell it about. Most programs have no switch for a skill, so they get words. */
+const toldSkills = operation({
+  label: "acp.toldSkills",
+  input: z.object({
+    guest: z.custom<Guest>(),
+    names: z.optional(z.custom<readonly string[]>()),
+  }),
+  run: (_, { input: { guest, names } }) =>
+    JSON.stringify(guest.env).includes("{skills}") ? undefined : names,
+});
+
 /** Starts the program, and opens its session. */
 const launch = operation({
   label: "acp.launch",
@@ -276,15 +289,16 @@ const launch = operation({
     session: z.optional(z.string()),
     words: z.string(),
     model: z.optional(z.string()),
+    skills: z.custom<Skills>(),
     until: z.instanceof(AbortSignal),
   }),
   depends: { envOf, connect, greet, openSession, setModel, whyOf },
-  run: async (deps, { input: { box, guest, session, words, model, until } }) => {
+  run: async (deps, { input: { box, guest, session, words, model, skills, until } }) => {
     const child = box.start({
       command: guest.file,
       alone: true,
       args: guest.args,
-      env: deps.envOf.run({ input: { env: guest.env, box, model } }),
+      env: deps.envOf.run({ input: { env: guest.env, box, model, skills } }),
     });
     const stop = () => void box.end().catch(() => undefined);
     until.addEventListener("abort", stop, { once: true });
@@ -431,6 +445,7 @@ const play = operation({
     nameOfWords,
     launch,
     missed,
+    toldSkills,
     startTurn,
     converse,
   },
@@ -443,6 +458,7 @@ const play = operation({
 
     try {
       const ask = 'the tool "ask" of "turnyard"';
+      const skills = await job.skills();
       const words = deps.about.run({
         input: {
           hosts: box.hosts,
@@ -450,6 +466,7 @@ const play = operation({
           ask,
           instructions: job.instructions,
           beside: BESIDE,
+          skills: deps.toldSkills.run({ input: { guest, names: skills.names } }),
           thread,
         },
       });
@@ -461,7 +478,15 @@ const play = operation({
 
       const { session: had } = thread;
       const { wire, session, model, version, told } = await deps.launch.run({
-        input: { box, guest, session: had, words, model: thread.model ?? guest.model, until },
+        input: {
+          box,
+          guest,
+          session: had,
+          words,
+          model: thread.model ?? guest.model,
+          skills,
+          until,
+        },
       });
       hears = wire.tell;
       const { id, known, fresh } = session;

@@ -710,6 +710,8 @@ const rowOf = operation({
       case "unsaved":
       case "changed":
         return { ...note, look: "bad" };
+      case "lacks":
+        return { ...note, look: "bad" };
       case "checked":
         return body.passed === (body.when === "after") ? note : { ...note, look: "bad" };
       case "run":

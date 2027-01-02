@@ -10,6 +10,7 @@ import { createInterface } from "node:readline";
 //   long      its answer gets too long
 //   dies      it ends in the middle
 //   busy      it says all kinds of things
+//   skills    it says back all that it heard, and the skills of its settings
 
 const [, , mode = "plain"] = process.argv;
 
@@ -67,6 +68,10 @@ const answers = {
     }
 
     if (mode === "busy") busy();
+    if (mode === "skills") {
+      const content = text(`Skills: ${process.env.MY_SKILLS ?? "?"}. Heard: ${words}`);
+      say({ sessionUpdate: "agent_message_chunk", content });
+    }
     if (mode === "long") return { stopReason: "max_tokens" };
     if (mode === "plain") {
       const content = text(`System: ${system.length > 0}. Heard: ${words}`);

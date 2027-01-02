@@ -95,6 +95,7 @@ export const wordsOf = operation({
       case "back":
       case "used":
       case "summary":
+      case "lacks":
       case "fault":
         return undefined;
     }

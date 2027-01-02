@@ -46,6 +46,7 @@ acp.resultOf value writes{}
 acp.setModel value writes{}
 acp.startTurn value writes{}
 acp.textOf value writes{}
+acp.toldSkills value writes{}
 acp.whyOf value writes{}
 acp.work value writes{}
 acts.all value writes{}
@@ -485,6 +486,7 @@ family.heardOf told writes{}
 family.heardOf value writes{}
 family.lettersOf value writes{}
 family.tell value writes{}
+family.timeFor value writes{}
 files.answerOf value writes{}
 files.find value writes{}
 files.mayUse value writes{}
@@ -878,6 +880,7 @@ loop.showUse edit writes{}
 loop.showUse execute writes{}
 loop.showUse other writes{}
 loop.showUse read writes{}
+loop.skill value writes{}
 loop.skills value writes{}
 loop.speak value writes{}
 loop.takeLine value writes{}
@@ -919,7 +922,6 @@ memory.planMemory no writes{}
 memory.recall value writes{}
 memory.remember value writes{}
 memory.startWords value writes{}
-memory.timeOf value writes{}
 memory.wrongIn value writes{}
 memory.wrongMoves value writes{}
 messages.alarmNews value writes{}
@@ -1125,6 +1127,7 @@ presets.lastOf value writes{}
 presets.list value writes{}
 presets.load value writes{}
 presets.missing value writes{}
+presets.msOf value writes{}
 presets.named value writes{}
 presets.noProject value writes{}
 presets.notNew value writes{}
@@ -1141,6 +1144,7 @@ presets.select no writes{}
 presets.show value writes{}
 presets.startersOf value writes{}
 presets.strangers value writes{}
+presets.teamOf value writes{}
 presets.textOf value writes{}
 presets.unused value writes{}
 presets.wordsOf value writes{}
@@ -1237,6 +1241,7 @@ run.passOn value writes{page.grows}
 run.passOn value writes{}
 run.saveAfter value writes{}
 run.saveNow value writes{}
+run.skillsFor value writes{}
 run.startAgent value writes{}
 run.talkWith ask writes{}
 run.talkWith end writes{page.grows}
@@ -1262,6 +1267,7 @@ saves.keep value writes{}
 saves.merge value writes{}
 saves.own value writes{}
 saves.save value writes{}
+saves.skills value writes{}
 saves.write value writes{}
 screens.act value writes{}
 screens.blockOf no writes{}
@@ -1454,6 +1460,7 @@ stores.openBell value writes{}
 stores.openFiles value writes{}
 stores.ownWord value writes{}
 stores.ringNear value writes{}
+thread.abandoned step writes{}
 thread.afterAll no writes{}
 thread.afterAll same writes{}
 thread.again value writes{}
@@ -1482,9 +1489,11 @@ thread.changed step writes{}
 thread.checkOf value writes{}
 thread.checked no writes{}
 thread.checked step writes{}
+thread.checkedBefore step writes{}
 thread.childOf value writes{}
 thread.childrenOf value writes{}
 thread.choice value writes{}
+thread.closeOver step writes{}
 thread.closed value writes{}
 thread.counted value writes{}
 thread.decide no writes{}
@@ -1499,6 +1508,7 @@ thread.edit step writes{}
 thread.end no writes{}
 thread.end step writes{}
 thread.endOf value writes{}
+thread.endsAt value writes{}
 thread.endsIt value writes{}
 thread.failed step writes{}
 thread.files step writes{}
@@ -1511,6 +1521,9 @@ thread.hasMore value writes{}
 thread.hasParts value writes{}
 thread.homeOf value writes{}
 thread.into value writes{}
+thread.isAtWork value writes{}
+thread.isHeld value writes{}
+thread.isLoose value writes{}
 thread.isSteer value writes{}
 thread.lacksPush value writes{}
 thread.look same writes{}
@@ -1532,10 +1545,12 @@ thread.notNow value writes{}
 thread.notPermitted value writes{}
 thread.on same writes{}
 thread.on step writes{}
+thread.onItsWay value writes{}
 thread.orderOf value writes{}
 thread.ordersOf value writes{}
 thread.outcome same writes{}
 thread.outcome step writes{}
+thread.overAt value writes{}
 thread.overLimit value writes{}
 thread.overOpen value writes{}
 thread.permitted ask writes{}
@@ -1572,11 +1587,16 @@ thread.stopped step writes{}
 thread.take no writes{}
 thread.take step writes{}
 thread.taskOf value writes{}
+thread.timeUp step writes{}
+thread.timeUp value writes{}
+thread.timed value writes{}
 thread.told same writes{}
 thread.told step writes{}
 thread.tooOften value writes{}
 thread.took step writes{}
 thread.turned value writes{}
+thread.unheard same writes{}
+thread.unheard step writes{}
 thread.unproven step writes{}
 thread.use same writes{}
 thread.use step writes{}
@@ -1587,6 +1607,7 @@ thread.wantsHost value writes{}
 thread.welcomed value writes{}
 thread.withEnds value writes{}
 thread.withOrder value writes{}
+thread.withTimes value writes{}
 thread.word no writes{}
 thread.word step writes{}
 thread.write no writes{}
@@ -1622,6 +1643,7 @@ tools.callTool value writes{}
 tools.describeBank value writes{}
 tools.describeDelegate value writes{}
 tools.describeMemory value writes{}
+tools.describeRights value writes{}
 tools.describeRole value writes{}
 tools.describeScreens value writes{}
 tools.describeSecrets value writes{}
@@ -1707,6 +1729,7 @@ wishes.listenAsk value writes{}
 wishes.tell value writes{page.grows}
 wishes.tell value writes{}
 words.about value writes{}
+words.aboutSkills value writes{}
 words.banksOf value writes{}
 words.callNews value writes{}
 words.changeNews value writes{}

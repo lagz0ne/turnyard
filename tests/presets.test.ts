@@ -91,6 +91,8 @@ roles:
   lead:
     agent: strong
     files: read
+    checkBefore: fails
+    skills: [any]
     tools: [ask, list, read, take]
     delegate:
       worker:
@@ -99,10 +101,13 @@ roles:
         approval: none
         maxParallel: 1
         maxTotal: 8
+        timeout: none
     instructions: Lead.
   worker:
     agent: fast
     files: write
+    checkBefore: fails
+    skills: [any]
     tools: [read, push]
     delegate:
       lead:
@@ -111,6 +116,7 @@ roles:
         approval: required
         maxParallel: 1
         maxTotal: 5
+        timeout: none
     instructions: Work.
 `;
 
@@ -175,6 +181,8 @@ test("a preset is complete: each right and each number is in the thread", async 
       version: 1,
       name: "lead",
       files: "read",
+      checkBefore: "fails",
+      skills: ["any"],
       tools: ["ask", "list", "read", "take"],
       maxTries: 4,
       maxDepth: 2,
@@ -185,7 +193,12 @@ test("a preset is complete: each right and each number is in the thread", async 
           approval: "none",
           maxParallel: 1,
           maxTotal: 8,
+          timeout: "none",
         },
+      },
+      team: {
+        lead: { files: "read", push: false, checkBefore: "fails" },
+        worker: { files: "write", push: true, checkBefore: "fails" },
       },
     },
   });
@@ -200,6 +213,12 @@ test.each([
   ["        maxTotal: 8\n", "", "roles.lead.delegate.worker.maxTotal is missing."],
   ["    files: read\n", "", "roles.lead.files is missing."],
   ["        approval: none\n", "", "roles.lead.delegate.worker.approval is missing."],
+  ["    checkBefore: fails\n", "", "roles.lead.checkBefore is missing."],
+  ["checkBefore: fails", "checkBefore: passes", "roles.lead.checkBefore"],
+  ["    skills: [any]\n", "", "roles.lead.skills is missing."],
+  ["skills: [any]", 'skills: [""]', "roles.lead.skills.0"],
+  ["        timeout: none\n", "", "roles.lead.delegate.worker.timeout is missing."],
+  ["timeout: none", "timeout: soon", 'it is "none", or a time such as "10m"'],
   ["maxTotal: 8", "maxTotal: 0", "roles.lead.delegate.worker.maxTotal"],
   ["maxTotal: 8", "maxTotal: 8\n        backup: x", 'there is no field "backup"'],
   ["maxParallel: 1\n        maxTotal: 8", "maxParallel: 9\n        maxTotal: 8", "is less than"],
@@ -229,7 +248,7 @@ test.each([
 test.each([
   ["ttl: none, limit: 60", "ttl: none", "memory.lessons.limit is missing."],
   ["scope: role", "scope: topic", "notes"],
-  ["ttl: 24h", "ttl: soon", "memory.tries.ttl"],
+  ["ttl: 24h", "ttl: soon", 'memory.tries.ttl: it is "none"'],
   ["limit: 60", "limit: 0", "memory.lessons.limit"],
   ["autoRecall: false", "autoRecall: false, decay: 1", 'there is no field "decay"'],
   ["tries: write, ", "", "memory.tries: no role may read or write it, so it has no effect"],
@@ -242,6 +261,25 @@ test.each([
 
   const got = await save(text.replace(old, next));
   expect(got.kind === "no" && got.why.join("\n")).toContain(why);
+});
+
+test("a version from before the newer fields goes on as it was", async () => {
+  const papers = makePapers();
+  const first = await makeServer(papers);
+  await first.save(PAIR);
+  const newer = /^ +(checkBefore|skills|timeout): .*\n/gm;
+  const paper = { text: PAIR.replace(newer, ""), by: "ann", at: 1 };
+  papers.all.set("preset pair@1", JSON.stringify(paper));
+
+  const { seat, save } = await makeServer(papers);
+
+  const { role } = (await seat("pair", 1)) ?? {};
+  expect(role).toMatchObject({ files: "read", delegate: { worker: { maxTotal: 8 } } });
+  expect(role?.checkBefore).toBeUndefined();
+  expect(role?.skills).toBeUndefined();
+  // A new version must say them.
+  const got = await save(paper.text);
+  expect(got.kind === "no" && got.why).toHaveLength(6);
 });
 
 test("what you write for a project is in each thread that starts after it", async () => {
@@ -293,8 +331,14 @@ start: a
 maxTries: 1
 maxDepth: 2
 defaults:
-  role: { agent: script, files: read, tools: [read] }
-  delegate: { threads: [new], delivery: [queued], approval: none, maxParallel: 2, maxTotal: 2 }
+  role: { agent: script, files: read, checkBefore: fails, skills: [lint], tools: [read] }
+  delegate:
+    threads: [new]
+    delivery: [queued]
+    approval: none
+    maxParallel: 2
+    maxTotal: 2
+    timeout: 10m
 roles:
   a:
     instructions: A.
@@ -314,8 +358,9 @@ roles:
     const b = { threads: ["new"], delivery: ["queued"], approval: "none" };
     expect((await seat("pair", 1))?.role).toMatchObject({
       files: "read",
+      skills: ["lint"],
       tools: ["read"],
-      delegate: { b: { ...b, maxParallel: 2, maxTotal: 9 } },
+      delegate: { b: { ...b, maxParallel: 2, maxTotal: 9, timeout: "10m" } },
     });
     // The lists do not come together.
     expect((await seat("pair", 1, "b"))?.role.tools).toEqual(["take"]);
@@ -324,8 +369,8 @@ roles:
   test.each([
     ["tools: [read] }", "tools: [read], delegate: {} }", "delegate"],
     ["maxTries: 1", "maxTries: 9", ""],
-    [", maxTotal: 2 }", " }", "roles.a.delegate.c.maxTotal is missing."],
-    [", maxParallel: 2", "", "roles.a.delegate.b.maxParallel is missing."],
+    ["    maxTotal: 2\n", "", "roles.a.delegate.c.maxTotal is missing."],
+    ["    maxParallel: 2\n", "", "roles.a.delegate.b.maxParallel is missing."],
   ] as const)("%j as %j", async (old, next, why) => {
     const { save } = await makeServer();
     const got = await save(SHORT.replace(old, next));

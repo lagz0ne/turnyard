@@ -20,6 +20,8 @@ roles:
   agent:
     agent: script
     files: write
+    checkBefore: fails
+    skills: [any]
     tools: ${all}
     delegate:
       agent:
@@ -28,6 +30,7 @@ roles:
         approval: none
         maxParallel: 8
         maxTotal: 40
+        timeout: none
     instructions: ""
 `);
 
@@ -36,6 +39,8 @@ export const ALONE = one(`roles:
   agent:
     agent: script
     files: write
+    checkBefore: fails
+    skills: [any]
     tools: ${all}
     instructions: ""
 `);
@@ -54,6 +59,8 @@ export const MASTER = one(`roles:
   agent:
     agent: script
     files: read
+    checkBefore: fails
+    skills: [any]
     tools: [ask]
     screens: { change: [any], approval: none }
     instructions: ""
@@ -69,6 +76,8 @@ defaults:
 roles:
   writer:
     files: write
+    checkBefore: fails
+    skills: [any]
     delegate:
       reader:
         threads: [new]
@@ -76,9 +85,12 @@ roles:
         approval: none
         maxParallel: 1
         maxTotal: 5
+        timeout: none
     instructions: ""
   reader:
     files: read
+    checkBefore: fails
+    skills: [any]
     instructions: ""
 `)
   .replace("start: agent\n", "")
@@ -94,9 +106,16 @@ memory:
   tries: { scope: project, autoRecall: false, ttl: 24h, limit: 200 }
   notes: { scope: role, autoRecall: true, ttl: 7d, limit: 200 }
 defaults:
-  role: { agent: script, files: write, tools: [] }
+  role: { agent: script, files: write, checkBefore: fails, skills: [any], tools: [] }
   delegate:
-    { threads: [new], delivery: [queued], approval: none, maxParallel: 1, maxTotal: 2 }
+    {
+      threads: [new],
+      delivery: [queued],
+      approval: none,
+      maxParallel: 1,
+      maxTotal: 2,
+      timeout: none,
+    }
 roles:
   builder:
     memory: { lessons: write, tries: write, notes: write }
@@ -120,6 +139,8 @@ roles:
   maker:
     agent: script
     files: write
+    checkBefore: fails
+    skills: [any]
     tools: []
     memory: { lessons: write, notes: write }
     instructions: Make.

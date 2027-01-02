@@ -319,7 +319,7 @@ export const answer = operation({
 });
 
 /** The threads that got work from it stop too, and nothing comes back from them. */
-const recallAll = operation({
+export const recallAll = operation({
   label: "thread.recallAll",
   input: z.object({
     thread: z.custom<Thread>(),
@@ -372,14 +372,24 @@ const stopEarly = operation({
   },
 });
 
+/** A call that went out, and nobody knows yet if it happened. */
+export const onItsWay = operation({
+  label: "thread.onItsWay",
+  input: z.object({ turn: z.custom<Thread["turn"]>() }),
+  run: (_, { input: { turn } }) =>
+    turn?.effect
+      ? `"${turn.effect.name} ${turn.effect.input}" was on its way. Look if it happened.`
+      : "",
+});
+
 /** Ends the turn. The tasks behind it wait for "go on", or for a new task. So do the results of
  * the threads that got work from it. */
 export const stop = operation({
   label: "thread.stop",
   input: z.object({ ...given, input: z.custom<InputOf<"stop">>() }),
-  depends: { step, awaits, recallAll, stopEarly, ordersOf },
+  depends: { step, awaits, recallAll, stopEarly, ordersOf, onItsWay },
   run: (deps, { input: { thread: had, now, input } }): Step | Same => {
-    const { step, awaits, recallAll, stopEarly, ordersOf } = deps;
+    const { step, awaits, recallAll, stopEarly, ordersOf, onItsWay } = deps;
     const all = input.all === true && had.groups !== undefined;
     const thread = all ? recallAll.run({ input: { thread: had } }) : had;
     const { turn, waiting } = thread;
@@ -390,9 +400,7 @@ export const stop = operation({
       return stopEarly.run({ input: { thread: { ...thread, paused }, now, orders } });
     }
 
-    const text = turn.effect
-      ? `"${turn.effect.name} ${turn.effect.input}" was on its way. Look if it happened.`
-      : "";
+    const text = onItsWay.run({ input: { turn } });
     return step.run({
       input: {
         thread: { ...thread, turn: undefined, question: undefined, notBefore: undefined, paused },

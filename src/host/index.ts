@@ -16,6 +16,7 @@ import {
   growSlot,
   listenSlot,
   ownSlot,
+  skillsSlot,
   runOnce,
   saveSlot,
   wordsSlot,
@@ -49,6 +50,8 @@ export const host = capsule({
     save: saveSlot.required,
     first: firstSlot.required,
     own: ownSlot.required,
+    /** The skills that it has in its folder. */
+    skills: skillsSlot.required,
     bring: bringSlot.required,
     give: giveSlot.required,
     /** Runs the check of a task. */

@@ -20,7 +20,8 @@ export const guestShape = z.strictObject({
   /** One of the models that it has. None: the one that it takes by itself. */
   model: z.optional(z.string()),
   /** What its program finds in its environment. `{url}` is the address of our gate, `{pass}` the
-   * key for it, and `{model}` its model. A value that is not text goes in as JSON. */
+   * key for it, and `{model}` its model. `{skills}` are the names of the skills that it may use, with a
+   * comma between two of them, or "any". A value that is not text goes in as JSON. */
   env: z._default(z.record(z.string(), z.json()), {}),
 });
 
@@ -104,6 +105,7 @@ const all = resource({
       TURNYARD_LOOP_URL: "{url}",
       TURNYARD_LOOP_PASS: "{pass}",
       TURNYARD_LOOP_MODEL: "{model}",
+      TURNYARD_LOOP_SKILLS: "{skills}",
     };
     const others = Object.entries(loops).map(([name, { model, calls, context }]) => {
       const more = { TURNYARD_LOOP_CALLS: calls, TURNYARD_LOOP_CONTEXT: String(context) };

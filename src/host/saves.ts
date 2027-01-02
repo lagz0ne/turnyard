@@ -191,6 +191,27 @@ const first = operation({
   },
 });
 
+/** An agent finds the skills of a project here. */
+const SKILLS = `cd /work
+for file in .agents/skills/*/SKILL.md .claude/skills/*/SKILL.md .codex/skills/*/SKILL.md; do
+  [ ! -f "$file" ] || echo "$file"
+done`;
+
+/** The files of the skills that a folder has now. Only its container may read it. */
+const skills = operation({
+  label: "saves.skills",
+  input: z.object({ thread: z.custom<Thread>() }),
+  depends: { project: projectSlot.required, open: openSlot.required, once: onceSlot.required },
+  run: async ({ project, open, once }, { input: { thread } }): Promise<readonly string[]> => {
+    const { repo, image } = project.run({ input: { name: thread.project } });
+    const { work } = await open.run({ input: { thread, repo, image } });
+    const said = await once.run({
+      input: { image, work, looks: true, mounts: [], script: SKILLS, args: [] },
+    });
+    return said.split("\n").filter(Boolean);
+  },
+});
+
 /** The files of two saves together, or the places that both changed. */
 const merge = operation({
   label: "saves.merge",
@@ -308,5 +329,5 @@ export const saves = capsule({
     /** Runs a script in a container. */
     once: onceSlot.required,
   },
-  exports: { save, first, own, bring },
+  exports: { save, first, own, bring, skills },
 });

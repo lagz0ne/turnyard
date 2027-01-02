@@ -19,6 +19,8 @@ const envShape = z.object({
   TURNYARD_LOOP_PASS: z.string(),
   TURNYARD_LOOP_MODEL: z.string(),
   TURNYARD_LOOP_CALLS: z.enum(coders),
+  /** "any", or names with a comma between two of them. */
+  TURNYARD_LOOP_SKILLS: z.string(),
   TURNYARD_LOOP_CONTEXT: z.optional(z.coerce.number()),
 });
 
@@ -30,7 +32,9 @@ const TEN_MINUTES = 600_000;
 await run(async ({ env, exit, signal }) => {
   const own = envShape.parse(env);
   const { TURNYARD_LOOP_URL: url, TURNYARD_LOOP_PASS: key, TURNYARD_LOOP_CALLS: calls } = own;
+  const names = own.TURNYARD_LOOP_SKILLS.split(",").filter(Boolean);
   const small = loop({
+    skills: names.includes("any") ? undefined : names,
     version,
     work: process.cwd(),
     dir: join(homedir(), ".loop"),

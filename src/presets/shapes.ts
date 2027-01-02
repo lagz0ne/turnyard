@@ -24,6 +24,12 @@ export const delegateShape = z.strictObject({
   maxParallel: many,
   /** Messages in total, for each message of a person. */
   maxTotal: many,
+  /** How long each task can be at work, such as "10m" or "2h". A version from before this has none. */
+  timeout: z.optional(
+    z
+      .string()
+      .check(z.regex(/^(none|[1-9]\d*[mhd])$/, 'it is "none", or a time such as "10m" or "2h"')),
+  ),
 });
 
 /** One bank of memories, for the agents of a project. */
@@ -33,9 +39,9 @@ export const bankShape = z.strictObject({
   /** true: an agent gets it at its start. false: only with the tool `recall`. */
   autoRecall: z.boolean(),
   /** How long a memory counts, such as "24h" or "7d". */
-  ttl: z.union([z.literal("none"), z.string().check(z.regex(/^[1-9]\d*[hd]$/))], {
-    error: 'it is "none", or a time such as "24h" or "7d"',
-  }),
+  ttl: z
+    .string()
+    .check(z.regex(/^(none|[1-9]\d*[hd])$/, 'it is "none", or a time such as "24h" or "7d"')),
   /** So many characters that count at the same time. With the scope "role", for each role. */
   limit: many,
 });
@@ -66,6 +72,12 @@ const roleShape = z.strictObject({
   instructions: z.string(),
   /** read: a result with its own changes is not accepted. */
   files: z.enum(["read", "write"]),
+  /** What the check of a task must show before the work. fails: if it passes, nobody works on the task. any:
+   * it only tells. A version from before this says "fails". */
+  checkBefore: z.optional(z.enum(["fails", "any"])),
+  /** The skills of the repository that it is told about. "any": each one. A version from before this says
+   * "any". */
+  skills: z.optional(z.array(z.string().check(z.minLength(1)))),
   tools: z.array(z.string()),
   delegate: z.optional(z.record(z.string(), delegateShape)),
   /** What it may do with each bank. Who can write can read it too. */
@@ -103,7 +115,17 @@ const openRole = z.looseObject({
 export const writtenShape = z.looseObject({
   defaults: z.optional(
     z.strictObject({
-      role: z.optional(z.partial(z.pick(roleShape, { agent: true, files: true, tools: true }))),
+      role: z.optional(
+        z.partial(
+          z.pick(roleShape, {
+            agent: true,
+            files: true,
+            checkBefore: true,
+            skills: true,
+            tools: true,
+          }),
+        ),
+      ),
       delegate: z.optional(z.partial(delegateShape)),
     }),
   ),
@@ -203,6 +225,8 @@ export const rightsShape = z.object({
   ...pinShape.shape,
   name: z.string(),
   files: roleShape.shape.files,
+  checkBefore: roleShape.shape.checkBefore,
+  skills: roleShape.shape.skills,
   tools: roleShape.shape.tools,
   maxTries: many,
   maxDepth: z.optional(many),
@@ -211,6 +235,17 @@ export const rightsShape = z.object({
   memory: z.optional(z.record(z.string(), z.extend(bankShape, { may: z.enum(["read", "write"]) }))),
   screens: z.optional(screensRight),
   secrets: z.optional(secretsRight),
+  /** What each role of its preset may do, so that it gives work to one that can do it. */
+  team: z.optional(
+    z.record(
+      z.string(),
+      z.object({
+        files: roleShape.shape.files,
+        push: z.boolean(),
+        checkBefore: z.optional(roleShape.shape.checkBefore),
+      }),
+    ),
+  ),
 });
 
 export type Rights = z.infer<typeof rightsShape>;

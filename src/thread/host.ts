@@ -3,6 +3,7 @@ import { z } from "zod/mini";
 
 import { wantShare } from "./family";
 import { EFFECT, LEASE, PUSHES, RETRY } from "./numbers";
+import { closeOver, timeUp } from "./over";
 import type {
   Body,
   Call,
@@ -143,6 +144,30 @@ const unproven = operation({
   },
 });
 
+/** The check ran before the work. When it passes already, nobody works on the task, if its role does not
+ * permit that. It proves nothing about the work in each case. */
+const checkedBefore = operation({
+  label: "thread.checkedBefore",
+  input: z.object({
+    thread: z.custom<Thread>(),
+    turn: z.custom<NonNullable<Thread["turn"]>>(),
+    now: z.number(),
+    body: z.custom<Extract<Body, { kind: "checked" }>>(),
+  }),
+  depends: { step, free },
+  run: ({ step, free }, { input: { thread, turn, now, body } }) => {
+    if (!body.passed || thread.role?.checkBefore === "any") {
+      const next: Thread = { ...thread, turn: { ...turn, check: "failed" } };
+      return step.run({ input: { thread: next, now, bodies: [body] } });
+    }
+
+    const text = `Nobody worked on it. Its check passes already, so it cannot show that the work is done: ${body.run}`;
+    const close: Body = { kind: "close", task: turn.task.id, end: "skipped", text };
+    const rest = { ...free.run({ input: { thread } }), turn: undefined };
+    return step.run({ input: { thread: rest, now, bodies: [body, close] } });
+  },
+});
+
 /** The check ran. Before the work it must fail: else it cannot show that somebody did the work. After
  * the work it must pass. */
 const checked = operation({
@@ -152,27 +177,21 @@ const checked = operation({
     now: z.number(),
     word: z.custom<Extract<Word, { kind: "checked" }>>(),
   }),
-  depends: { step, free, checkOf, unproven },
-  run: ({ step, free, checkOf, unproven }, { input: { thread, now, word } }): Step | No => {
+  depends: { step, checkedBefore, checkOf, unproven },
+  run: (deps, { input: { thread, now, word } }): Step | No => {
+    const { step, checkedBefore, checkOf, unproven } = deps;
     const { turn } = thread;
     const due = checkOf.run({ input: { thread } });
     if (!turn || !due) return { kind: "no", why: "This task has no check now." };
 
-    const { when } = due;
-    const { passed, run } = word;
-    const body = { ...word, when };
-    if (when === "before" && passed) {
-      const text = `Nobody worked on it. Its check passes already, so it cannot show that the work is done: ${run}`;
-      const close: Body = { kind: "close", task: turn.task.id, end: "skipped", text };
-      const rest = { ...free.run({ input: { thread } }), turn: undefined };
-      return step.run({ input: { thread: rest, now, bodies: [body, close] } });
-    }
-    if (when === "after" && !passed) {
-      const why = `The agent says that it is done, and its check still fails: ${run}`;
+    const body = { ...word, when: due.when };
+    if (due.when === "before") return checkedBefore.run({ input: { thread, turn, now, body } });
+    if (!word.passed) {
+      const why = `The agent says that it is done, and its check still fails: ${word.run}`;
       return unproven.run({ input: { thread, turn, now, body, why } });
     }
 
-    const next: Thread = { ...thread, turn: { ...turn, check: passed ? "passed" : "failed" } };
+    const next: Thread = { ...thread, turn: { ...turn, check: "passed" } };
     return step.run({ input: { thread: next, now, bodies: [body] } });
   },
 });
@@ -277,6 +296,7 @@ export const mayWork = operation({
     thread.lease.host !== undefined &&
     thread.lease.until > now &&
     thread.turn !== undefined &&
+    !thread.turn.over &&
     thread.question === undefined,
 });
 
@@ -297,19 +317,21 @@ export const beat = operation({
 export const stopped = operation({
   label: "thread.stopped",
   input: z.object({ ...given, input: z.custom<InputOf<"stopped">>() }),
-  depends: { step, free },
-  run: ({ step, free }, { input: { thread, now, input } }): Step | Same => {
+  depends: { step, free, closeOver },
+  run: ({ step, free, closeOver }, { input: { thread, now, input } }): Step | Same => {
     if (thread.lease.n !== input.lease || thread.lease.host === undefined) return { kind: "same" };
+
     const { saved } = input;
     const files = saved ? { saved: saved.commit, unsaved: undefined } : {};
     const isNew = saved && saved.commit !== thread.saved;
-    return step.run({
-      input: {
-        thread: { ...free.run({ input: { thread } }), ...files },
-        now,
-        bodies: isNew ? [{ kind: "saved", ...saved }] : [],
-      },
-    });
+
+    const next: Parameters<typeof step.run>[0]["input"] = {
+      thread: { ...free.run({ input: { thread } }), ...files },
+      now,
+      bodies: isNew ? [{ kind: "saved", ...saved }] : [],
+    };
+
+    return thread.turn?.over ? closeOver.run({ input: next }) : step.run({ input: next });
   },
 });
 
@@ -317,10 +339,20 @@ export const stopped = operation({
 const lacksPush = operation({
   label: "thread.lacksPush",
   input: z.object({ thread: z.custom<Thread>(), name: z.string() }),
-  run: (_, { input: { thread, name } }) =>
-    PUSHES.includes(name) && !thread.role?.tools.includes("push")
-      ? 'Your preset does not give you "push".'
-      : undefined,
+  run: (_, { input: { thread, name } }) => {
+    if (!PUSHES.includes(name) || thread.role?.tools.includes("push")) return undefined;
+
+    const no = 'Your preset does not give you "push".';
+
+    const { team } = thread.role ?? {};
+    if (!team) return no;
+
+    const can = Object.entries(team).filter(([, role]) => role.push);
+    if (!can.length) return `${no} No role of it may push. Say in your result what is not pushed.`;
+
+    const names = can.map(([role]) => `"${role}"`).join(" and ");
+    return `${no} Only ${names} may push. Give the push to that role when you can. If you cannot, say in your result what is not pushed.`;
+  },
 });
 
 /** The agent wants a call to the outside: do it, ask first, or refuse. */
@@ -554,6 +586,7 @@ const word = operation({
       case "work":
       case "used":
       case "summary":
+      case "lacks":
         return step.run({ input: { thread, now, bodies: [word], tell: false } });
       case "saved":
       case "unsaved":
@@ -625,22 +658,14 @@ export const outcome = operation({
   },
 });
 
-/** Is a time over? A lease: the host is gone. A call: nobody knows if it happened. */
-export const look = operation({
-  label: "thread.look",
-  input: z.object({ ...given, input: z.custom<InputOf<"look">>() }),
-  depends: { failed, ask, step, free },
-  run: ({ failed, ask, step, free }, { input: { thread, now } }): Step | Same => {
-    const { lease, turn, question } = thread;
-    if (lease.host !== undefined && lease.until <= now) {
-      if (question) return step.run({ input: { thread: free.run({ input: { thread } }), now } });
-      return failed.run({
-        input: { thread, now, why: `The host "${lease.host}" did not answer any more.` },
-      });
-    }
-
-    const effect = turn?.effect;
-    if (!effect || question || effect.until > now) return { kind: "same" };
+/** A call went out, and no answer came in time. Only the person can say if it happened. */
+const unheard = operation({
+  label: "thread.unheard",
+  input: z.object(given),
+  depends: { ask },
+  run: ({ ask }, { input: { thread, now } }): Step | Same => {
+    const effect = thread.turn?.effect;
+    if (!effect || thread.question || effect.until > now) return { kind: "same" };
 
     const { name, input, note, data } = effect;
     return ask.run({
@@ -656,6 +681,41 @@ export const look = operation({
         },
       },
     });
+  },
+});
+
+/** The host is gone. A thread that waits for the person goes on without it. */
+const abandoned = operation({
+  label: "thread.abandoned",
+  input: z.object(given),
+  depends: { failed, step, free },
+  run: ({ failed, step, free }, { input: { thread, now } }) =>
+    thread.question
+      ? step.run({ input: { thread: free.run({ input: { thread } }), now } })
+      : failed.run({
+          input: { thread, now, why: `The host "${thread.lease.host}" did not answer any more.` },
+        }),
+});
+
+/** Is a time over? A lease: the host is gone. A call: nobody knows if it happened. Work: it took too long. */
+export const look = operation({
+  label: "thread.look",
+  input: z.object({ ...given, input: z.custom<InputOf<"look">>() }),
+  depends: { abandoned, unheard, free, timeUp, closeOver },
+  run: (deps, { input: { thread, now } }): Step | Same => {
+    const { abandoned, unheard, free, timeUp, closeOver } = deps;
+    const { lease, turn } = thread;
+    const isHeld = lease.host !== undefined && lease.until > now;
+    if (turn?.over) {
+      // Its host stops the agent, or it is gone.
+      if (isHeld) return { kind: "same" };
+      return closeOver.run({ input: { thread: free.run({ input: { thread } }), now } });
+    }
+
+    const over = timeUp.run({ input: { thread, now } });
+    if (over) return over;
+    if (isHeld || lease.host === undefined) return unheard.run({ input: { thread, now } });
+    return abandoned.run({ input: { thread, now } });
   },
 });
 

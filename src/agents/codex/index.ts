@@ -7,7 +7,7 @@ import { z } from "zod/mini";
 import { missed, wordId, type Words } from "@/agents/missed";
 import { about, nameOfWords } from "@/agents/words";
 import type { Coder } from "@/host/accounts";
-import type { Heard, Job, Said, Talk } from "@/host/agent";
+import type { Heard, Job, Said, Skills, Talk } from "@/host/agent";
 import type { Box } from "@/host/boxes";
 import type { Task, Thread } from "@/thread/shapes";
 
@@ -52,9 +52,12 @@ const ask = {
 /** Its settings. The model calls go to our gate, with the pass of this run. */
 const settingsOf = operation({
   label: "codex.settingsOf",
-  input: z.object({ url: z.string() }),
+  input: z.object({ url: z.string(), work: z.string(), skills: z.custom<Skills>() }),
   depends: { model },
-  run: ({ model }, { input: { url } }) => `${model ? `model = ${JSON.stringify(model)}\n` : ""}\
+  run: (
+    { model },
+    { input: { url, work, skills } },
+  ) => `${model ? `model = ${JSON.stringify(model)}\n` : ""}\
 model_provider = "gate"
 check_for_update_on_startup = false
 
@@ -85,7 +88,15 @@ enabled = false
 
 [skills.bundled]
 enabled = false
+${skills.off
+  .map(
+    (file) => `
+[[skills.config]]
+path = ${JSON.stringify(join(work, file))}
+enabled = false
 `,
+  )
+  .join("")}`,
 });
 
 /** Copies the session of the thread that this one branched from. The program reads only its own
@@ -343,13 +354,16 @@ const launch = operation({
     file: z.string(),
     thread: z.custom<Thread>(),
     words: z.string(),
+    skills: z.custom<Skills>(),
     until: z.instanceof(AbortSignal),
   }),
   depends: { settingsOf, connect, openSession, resultOf },
-  run: async (deps, { input: { box, file, thread, words, until } }) => {
+  run: async (deps, { input: { box, file, thread, words, skills, until } }) => {
     const home = join(box.state, HOME);
     await mkdir(home, { recursive: true });
-    await writeFile(join(home, "config.toml"), deps.settingsOf.run({ input: { url: box.url } }));
+    const { url, work } = box;
+    const settings = deps.settingsOf.run({ input: { url, work, skills } });
+    await writeFile(join(home, "config.toml"), settings);
 
     const child = box.start({
       command: file,
@@ -401,7 +415,7 @@ const play = operation({
         },
       });
       const { wire, session } = await deps.launch.run({
-        input: { box, file, thread, words, until },
+        input: { box, file, thread, words, skills: await input.skills(), until },
       });
       const { id, model, fresh } = session;
       // A session keeps the words that it started with.

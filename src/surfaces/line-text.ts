@@ -116,6 +116,8 @@ export const lineText = operation({
         return `  (${tokensOf.run({ input: { tokens: body } })})`;
       case "summary":
         return "  (its context got too long: it goes on with a summary)";
+      case "lacks":
+        return `  (its folder has no skill ${body.skills.map((name) => `"${name}"`).join(", ")})`;
       case "saved":
         return `  (saved ${body.commit.slice(0, 8)}${body.left.length ? `, without ${body.left.join(", ")}` : ""})`;
       case "unsaved":

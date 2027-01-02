@@ -6,7 +6,7 @@ import { HERE } from "../src/thread/numbers";
 import { seatSlot } from "../src/thread/seats";
 import type { Decision, Input, Line, Share, Thread, Word } from "../src/thread/shapes";
 import { heardOf, type Letter, lettersOf } from "../src/thread/tell-family";
-import { awaits, childrenOf, wantsHost } from "../src/thread/view";
+import { awaits, childrenOf, orderOf, overAt, wantsHost } from "../src/thread/view";
 
 // Threads that give work to other ones, new or old, in each order of events. It runs the app's own rules and letters.
 // The server can stop between two letters, and a letter can come again at any later time. How one
@@ -72,6 +72,10 @@ const seat = operation({
   run: async (): Promise<Seat> => ({ agent: "a", role: makeRole() }),
 });
 const scope = createScope({ tags: [seatSlot(seat)] });
+/** The limit of a task that has one, as its preset writes it and in milliseconds. */
+const LIMIT = "1m";
+const MINUTE = 60_000;
+
 type Ask = { id: string; thread: Thread | undefined; input: Input; now: number };
 type Rules = {
   readonly decide: (ask: Ask) => Decision;
@@ -130,7 +134,7 @@ const note = (w: World, id: string, { body }: Line) => {
   if (w.threads[id]?.turn?.task.id !== body.task.id) w.took = [...w.took, key].toSorted();
 };
 
-const say = (w: World, r: Rules, id: string, input: Input): Decision => {
+const say = (w: World, r: Rules, id: string, input: Input, now = 0): Decision => {
   const thread = w.threads[id];
   const had =
     r.knows &&
@@ -143,7 +147,7 @@ const say = (w: World, r: Rules, id: string, input: Input): Decision => {
     id,
     thread,
     input: input.kind === "send" ? { ...input, had } : input,
-    now: 0,
+    now,
   });
   if (said.kind !== "step") return said;
   if (input.kind === "send" && input.order) {
@@ -287,9 +291,32 @@ const next = async (w: World, r: Rules): Promise<Next[]> => {
       }
       continue;
     }
-    if (!turn || question) {
+    const slow = (thread.orders ?? []).some(
+      (order) => scope.run(overAt, { input: order }) === MINUTE,
+    );
+    if (slow && turn && !turn.over) {
+      add(
+        `the time of ${id} is over`,
+        (c) => void say(c, r, id, { kind: "look" }, MINUTE),
+        false,
+      );
+    }
+    if (!turn || question || turn.over) {
       add(`host: ${id} stopped`, (c) => {
         delete c.runs[id];
+        if (turn?.over) {
+          // The threads of this work stop with it.
+          const orderIn = (task: string) => scope.run(orderOf, { input: { thread, task } })?.task;
+          const mine = (thread.groups ?? []).filter(
+            (group) => orderIn(group.task) === orderIn(turn.task.id),
+          );
+          const open = mine.flatMap((group) =>
+            group.children
+              .filter((child) => !child.end)
+              .map((child) => `${id} ${group.id} ${child.id}`),
+          );
+          c.gone = [...new Set([...c.gone, ...open])].toSorted();
+        }
         say(c, r, id, { kind: "stopped", lease: lease.n });
       });
       continue;
@@ -492,6 +519,10 @@ const round = { p: [{ give: ["x"] }, "end"], "p.1": [{ give: ["@p"] }, "end"] } 
 const calls = { p: [{ give: ["!o"] }, "end"] } as const;
 const steers = { p: [{ give: ["x"] }, { give: ["!p.1"] }, "end"] } as const;
 const twice = { p: [{ give: ["x"] }, { give: ["y"] }, "end"] } as const;
+/** The thread in the middle gives work away, and goes on with its own. */
+const busy = { p: [{ give: ["x"] }, "end"], "p.1": [{ give: ["y"] }, "end"] } as const;
+const quick = makeRole({ timeout: LIMIT });
+const late = world(busy, quick, 1, 0);
 
 const tight = world(twice, narrow, 1, 0);
 const spare = world(twice, scarce, 0, 1);
@@ -521,6 +552,8 @@ const parts: Record<string, World> = {
   "words at once for its own thread, with a stop": world(steers, free, 0, 1),
   "one thread at a time": tight,
   "one message in all": spare,
+  "the time of some work is over, and it gave work too": late,
+  "the time of words in the turn of somebody else is over": world(calls, quick, 1, 1, ["p", "o"]),
   "one message in all, and the answer makes it work again": rounds,
   "two threads that give work to each other": world(around, free, 0, 0, ["p", "o"]),
 };
@@ -621,6 +654,30 @@ const without: Record<string, Rules> = {
       const isRound = ask.input.kind === "send" && ask.input.order;
       const thread = isRound && ask.thread ? { ...ask.thread, given: undefined } : ask.thread;
       return base.decide({ ...ask, thread });
+    },
+  },
+  "work whose time is over ends, when its host stopped": {
+    ...base,
+    in: late,
+    decide: (ask) => {
+      const { thread, input } = ask;
+      if (input.kind !== "stopped" || !thread?.turn?.over) return base.decide(ask);
+      const rest = { ...thread, turn: { ...thread.turn, over: undefined } };
+      const said = base.decide({ ...ask, thread: rest });
+      return said.kind === "step"
+        ? { ...said, thread: { ...said.thread, turn: thread.turn } }
+        : said;
+    },
+  },
+  "its threads stop with it": {
+    ...base,
+    in: late,
+    decide: (ask) => {
+      const said = base.decide(ask);
+      if (ask.input.kind !== "stopped" || !ask.thread?.turn?.over || said.kind !== "step") {
+        return said;
+      }
+      return { ...said, thread: { ...said.thread, groups: ask.thread.groups } };
     },
   },
   "after the stop nothing comes back": {
