@@ -142,11 +142,28 @@ type Known = {
   /** The first program in each place, as this machine numbers it. */
   readonly pids: Map<string, number>;
   swept?: Promise<void>;
+  /** Ends a place at once: Linux ends all that runs in it with its first program. It works also when the
+   * server is closed by now, and no operation runs any more. */
+  readonly kill: (name: string, child: ChildProcessWithoutNullStreams) => void;
 };
 
 const known = resource({
   label: "bwrap.known",
-  factory: (): Known => ({ files: new Map(), making: new Map(), pids: new Map() }),
+  factory: (): Known => {
+    const pids = new Map<string, number>();
+    return {
+      files: new Map(),
+      making: new Map(),
+      pids,
+      kill: (name, child) => {
+        try {
+          process.kill(pids.get(name) ?? Number.NaN, "SIGKILL");
+        } catch {
+          child.kill("SIGKILL");
+        }
+      },
+    };
+  },
 });
 
 /** The files of an image are here. A new image with an old name comes out again. */
@@ -351,20 +368,6 @@ const tell = operation({
   },
 });
 
-/** Ends the place at once. Linux ends all that runs in it with its first program. */
-const kill = operation({
-  label: "bwrap.kill",
-  input: z.object({ name: z.string(), child: z.custom<ChildProcessWithoutNullStreams>() }),
-  depends: { known },
-  run: ({ known }, { input: { name, child } }) => {
-    try {
-      process.kill(known.pids.get(name) ?? Number.NaN, "SIGKILL");
-    } catch {
-      child.kill("SIGKILL");
-    }
-  },
-});
-
 const clean = operation({
   label: "bwrap.clean",
   input: z.object({ name: z.string() }),
@@ -378,13 +381,13 @@ const clean = operation({
 const end = operation({
   label: "bwrap.end",
   input: z.object({ name: z.string(), child: z.custom<ChildProcessWithoutNullStreams>() }),
-  depends: { tell, kill, clean },
-  run: async ({ tell, kill, clean }, { input }) => {
+  depends: { tell, known, clean },
+  run: async ({ tell, known, clean }, { input }) => {
     const { name, child } = input;
     if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
       const gone = new Promise<void>((resolve) => child.once("exit", () => resolve()));
       tell.run({ input });
-      const late = setTimeout(() => kill.run({ input }), GRACE);
+      const late = setTimeout(() => known.kill(name, child), GRACE);
       await gone;
       clearTimeout(late);
     }
@@ -435,7 +438,7 @@ const once = operation({
     /** It ends at once when this is over. */
     until: z.optional(z.instanceof(AbortSignal)),
   }),
-  depends: { ready, open, hear, kill, clean },
+  depends: { ready, open, hear, known, clean },
   run: async (deps, { input, random }) => {
     const {
       image,
@@ -457,7 +460,7 @@ const once = operation({
     const launch = { name, image, mounts, work, env, command };
     const child = deps.open.run({ input: { launch, looks } });
 
-    const stop = () => deps.kill.run({ input: { name, child } });
+    const stop = () => deps.known.kill(name, child);
     const late = setTimeout(stop, limit);
     until?.addEventListener("abort", stop, { once: true });
 

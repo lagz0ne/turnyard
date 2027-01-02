@@ -1,6 +1,9 @@
+import { execFile } from "node:child_process";
+import { once } from "node:events";
 import { mkdir, mkdtemp, readdir, readFile, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
@@ -123,6 +126,38 @@ test("a thread stays with the runner that made its layer", slow, async () => {
   const branch = ["branch", "a", "b", "script: run ls; say Bye", "--wait"];
   expect(await house.line(branch)).toMatchObject({ out: expect.stringContaining("packages") });
 });
+
+test.each(["docker", "bwrap"] as const)(
+  "with %s, a program that does not listen ends, also when the server closed",
+  slow,
+  async (runner) => {
+    const home = await makeHome();
+    const { tool, fast, runner: own } = makeRunner(home, { PATH: process.env.PATH }, runner);
+    const scope = await createScope({
+      capsules: [exits({ file: process.env.TINKER_EXITS }), tool, fast],
+    }).ready;
+    const name = `turnyard-deaf-${process.pid}`;
+    const command = ["sh", "-c", "trap '' TERM; echo up; while :; do sleep 1; done"];
+    const work = join(home, "work");
+    await mkdir(work);
+    const launch = { name, image: "turnyard", mounts: [], work, env: {}, command };
+    await scope.run(own.ready, { input: { image: "turnyard" } });
+    const child = scope.run(own.start, { input: { launch } });
+    await once(child.stdout, "data");
+
+    const ends = scope.settle(own.end, { input: { name, child } });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await scope.close();
+    await ends;
+    if (child.exitCode === null && child.signalCode === null) await once(child, "exit");
+
+    const left = async () => {
+      const args = ["ps", "--all", "--quiet", "--filter", `name=${name}`];
+      return (await promisify(execFile)("docker", args)).stdout;
+    };
+    await expect.poll(left, slow).toBe("");
+  },
+);
 
 /** A program in place of a real one. */
 const fake = async (name: string, script: string) => {

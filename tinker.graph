@@ -144,13 +144,12 @@ bridge.tellIssues exits{value} faults{} reads{} writes{} calls{bridge.readKept,b
 bridge.wordsFor exits{value} faults{} reads{} writes{} calls{bridge.call,bridge.taskText} uses{} needs{await,signal} tables{} tree{bridge.call if bridge.call ?: .filter(&&) .map(??) ?:(?? ??) bridge.taskText .filter} own{4} depth{2} reach{9} weight{24}
 bridge.wrongWith exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if if} own{2} depth{1} reach{0} weight{2}
 bwrap.clean exits{value} faults{} reads{} writes{} calls{} uses{bwrap.known} needs{await,node} tables{} tree{} own{0} depth{0} reach{0} weight{0}
-bwrap.end exits{value} faults{} reads{} writes{} calls{bwrap.clean,bwrap.kill,bwrap.tell} uses{} needs{await,given,node,page} tables{} tree{&& if(Promise(.once) bwrap.tell setTimeout(bwrap.kill)) bwrap.clean} own{2} depth{3} reach{3} weight{11}
+bwrap.end exits{value} faults{} reads{} writes{} calls{bwrap.clean,bwrap.tell} uses{bwrap.known} needs{await,given,node,page} tables{} tree{&& if(Promise(.once) bwrap.tell setTimeout) bwrap.clean} own{2} depth{3} reach{2} weight{6}
 bwrap.files exits{value} faults{?} reads{} writes{} calls{bwrap.tidy,bwrap.unpack,slot:bwrap.id} uses{bwrap.known} needs{await,clock,node} tables{} tree{slot:bwrap.id fn(.catch) if(??(bwrap.unpack .then(bwrap.tidy) .finally)) ?? .map} own{1} depth{4} reach{4} weight{18}
 bwrap.filter exits{value} faults{} reads{} writes{} calls{} uses{} needs{node} tables{} tree{.map(?:) ?: .map for} own{4} depth{2} reach{0} weight{4}
 bwrap.flags exits{value} faults{} reads{} writes{} calls{bwrap.workFlag} uses{} needs{node} tables{} tree{.flatMap .flatMap(?:) bwrap.workFlag} own{2} depth{2} reach{1} weight{7}
 bwrap.hear exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given,node,page} tables{} tree{.on .on Promise if} own{1} depth{1} reach{0} weight{1}
-bwrap.kill exits{value} faults{} reads{} writes{} calls{} uses{bwrap.known} needs{node} tables{} tree{?? catch} own{1} depth{1} reach{0} weight{1}
-bwrap.once exits{value} faults{} reads{} writes{} calls{bwrap.clean,bwrap.hear,bwrap.kill,bwrap.open,bwrap.ready} uses{} needs{await,page,random} tables{} tree{bwrap.ready bwrap.open fn(bwrap.kill) bwrap.hear bwrap.clean} own{0} depth{4} reach{15} weight{41}
+bwrap.once exits{value} faults{} reads{} writes{} calls{bwrap.clean,bwrap.hear,bwrap.open,bwrap.ready} uses{bwrap.known} needs{await,given,page,random} tables{} tree{bwrap.ready bwrap.open fn bwrap.hear bwrap.clean} own{0} depth{4} reach{14} weight{38}
 bwrap.open exits{value} faults{} reads{} writes{} calls{bwrap.filter,bwrap.flags,bwrap.there} uses{bwrap.known} needs{node} tables{} tree{if bwrap.flags bwrap.there bwrap.filter for(if .on) if .on(if)} own{7} depth{2} reach{4} weight{19}
 bwrap.ready exits{value} faults{?} reads{} writes{} calls{bwrap.files,bwrap.there,slot:bwrap.sweep} uses{bwrap.known} needs{await,node} tables{} tree{bwrap.there slot:bwrap.sweep bwrap.files} own{0} depth{4} reach{7} weight{19}
 bwrap.start exits{value} faults{} reads{} writes{} calls{bwrap.open} uses{} needs{} tables{} tree{bwrap.open} own{0} depth{2} reach{5} weight{19}
@@ -360,7 +359,7 @@ desk.turnPause exits{value} faults{?} reads{} writes{} calls{desk.seeYard,slot:d
 desk.wantMessages exits{done,no} faults{?} reads{} writes{} calls{slot:desk.want} uses{} needs{tag:desk.viewer} tables{} tree{slot:desk.want} own{0} depth{0} reach{1} weight{0}
 docker.command exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given,node} tables{} tree{.catch(??)} own{0} depth{1} reach{0} weight{0}
 docker.dropVolume exits{value} faults{} reads{} writes{} calls{docker.command,docker.volumeOf} uses{} needs{await} tables{} tree{docker.volumeOf docker.command} own{0} depth{1} reach{2} weight{0}
-docker.end exits{value} faults{} reads{} writes{} calls{docker.command} uses{} needs{await,given,node,page} tables{} tree{fn(docker.command) && if(Promise(.once) setTimeout(.catch))} own{2} depth{3} reach{1} weight{3}
+docker.end exits{value} faults{} reads{} writes{} calls{docker.command} uses{} needs{await,given,node,page} tables{} tree{&& if(Promise(.once) setTimeout(.on)) docker.command} own{2} depth{3} reach{1} weight{2}
 docker.flags exits{value} faults{} reads{} writes{} calls{docker.workFlag} uses{} needs{node} tables{} tree{?:(docker.workFlag) .flatMap} own{1} depth{3} reach{2} weight{10}
 docker.hear exits{value} faults{} reads{} writes{} calls{docker.command} uses{} needs{await,page} tables{} tree{docker.command if ?:} own{2} depth{1} reach{1} weight{2}
 docker.image exits{value} faults{} reads{} writes{} calls{docker.command} uses{} needs{await} tables{} tree{docker.command if && ?: if} own{4} depth{1} reach{1} weight{4}
@@ -1439,4 +1438,4 @@ copy .flatMap(||(past.wordsOf)) host.past tools.callRead
 outside . files{1} lines{37}
 outside docs files{10} lines{718}
 outside model files{16} lines{2388}
-outside tests files{79} lines{16945}
+outside tests files{79} lines{16977}

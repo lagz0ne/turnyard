@@ -192,21 +192,22 @@ const start = operation({
 const end = operation({
   label: "docker.end",
   input: z.object({ name: z.string(), child: z.custom<ChildProcessWithoutNullStreams>() }),
-  depends: { command },
-  run: async ({ command }, { input: { name, child } }) => {
-    const remove = () => command.run({ input: { args: ["rm", "--force", name] } });
+  depends: { command, env: env.required },
+  run: async ({ command, env }, { input: { name, child } }) => {
+    const args = ["rm", "--force", name];
     if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
       const gone = new Promise<void>((resolve) => child.once("exit", () => resolve()));
       // Docker gives the signal to the program in the container.
       child.kill("SIGTERM");
       const late = setTimeout(() => {
-        void remove().catch(() => undefined);
+        // The server can be closed by now, and then no operation runs any more.
+        spawn("docker", args, { env, stdio: "ignore" }).on("error", () => undefined);
         child.kill("SIGKILL");
       }, GRACE);
       await gone;
       clearTimeout(late);
     }
-    await remove();
+    await command.run({ input: { args } });
   },
 });
 

@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { capsule, operation, resource, tag } from "@tinkered/core";
 
 import { lineShape, threadShape } from "@/thread/shapes";
@@ -5,6 +7,9 @@ import { lineShape, threadShape } from "@/thread/shapes";
 import type { Limits, List, Live, Place, Queue, Row, Threads, Timers } from "./slots";
 
 // Each slot in memory. It keeps nothing past the process, so it is for tests, and for `live`.
+
+/** A word belongs to no work of this server: what hears it is no part of the run that says it. */
+const outside = AsyncLocalStorage.snapshot();
 
 type Kept = {
   /** As text, so that nobody can change what is kept. */
@@ -146,7 +151,7 @@ const live = resource({
     const topics = new Map<string, Set<(word: string) => void>>();
     return {
       say: async (topic, word) => {
-        for (const hear of topics.get(topic) ?? []) hear(word);
+        for (const hear of topics.get(topic) ?? []) outside(hear, word);
       },
       hear: (topic, hear) => {
         const all = topics.get(topic) ?? new Set();
