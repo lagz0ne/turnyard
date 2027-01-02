@@ -160,7 +160,8 @@ try {
   const old = await serve();
   await call(["project", "home", "--preset", "chat"]);
   must((await call(["send", "a", "--wait", "say one"])).code === 0, "a task with no Postgres");
-  await call(["send", "b", "ask Which one? | blue | red; say Fine"]);
+  const asks = await call(["send", "b", "--wait", "ask Which one? | blue | red; say Fine"]);
+  must(asks.code === 10, "a question with no Postgres");
   must((await call(["copy"], both)).code !== 0, "no copy while the server runs");
   await old.stop();
 
