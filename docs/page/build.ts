@@ -10,7 +10,7 @@ const figures: Record<string, string> = {
   c4: `<div id="c4" class="one"><div class="acts" id="c4tabs" role="group" aria-label="Level"></div><h3 id="c4title"></h3><p class="small" id="c4say" style="margin-top:0"></p><div id="c4pic" class="c4" role="group"></div><div class="key c4key"><span>ours</span><span class="x" id="c4out">not ours</span></div><div class="c4side" id="c4side" aria-live="polite"></div></div>`,
   states: await read("states.svg"),
   sequence: `<div id="sequence"><div class="acts" id="seqacts" role="group" aria-label="What happens"></div><div class="lanes" aria-hidden="true"><span></span><span><i>Surface</i><i>Thread</i><i>Queue</i><i>Host</i><i>Outside</i></span></div><ol class="rows" id="seqrows"></ol><p id="seqend" aria-live="polite" style="margin-top:9px;font-weight:600"></p></div>`,
-  ways: `<div id="ways"><div class="acts" id="wayacts" role="group" aria-label="Way of working"></div><div class="fit" id="way" aria-live="polite"></div><pre style="margin-top:12px"><code id="waycode"></code></pre></div>`,
+  presets: `<div id="presets"><div class="acts" id="preacts" role="group" aria-label="Preset"></div><div class="fit" id="pre" aria-live="polite"></div><pre style="margin-top:12px"><code id="precode"></code></pre></div>`,
   surfaces: `<div id="surfaces"><div class="acts" id="suracts" role="group" aria-label="Surface"></div><div class="fit" id="sur" aria-live="polite"></div><pre style="margin-top:12px"><code id="surcode"></code></pre></div>`,
   parallel: `<div id="parallel"><div class="acts" id="paracts" role="group" aria-label="Kind of work"></div><div id="par" aria-live="polite"></div></div>`,
   files: `<div id="files"><div class="acts" id="fileacts" role="group" aria-label="Move"></div><div class="key filekey"><span class="r">read</span><span class="n2">written</span></div><div id="filepic"></div><p id="filesay" aria-live="polite"></p></div>`,
@@ -101,7 +101,7 @@ summary::-webkit-details-marker{display:none}summary::before{content:"+";color:v
 details[open]{padding-bottom:9px;border-color:var(--ink)}details>*+*{margin-top:8px}details>summary+*{margin-top:0}
 @media print{details>*{display:block}}
 `;
-const pictures = await Promise.all(["words", "prototype", "sequence", "surfaces", "ways", "c4", "parallel", "trace", "files"].map(async (n) => `<script>\n${n === "sequence" ? sequence : await read(`${n}.js`)}</script>`));
+const pictures = await Promise.all(["words", "prototype", "sequence", "surfaces", "presets", "c4", "parallel", "trace", "files"].map(async (n) => `<script>\n${n === "sequence" ? sequence : await read(`${n}.js`)}</script>`));
 const page = `<!DOCTYPE html>
 <html lang="en">
 <head>

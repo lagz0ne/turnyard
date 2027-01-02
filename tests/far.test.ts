@@ -8,6 +8,7 @@ import { afterEach, expect, test } from "vite-plus/test";
 
 import { begin, closeAll, closers, git, makeOdd, makeRepo, slow } from "./coder";
 import { TOKEN } from "./house";
+import { FREE, PAIR } from "./rights";
 import { joinAs, makeShip } from "./ship";
 import { makeTracker } from "./tracker";
 
@@ -90,7 +91,8 @@ test("an agent there uses the MCP servers of ours, and has no key for them", slo
       tools: { find: "yes", add: "ask" },
     },
   };
-  const { house, model, on } = await both({ servers, far: tracker.wire });
+  const preset = FREE.replace("later, push]", "later, push, tracker]");
+  const { house, model, on } = await both({ servers, preset, far: tracker.wire });
   const script = 'use tracker__find; use tracker__add {"title":"x"}; say All good';
   expect((await on("ship", "a", script)).out).toContain('? May it "tracker add');
 
@@ -98,6 +100,19 @@ test("an agent there uses the MCP servers of ours, and has no key for them", slo
   expect(out).toContain("- done. All good");
   expect(tracker.issues).toEqual(["The search is slow", "x"]);
   expect(JSON.stringify(model.asked)).toContain("Added: x");
+});
+
+test("a role that only reads cannot change a file there", slow, async () => {
+  const { house, on } = await both({ preset: PAIR });
+  await on("box", "w", "write b.txt two; say Written");
+  const first = ["send", "r", "--role", "reader", "--on", "ship", "--wait"];
+  expect((await house.line([...first, "script: say Read"])).out).toContain("- done. Read");
+
+  const took = await house.line(["take", "w", "r", "--wait"]);
+  expect(took).toMatchObject({ code: 0, out: expect.stringContaining("Took 1 files from w.") });
+  const wrote = await house.line(["send", "r", "--wait", "script: write mine.txt x; say Fixed"]);
+  expect(wrote.code).toBe(10);
+  expect(wrote.out).toMatch(/may not change files, and it did: mine\.txt/);
 });
 
 test("a thread moves with its files and its words, there and back", slow, async () => {
@@ -138,7 +153,7 @@ test("a thread moves with its files and its words, there and back", slow, async 
 });
 
 test("the threads of a parent work on both machines, with its files", slow, async () => {
-  const { house, on } = await both({ children: "yes" });
+  const { house, on } = await both({ preset: FREE });
   await on(
     "ship",
     "a",
@@ -157,7 +172,7 @@ test("the threads of a parent work on both machines, with its files", slow, asyn
 });
 
 test("its agent reads a thread of the other machine, and gives it work", slow, async () => {
-  const { house, model, on } = await both({ children: "yes" });
+  const { house, model, on } = await both({ preset: FREE });
   await on("box", "b", "say The key is under the stone");
   await on("ship", "a", "look b; give @b say For a; say Started; say Back");
   const read = async (thread: string) => (await house.line(["read", thread])).out;

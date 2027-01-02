@@ -80,6 +80,8 @@ export const rowShape = z.object({
   title: z.string(),
   project: z.string(),
   agent: z.string(),
+  /** Its role in its preset. None: it is from before presets. */
+  role: z._default(z.string(), ""),
   state: z.enum(["needs you", "runs", "waits", "stopped", "rests", "gone"]),
   /** When it changed. */
   at: z.number(),

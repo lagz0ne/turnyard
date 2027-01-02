@@ -81,8 +81,8 @@ test("two threads work at the same time, and one task brings both results", asyn
     {
       kind: "shared",
       threads: [
-        { id: "a.1", agent: "script", text: "say two" },
-        { id: "a.2", agent: "script", text: "say three" },
+        { id: "a.1", agent: "script", role: "agent", text: "say two" },
+        { id: "a.2", agent: "script", role: "agent", text: "say three" },
       ],
     },
   ]);
@@ -146,7 +146,7 @@ test("you say yes once for all of them, or no", async () => {
   expect(await rest()).toBe(true);
   expect((await state("a"))?.question).toMatchObject({
     about: "may",
-    ask: "May it give work to 2 threads?\n\n1. new, script: say two\n\n2. new, script: say three",
+    ask: "May it give work to 2 threads?\n\n1. new agent, script: say two\n\n2. new agent, script: say three",
   });
   expect(await rows()).toHaveLength(1);
 
@@ -157,7 +157,7 @@ test("you say yes once for all of them, or no", async () => {
   await send("a", "a2", "give say four");
   expect(await rest()).toBe(true);
   expect((await state("a"))?.question?.ask).toBe(
-    "May it give work to a thread?\n\n1. new, script: say four",
+    "May it give work to a thread?\n\n1. new agent, script: say four",
   );
   await answer("a", "no");
   expect(await rest()).toBe(true);
@@ -165,12 +165,12 @@ test("you say yes once for all of them, or no", async () => {
   expect((await bodies("a")).filter((body) => body.kind === "shared")).toHaveLength(1);
 });
 
-test("a project can start none, and there are limits", async () => {
+test("a preset can permit none, and its numbers are the limits", async () => {
   const no = await family({ rule: "no" });
   await no.send("a", "a1", "give say two");
   expect(await no.rest()).toBe(true);
   expect(await no.bodies("a")).toContainEqual(
-    expect.objectContaining({ end: "refused", text: expect.stringContaining("gives work") }),
+    expect.objectContaining({ end: "refused", text: expect.stringContaining("Your preset") }),
   );
 
   const { send, rest, bodies, rows } = await family();
@@ -179,7 +179,7 @@ test("a project can start none, and there are limits", async () => {
   await send("b", "b1", "give give give give say deep");
   expect(await rest()).toBe(true);
   expect(await bodies("a")).toContainEqual(
-    expect.objectContaining({ end: "refused", text: expect.stringContaining("At most 8") }),
+    expect.objectContaining({ end: "refused", text: expect.stringContaining("maxParallel: 8") }),
   );
   // The last one does it itself.
   expect((await rows()).map(({ id }) => id).toSorted()).toEqual([
@@ -190,7 +190,7 @@ test("a project can start none, and there are limits", async () => {
     "b.1.1.1",
   ]);
   expect(await bodies("b.1.1.1")).toContainEqual(
-    expect.objectContaining({ end: "refused", text: expect.stringContaining("3 threads deep") }),
+    expect.objectContaining({ end: "refused", text: expect.stringContaining("maxDepth: 3") }),
   );
   // Each one is done for its parent only after its own results.
   for (const id of ["b", "b.1", "b.1.1"]) expect(results(await bodies(id))).toHaveLength(1);
@@ -283,14 +283,14 @@ test("work that no thread can get", async () => {
       body.kind === "outcome" && body.end === "refused" ? [body.text] : [],
     );
 
+  await send("b", "b1", "say here");
+  expect(await rest()).toBe(true);
   await send("a", "a1", "give @a say me; give @b say one | @b say two; give @none say x");
   expect(await rest()).toBe(true);
   expect(await refused("a")).toEqual([
     "This is your own thread.",
     "Give a thread one task at a time.",
-  ]);
-  expect(results(await bodies("a"))).toMatchObject([
-    { text: expect.stringContaining('There is no thread "none" in this project.') },
+    'There is no thread "none" in this project.',
   ]);
 });
 

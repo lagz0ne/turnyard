@@ -19,6 +19,7 @@ import { closeAll, closers } from "./coder";
 import { makeHouse } from "./house";
 import { makeMaker } from "./maker";
 import { enter, makePhone } from "./phone";
+import { keep, makeKinds } from "./rights";
 
 /** No backup comes back in this test. */
 const unnoted = operation({
@@ -70,6 +71,7 @@ const makeCore = async () => {
   const counts = numbers({ keep: unkept });
   const written = records({ book });
   const held = pauses({ book, live: store.live, record: written.write });
+  const kinds = makeKinds({ book, live: store.live, list: store.list, record: written.write });
   const core = harness({
     pauses: held.now,
     record: written.write,
@@ -84,7 +86,9 @@ const makeCore = async () => {
       run: () => ["box", "ship"],
     }),
     joined: operation({ label: "test.joined", run: async () => ["ship"] }),
-    agent: "script",
+    placed: kinds.placed,
+    seat: kinds.seatOf,
+    words: kinds.wordsFor,
     rule: operation({
       label: "test.rule",
       input: z.custom<{ project: string; call: string }>(),
@@ -113,10 +117,13 @@ const makeCore = async () => {
       counts,
       written,
       held,
+      kinds,
       core,
       wrong,
     ],
   }).ready;
+  await scope.run(kinds.begin);
+  await keep(scope, kinds);
   closers.push(() => scope.close());
 
   /** The machines that are there now. They say it all the time. */
@@ -141,7 +148,14 @@ const makeCore = async () => {
     now: () => clock.currentTimeMillis(),
     send: (thread: string, more: { on?: string } = {}) =>
       scope.run(core.send, {
-        input: { thread, id: `${thread}1`, by: "you", text: "say Bye", project: "home", ...more },
+        input: {
+          thread,
+          id: `${thread}1`,
+          by: "you",
+          text: "say Bye",
+          project: "home",
+          ...more,
+        },
       }),
     /** The machine takes work. */
     take: (host: string) => ask(host, new AbortController().signal),

@@ -15,6 +15,7 @@ import { about, memoryOf, nameOfWords, newsOf, noteOf } from "@/agents/words";
 import type { Coder } from "@/host/accounts";
 import type { Heard, Job, Said, Talk } from "@/host/agent";
 import type { Box } from "@/host/boxes";
+import type { Rights } from "@/presets/shapes";
 import type { Line, Task, Thread } from "@/thread/shapes";
 
 import { lostWorks, stopWorks } from "./beside";
@@ -198,11 +199,15 @@ const optionsOf = operation({
     hearing: z.custom<Hearing>(),
     /** What we add to its own prompt. */
     words: z.string(),
+    /** Its preset lets it ask the person. */
+    role: z.optional(z.custom<Rights>()),
+    model: z.optional(z.string()),
     /** How its session starts: a new one, the old one, or a branch. */
     start: z.custom<Pick<Options, "resume" | "sessionId" | "forkSession" | "resumeSessionAt">>(),
   }),
-  depends: { model, guard },
-  run: ({ model, guard }, { input: { box, lines, hearing, words, start } }): Options => {
+  depends: { usual: model, guard },
+  run: ({ usual, guard }, { input }): Options => {
+    const { box, lines, hearing, words, start, role, model = usual } = input;
     const first: HookCallback = (raw) =>
       guard.run({ input: { call: callShape.parse(raw), lines, hearing } });
 
@@ -236,7 +241,7 @@ const optionsOf = operation({
         "Write",
         "Bash",
         "WebSearch",
-        "AskUserQuestion",
+        ...(role?.tools.includes("ask") ? ["AskUserQuestion"] : []),
         "Agent",
         "TaskStop",
         "Skill",
@@ -440,6 +445,7 @@ const play = operation({
           hosts: box.hosts,
           remote: box.remote,
           ask: "AskUserQuestion",
+          instructions: input.instructions,
           beside: BESIDE,
           thread,
         },
@@ -466,7 +472,15 @@ const play = operation({
         linger: deps.linger,
       };
       const options = deps.optionsOf.run({
-        input: { box, lines, hearing, words, start },
+        input: {
+          box,
+          lines,
+          hearing,
+          words,
+          role: thread.role,
+          model: thread.model,
+          start,
+        },
       });
       const program = deps.start.run({
         input: { thread: thread.id, options, hearing, box, kit, until },

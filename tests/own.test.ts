@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeAll, expect, test } from "vite-plus/test";
 
 import { begin as beginWith, breakPlace, closeAll, makeRepo, type Options, slow } from "./coder";
+import { FREE } from "./rights";
 
 // Our own small agent in the container of a thread, as each other agent, with a model that plays a
 // script.
@@ -59,7 +60,7 @@ test("it asks, holds no program, and goes on with the answer", slow, async () =>
 });
 
 test("it gives work to another thread, and goes on after its container breaks", slow, async () => {
-  const { model, house, folder, send } = await begin({ children: "yes" });
+  const { model, house, folder, send } = await begin({ preset: FREE });
   expect(await send("a", "give say Found; say Waits")).toMatchObject({ code: 0 });
   expect(model.heard()).toContain("Found");
 

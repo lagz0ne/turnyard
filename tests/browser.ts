@@ -6,6 +6,8 @@ import { createServer } from "node:tls";
 
 import { chromium, type Page } from "playwright-core";
 
+import { TEAM } from "./rights";
+
 // Uses the page of a program file as you would, on a screen as wide as a phone:
 // `bun tests/browser.ts dist/turnyard [folder for pictures]`. The server dies in the middle.
 // The phone reaches it over HTTPS through a door in front of it, as with `tailscale serve`.
@@ -110,6 +112,38 @@ const family = async (page: Page, press: (name: string) => Promise<void>) => {
   await shows('Done, with "The shop".');
   await shows("rests");
   await look(page, "results");
+};
+
+/** You select the preset of each project, read one, and save your own text as its next version. */
+const presets = async (page: Page, press: (name: string) => Promise<void>) => {
+  await Bun.write(join(home, "team.yaml"), TEAM);
+  await call("preset", "save", join(home, "team.yaml"));
+  await page.getByRole("link", { name: "Select one" }).click();
+  await page.getByLabel("Preset for home").selectOption("team");
+  await look(page, "presets-none");
+  const mine = page.getByRole("region", { name: "Project home" });
+  await mine.getByRole("button", { name: "Select" }).click();
+  await mine.getByText("follows team@1").waitFor();
+  must((await call("project", "shop", "--preset", "chat")).includes("chat@1"), "the command");
+  await page.getByText("follows chat@1").waitFor();
+  await look(page, "presets");
+
+  const team = page.getByRole("region", { name: "team", exact: true });
+  await team.getByRole("link", { name: "Open" }).click();
+  const text = page.getByLabel("The text of the preset");
+  await text.fill(TEAM.replace("maxTries: 5\n", ""));
+  await press("Save as version 2");
+  await page.getByText("maxTries is missing.").waitFor();
+  await look(page, "preset-wrong");
+  await text.fill(TEAM.replace("maxTries: 5", "maxTries: 4"));
+  await press("Save as version 2");
+  await page.getByRole("button", { name: "Save as version 3" }).waitFor();
+  await look(page, "preset");
+
+  // The project keeps its version.
+  await page.getByLabel("All presets").click();
+  await mine.getByText("follows team@1").waitFor();
+  await page.getByLabel("All threads").click();
 };
 
 /** You delete a thread that rests, and it is not in the list any more. */
@@ -333,6 +367,12 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   await look(page, "link");
   await press("Sign in");
 
+  // Nothing starts before you select what each project follows.
+  await shows("Nothing here. Write the first task.");
+  must(await page.getByRole("button", { name: "Start" }).isDisabled(), "no start with no preset");
+  await look(page, "no-preset");
+  await presets(page, press);
+
   // A new thread, from the first screen.
   await shows("Nothing here. Write the first task.");
   const own = () =>
@@ -342,12 +382,10 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
     .getByLabel("What do you want done?")
     .fill("ask Which color? | red | blue; say Painted");
   await page.getByLabel("Project").selectOption("shop · script");
-  await page.getByLabel("How it works").selectOption("Mission");
   const proof = page.getByLabel("A command that proves it");
   await proof.fill("bun test search && bun run lint");
   await look(page, "way");
   await proof.fill("");
-  await page.getByLabel("How it works").selectOption("One task");
   await page.getByRole("button", { name: "Tasks from GitHub issues" }).waitFor();
   await look(page, "new");
   await press("Start");

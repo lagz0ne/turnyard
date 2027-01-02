@@ -73,6 +73,7 @@ await cp(join(String(one), "claude-code"), join(String(two), "claude-code"), { r
 
 let gate = await start(atGate, "gate");
 const [here, there] = [await start(first, "serve"), await start(second, "serve")];
+await call(first, "project", "home", "--preset", "chat");
 
 const ask = (thread: string, on: string, script: string) =>
   call(first, "send", thread, `script: ${script}`, "--on", on, "--wait");

@@ -15,11 +15,7 @@ import { laterShape, lineShape, savedShape, threadShape, wordShape } from "@/thr
 // The server never calls it, so the machine needs no open port.
 
 /** Both sides must speak the same one. It goes up when an old machine would not understand. */
-export const VERSION = "6";
-
-/** The one before it. The server still knows it, so you can update the servers first, and then the
- * machines one by one. */
-export const BEFORE = "5";
+export const VERSION = "7";
 
 export const VERSION_HEADER = "x-turnyard-link";
 
@@ -61,7 +57,7 @@ export const asks = {
   pressed: z.object({ after: z.number() }),
   state: z.object(inThread),
   find: z.object({ project: z.string() }),
-  agents: z.object({ project: z.string() }),
+  words: z.object(inThread),
   offer: z.object({ project: z.string() }),
   gone: z.object({}),
   later: laterShape,
@@ -72,9 +68,6 @@ export const asks = {
     ask: z.optional(z.boolean()),
   }),
 };
-
-/** What a machine of the version before says with `grow` and with `now`, for one thread. */
-export const oldWords = z.object({ ...inThread, text: z.string() });
 
 export type Call = keyof typeof asks;
 
@@ -103,7 +96,8 @@ export const linesAnswer = z.object({ lines: z.array(lineShape) });
 
 export const findAnswer = z.object({ rows: z.array(rowShape) });
 
-export const agentsAnswer = z.object({ agents: z.array(z.string()) });
+/** What the preset of a thread says to its agent. */
+export const wordsAnswer = z.object({ text: z.string() });
 
 export const offerAnswer = z.object({ tools: z.array(offerShape) });
 

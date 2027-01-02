@@ -14,14 +14,8 @@ export const EFFECT = 60 * SECOND;
 export const WAITING = 50;
 /** A thread remembers so many works for others after their end came back. */
 export const KNOWN = 8;
-/** Threads that a thread started, and that are not done. */
-export const CHILDREN = 8;
-/** A thread of a thread of a thread starts no more. */
-export const DEPTH = 3;
 /** A result has room for this many letters in the thread that waits for it. */
 export const RESULT = 8000;
-/** After this many failed tries, the thread asks. */
-export const TRIES = 5;
 /** The check of a task gets this time. */
 export const CHECK = 10 * 60 * SECOND;
 /** The wait after the first failed try. It doubles each time. */
@@ -51,3 +45,6 @@ export const LOOKED = 15 * SECOND;
 export const SAVED = 30 * SECOND;
 /** How long traces are kept, in days. */
 export const TRACE_DAYS = 14;
+
+/** The push of a real agent, and the one of the script. */
+export const PUSHES = ["git push", "push"];

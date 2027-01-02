@@ -12,7 +12,7 @@ You write tasks. Coding agents do them, one at a time in each thread. What needs
 - More than one machine, with one queue.
 - Your own agent, when it speaks ACP.
 - The MCP servers of other people, with your rule for each tool.
-- A project chat or a mission, where one thread leads the others.
+- Presets: you write in one file which roles there are, what each one may do, and how much.
 
 See [SPEC.md](SPEC.md) for all steps.
 
@@ -35,6 +35,9 @@ turnyard serve
 In a second terminal:
 
 ```sh
+# once: what an agent may do there
+turnyard project home --preset chat
+
 turnyard send shop --wait \
   "ask Which? | red | blue; push main"
 turnyard answer shop 2 --wait
@@ -47,7 +50,7 @@ turnyard help
 
 - The page is at `http://127.0.0.1:4717`. `turnyard phone laptop` gives you the link to sign in.
 
-- The words of a task are the script: `say`, `ask`, `push`, `give`, `wait 3s`, `fail`. `give say One | say Two` starts two threads. Other words get one plain answer.
+- The words of a task are the script: `say`, `ask`, `push`, `give`, `wait 3s`, `fail`. `give say One | say Two` starts two threads, in a project whose preset permits it. Other words get one plain answer.
 - This `push` is no Git push. It writes one line in `pushes.jsonl`.
 - Stop the server when you like, also with `kill -9`. Start it again, and it goes on.
 
@@ -141,10 +144,12 @@ The server runs this once, in a container. All threads read the result, and each
 
 With more than one server or machine, each one needs the base. If it took more than 30 seconds, the first one packs it, and the others unpack that in place of a new install. You set nothing for this.
 
-**5. Start.** A thread is in the project `home` if you do not say `--project`:
+**5. Start,** and select once what an agent may do in this project. A thread is in the project `home` if you do not say `--project`:
 
 ```sh
 TURNYARD_AGENT=claude turnyard serve
+
+turnyard project home --preset chat
 
 turnyard send shop --wait \
   "Fix the slow search"
@@ -275,12 +280,12 @@ turnyard send shop --wait \
 ```
 
 - **The host runs the check, not the agent.** It must fail before the work, so that it shows something. If it passes already, nobody works, and the thread says so.
-- **The task is done only when it passes after the work.** If it fails, the agent gets what the check wrote, and goes on. After 5 times, the thread asks you.
+- **The task is done only when it passes after the work.** If it fails, the agent gets what the check wrote, and goes on. After `maxTries` of the preset, the thread asks you.
 - It runs in the folder of the thread, in a container with no account. It has 10 minutes.
 - On the page, write it below the first task of a new thread. In the API, it is `check`. An agent that gives work to others can give each one its check.
 - The agent can change your tests too. So look at what it changed there.
 
-**More than one agent.** An agent can give parts of its work to new threads, when you ask for it or when it thinks that it helps:
+**More than one agent.** An agent can give parts of its work to other threads, when the preset of the project permits it. The preset `project-chat` does:
 
 ```sh
 turnyard send shop --wait \
@@ -289,12 +294,13 @@ turnyard send shop --wait \
   each in its own thread"
 ```
 
-- **You see the list and say yes once.** Then they work at the same time, as `shop.1` and `shop.2`.
+- **They work at the same time,** as `shop.1` and `shop.2`. With `approval: required` in the preset, you see the list first and say yes once.
 - Each one has its own copy of the files, as they are at that moment. You can open it, talk to it and answer its questions.
 - **When all are done, `shop` gets one task with all results,** and a Git command for the files of each one. Until then it says "waits", and `--wait` waits too.
-- **It can also use the threads that are there.** An agent can list and read the threads of its project, and give them work. So one thread can lead the others: "Look what is still open in this project, and give each part to its thread."
+- **It can also use the threads that are there.** An agent can list and read the threads of its project, and give them work, if its role may. So one thread can lead the others: "Look what is still open in this project, and give each part to its thread."
 - "Stop all" on the page, or `turnyard stop shop --all`, stops them too. Then no result comes back.
-- A thread has at most 8 open ones, and they go at most 3 deep.
+- **It can correct one that works,** with `delivery: immediate`. The words come in at the next step of that agent.
+- The preset says how many at the same time, how many in total, and how deep. Turnyard has no number of its own. When a limit is reached, the agent hears which one.
 
 **Other tools, by MCP.** Your agents can use the MCP servers of other people, such as Linear. You name each server and each tool in `~/.turnyard/turnyard.json`, and start the server again:
 
@@ -327,21 +333,91 @@ turnyard login linear --server
 - An agent sees the same tools for as long as the server runs.
 - The server needs MCP over HTTPS, or over HTTP on this machine. Its sign-in is one key. OAuth in the browser is not there yet.
 
-**Two ways of working.** A thread can be more than one task. Pick it on the page when you start, or name it:
+**Presets.** A preset is one file. It says which roles there are, what each one may do, and how much. What it does not say is not permitted. Three are there from the start:
+
+- **`chat`:** you and one agent. It gives no work away.
+- **`project-chat`:** you write in one thread, and it gives the work to others. They work, and it tells you what came of it.
+- **`mission`:** one goal. Its agent writes the road and a command that proves the end. Other threads do the legs.
 
 ```sh
-turnyard send shop-chat \
-  --way project-chat "Search is slow"
+turnyard preset
+turnyard preset show project-chat
 
-turnyard send fast-search \
-  --way mission \
-  "Search needs less than 100 ms"
+# once for each project
+turnyard project shop \
+  --preset project-chat
 ```
 
-- **Project chat:** you write in one place. It gives the work to other threads, tells you what came of it, and keeps what you decided in `NOTES.md`.
-- **Mission:** one goal. Its agent writes the goal, the road and a command that proves the end in `MISSION.md`. Other threads do the legs, each with its own check, and it brings them together.
-- Both are usual threads: our text about the way is in the system prompt of each session, and the agent uses `send`, `list` and `read`. So you can stop them, move them, or ask them in between.
-- Each time that they give work away, they ask you. Set `"children": "yes"` in the project to allow it always. A Git push still asks.
+- **A project has one preset, and keeps it.** Until you select one, nothing starts there. Its threads and their work belong to the roles, so a change is a migration of the whole project. That is not there yet.
+- **A saved version never changes.** When you save a newer one, your projects stay on theirs.
+- On the page, this is under "Presets".
+
+Your own preset starts from a copy of another one:
+
+```sh
+turnyard preset show project-chat \
+  > team.yaml
+turnyard preset save team.yaml
+```
+
+```yaml
+name: team
+start: lead
+maxTries: 3
+maxDepth: 2
+defaults:
+  role:
+    agent: claude
+    files: write
+roles:
+  lead:
+    tools: [ask, list, read, take, push]
+    instructions: |
+      Give each part to a worker.
+      Check what it did.
+    delegate:
+      worker:
+        threads: [new, own]
+        delivery: [queued, immediate]
+        approval: none
+        maxParallel: 3
+        maxTotal: 12
+  worker:
+    tools: [list, read]
+    instructions: |
+      Do your part and nothing else.
+```
+
+| Field         | What                                                                                                                  |
+| ------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `start`       | The role of a thread that you start. You can name another one with `--role`.                                          |
+| `maxTries`    | After so many failed tries, the thread asks you.                                                                      |
+| `maxDepth`    | How deep work can go, counted from your message.                                                                      |
+| `defaults`    | What the roles have in common. A role that says it itself wins.                                                       |
+| `agent`       | Who works: `claude`, `codex`, or a name from `agents` in `turnyard.json`.                                             |
+| `files`       | `write`, or `read`: a result with changes of its own is refused.                                                      |
+| `tools`       | `ask` you, `list` and `read` threads, `take` files, plan something for `later`, `push`, and your MCP servers by name. |
+| `threads`     | Who gets the work: a `new` one, its `own` ones, its `giver`, or `any`.                                                |
+| `delivery`    | `queued`: its next task. `immediate`: into the task that it works on.                                                 |
+| `approval`    | `required`: you say yes each time. `none`: it goes without.                                                           |
+| `maxParallel` | So many open tasks at the same time, for this role.                                                                   |
+| `maxTotal`    | So many in total, until you write to the thread again.                                                                |
+
+- **Nothing has a number that you do not see.** When a field is missing, the preset is not saved, and you hear which one.
+- **You can always do all.** The limits are for agents. And only you can say yes.
+- A project can be stricter: with `"push": "no"`, no role pushes there.
+- To give a role its own model, name an agent for it, and write `strong` in the preset:
+
+```json
+"agents": {
+  "strong": {
+    "agent": "claude",
+    "model": "claude-opus-5-6"
+  }
+}
+```
+
+Three larger ones, made from the public texts of other projects, are in [docs/presets](docs/presets).
 
 Does something not work? This looks at the machine, and says what to do. It makes no model call:
 
@@ -358,7 +434,6 @@ turnyard hosts --look
 | `base`       | What each new thread starts with: a command, and the files that name the packages. | only the code        |
 | `machines`   | Where its threads can work. `here` is the machine of the server.                   | `["here"]`           |
 | `push`       | `git push` of an agent: `ask` you, `yes` or `no`.                                  | `ask`                |
-| `children`   | An agent gives work to other threads: `ask` you, `yes` or `no`.                    | `ask`                |
 | `image`      | Its container. Start your own `FROM turnyard`, so that it has what an agent needs. | `turnyard`           |
 
 - **Commands run without a question.** They run in the container of the thread, and the container ends with each run. The agent asks you only when it needs a decision.

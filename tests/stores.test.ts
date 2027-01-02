@@ -181,7 +181,15 @@ describe.each(backends)("%s", (_, fresh) => {
     await queue.push({ thread: "a", since: 1, lane: "x" });
     await timers.set({ thread: "a", at: 5 });
     await limits.take({ name: "box", who: "a", until: 9_000_000_000_000, most: 1 });
-    const row = { id: "a", rev: 1, title: "a", project: "p", agent: "s", state: "rests" } as const;
+    const row = {
+      id: "a",
+      rev: 1,
+      title: "a",
+      project: "p",
+      agent: "s",
+      role: "",
+      state: "rests",
+    } as const;
     await list.put({ ...row, at: 1 });
     expect(await threads.outbox(9)).toEqual([]);
 
@@ -298,6 +306,7 @@ describe.each(backends)("%s", (_, fresh) => {
       id,
       rev,
       title: `rev ${rev}`,
+      role: "",
       project,
       agent: "script",
       state: "waits",
@@ -453,6 +462,7 @@ test("a copy brings the file and the papers into Postgres, once", async () => {
     id: "a",
     rev: 2,
     title: odd,
+    role: "agent",
     project: "shop",
     agent: "script",
     state: "needs you",

@@ -19,7 +19,9 @@ const calm = async (options: Parameters<typeof makeWorld>[0] = {}) => {
   return {
     world,
     send: (thread: string, text: string, on?: string) =>
-      scope.run(core.send, { input: { thread, id: `${thread} 1`, by: "ann", text, on } }),
+      scope.run(core.send, {
+        input: { thread, id: `${thread} 1`, by: "ann", text, on },
+      }),
     use: (thread: string, account: string) =>
       scope.run(core.tell, { input: { thread, said: { kind: "use", account } } }),
     reason: async (thread: string) => (await scope.run(core.why, { input: { thread } }))?.reason,

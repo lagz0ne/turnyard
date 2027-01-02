@@ -94,7 +94,6 @@ const makeGate = async (options: {
         accounts: ["work", "small", "plan", "none"],
         hosts: [],
         push: "no",
-        children: "no",
         image: "turnyard",
       },
       other: {
@@ -102,7 +101,6 @@ const makeGate = async (options: {
         accounts: ["private"],
         hosts: [],
         push: "no",
-        children: "no",
         image: "turnyard",
       },
     },

@@ -73,7 +73,7 @@ server:{tab:'3 Server',title:'Inside the server',say:'Each box in the middle is 
   ['host','Host program','ext','Container','',0,2,2,'host'],
   ['hosts','hosts','','Capsule','Each host, its key, its state. Which thread may it take?',1,2,2],
   ['agent','Coding agent','ext','Program on the host','',0,3,6],
-  ['tools','tools','','Capsule','Our tools: ask, later, give, read, send.',1,3,3],
+  ['tools','tools','','Capsule','Our tools: ask, later, list, read, take, delegate.',1,3,3],
   ['med','mediator','','Capsule','Your rule for each tool of another server.',1,4,4],
   ['mcp','Other MCP servers','ext','Software system','',3,4,4],
   ['acc','accounts','','Capsule','The keys and their limits.',2,5,5],

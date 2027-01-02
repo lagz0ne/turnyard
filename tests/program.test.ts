@@ -68,6 +68,7 @@ const program = async (more: Record<string, string> = {}) => {
     return { out, note, code };
   };
 
+  let chosen = false;
   const serve = async () => {
     const server = start("serve");
     closers.push(async () => {
@@ -76,6 +77,11 @@ const program = async (more: Record<string, string> = {}) => {
     });
     const first = await server.stdout.getReader().read();
     expect(new TextDecoder().decode(first.value)).toContain("listening");
+
+    // Once: after a new start, the project still follows it.
+    if (!chosen) await call("project", "home", "--preset", "chat");
+    chosen = true;
+
     return {
       die: async () => {
         server.kill("SIGKILL");
@@ -249,7 +255,11 @@ test("Ctrl+C ends a command that follows", async () => {
   const follows = start("read", "a", "--follow");
   const text = follows.stdout.pipeThrough(new TextDecoderStream()).getReader();
   let seen = "";
-  while (!seen.includes("- done.")) seen += (await text.read()).value ?? "";
+  while (!seen.includes("- done.")) {
+    const { value, done } = await text.read();
+    if (done) throw new Error(`It ended too early: ${seen}`);
+    seen += value;
+  }
   follows.kill("SIGINT");
   expect(await follows.exited).toBe(130);
 });

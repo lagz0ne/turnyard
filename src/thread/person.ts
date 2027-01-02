@@ -31,11 +31,14 @@ export const newThread = operation({
     title: input.task.text.split("\n", 1).join("").slice(0, 60),
     project: input.project,
     agent: input.agent,
+    model: input.model,
+    role: input.role,
     home: input.home,
     lease: { n: 0, until: 0, wrote: 0 },
     account: input.account,
     // Its first save goes on from there.
     saved: (input.origin ?? input.order)?.save,
+    base: input.role?.files === "read" ? (input.origin ?? input.order)?.save : undefined,
     origin: input.origin,
     parent: input.order && { thread: input.order.thread, save: input.order.save },
     waiting: [],
@@ -44,13 +47,26 @@ export const newThread = operation({
   }),
 });
 
+/** Its place, as a person reads it. */
+const placeOf = operation({
+  label: "thread.placeOf",
+  input: z.object({ role: z.custom<Thread["role"]>() }),
+  run: (_, { input: { role } }) => `"${role?.name}" of the preset "${role?.preset}"`,
+});
+
 /** Why another thread cannot give work to this one, which must be there. */
 const noWork = operation({
   label: "thread.noWork",
-  input: z.object({ thread: z.custom<Thread>(), project: z.optional(z.string()) }),
-  run: (_, { input: { thread, project } }): string | undefined => {
-    if (thread.rev === 0 || thread.project !== project) {
+  input: z.object({ thread: z.custom<Thread>(), input: z.custom<InputOf<"send">>() }),
+  depends: { placeOf },
+  run: ({ placeOf }, { input: { thread, input } }): string | undefined => {
+    if (thread.rev === 0 || thread.project !== input.project) {
       return `There is no thread "${thread.id}" in this project.`;
+    }
+
+    const place = placeOf.run({ input: { role: thread.role } });
+    if (place !== placeOf.run({ input: { role: input.role } })) {
+      return `The role of "${thread.id}" is ${place}.`;
     }
     return thread.outside
       ? `Everybody can read "${thread.id}", so no agent gives it work.`
@@ -64,8 +80,8 @@ const wrongPlace = operation({
   input: z.object({ thread: z.custom<Thread>(), input: z.custom<InputOf<"send">>() }),
   depends: { noWork },
   run: ({ noWork }, { input: { thread, input } }): string | undefined => {
-    const { origin, order, project } = input;
-    if (order?.old) return noWork.run({ input: { thread, project } });
+    const { origin, order } = input;
+    if (order?.old) return noWork.run({ input: { thread, input } });
 
     return thread.rev > 0 && (origin ?? order)
       ? `"${thread.id}" is there already, and this needs a new thread.`
@@ -97,38 +113,39 @@ const withOrder = operation({
   },
 });
 
-/** What this task says about the thread from now on. None: it stays as it was. */
-const marksOf = operation({
-  label: "thread.marksOf",
+/** The thread after this task came. Your words start its count of messages again. Your stop counts more
+ * than the work of another thread, and than what the agent plans itself. */
+const welcomed = operation({
+  label: "thread.welcomed",
   input: z.object({ thread: z.custom<Thread>(), input: z.custom<InputOf<"send">>() }),
-  run: (_, { input: { thread, input } }) => {
-    const { outside = thread.outside, way = thread.way } = input;
-    return { outside, way };
+  depends: { withOrder },
+  run: ({ withOrder }, { input: { thread, input } }): Thread => {
+    const { task, order, outside = thread.outside } = input;
+    if (order) {
+      return { ...thread, outside, orders: [...withOrder.run({ input: { thread, order } })] };
+    }
+    if (task.other) return { ...thread, outside };
+    return { ...thread, outside, paused: false, given: undefined };
   },
 });
 
-/** Puts a task in the list. "Now" goes before each "next", and behind each other "now". */
+/** Puts a task in the list. An immediate one goes before each queued one, and behind each other immediate
+ * one. */
 export const send = operation({
   label: "thread.send",
   input: z.object({ ...given, input: z.custom<InputOf<"send">>() }),
-  depends: { step, refusal, withOrder, marksOf },
-  run: ({ step, refusal, withOrder, marksOf }, { input: { thread, now, input } }): Decision => {
+  depends: { step, refusal, welcomed },
+  run: ({ step, refusal, welcomed }, { input: { thread, now, input } }): Decision => {
     if (input.had) return { kind: "same" };
     const why = refusal.run({ input: { thread, input } });
     if (why !== undefined) return { kind: "no", why };
 
-    const { task, order } = input;
-    const marks = marksOf.run({ input: { thread, input } });
+    const { task } = input;
     const place = thread.waiting.filter((each) => each.how === "now").length;
     const waiting: Task[] =
       task.how === "now" ? thread.waiting.toSpliced(place, 0, task) : [...thread.waiting, task];
-    // Your stop counts more than the work of another thread, and than what the agent plans itself.
-    const next = order
-      ? { ...thread, orders: [...withOrder.run({ input: { thread, order } })] }
-      : { ...thread, paused: thread.paused && task.other === true };
-    return step.run({
-      input: { thread: { ...next, ...marks, waiting }, now, task: task.id },
-    });
+    const next = welcomed.run({ input: { thread, input } });
+    return step.run({ input: { thread: { ...next, waiting }, now, task: task.id } });
   },
 });
 
@@ -217,7 +234,10 @@ const answered = operation({
     const { question, value, thread, now, line } = input;
     switch (question.about) {
       case "agent":
-        return step.run({ input: { thread, now, bodies: [line] } });
+        // These are words of a person too.
+        return step.run({
+          input: { thread: { ...thread, given: undefined }, now, bodies: [line] },
+        });
       case "may":
       case "happened":
         return value === "yes" || value === "run it again"

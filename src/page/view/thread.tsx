@@ -263,7 +263,7 @@ function Sets({ state }: { state: ThreadView }) {
           change.run({ input: { for: thread, how: event.target.checked ? "now" : "next" } })
         }
       />
-      Tell it now
+      Tell it immediately
     </label>
   );
 }

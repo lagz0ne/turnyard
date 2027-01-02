@@ -19,8 +19,8 @@ export const guestShape = z.strictObject({
   calls: z._default(z.enum(coders), "claude"),
   /** One of the models that it has. None: the one that it takes by itself. */
   model: z.optional(z.string()),
-  /** What its program finds in its environment. `{url}` is the address of our gate, and `{pass}` the
-   * key for it. A value that is not text goes in as JSON. */
+  /** What its program finds in its environment. `{url}` is the address of our gate, `{pass}` the
+   * key for it, and `{model}` its model. A value that is not text goes in as JSON. */
   env: z._default(z.record(z.string(), z.json()), {}),
 });
 
@@ -28,13 +28,40 @@ export type Guest = z.infer<typeof guestShape>;
 
 export type Guests = Readonly<Record<string, Guest>>;
 
-export const guestsShape = z
-  .record(z.string().check(z.regex(/^[a-z0-9][a-z0-9-]*$/)), guestShape)
-  .check(
-    z.refine((all) => !OURS.some((name) => Object.hasOwn(all, name)), {
-      error: `An agent cannot have one of these names: ${OURS.join(", ")}.`,
-    }),
-  );
+/** Another name for an agent, with its model. So a preset says "strong", and you say here what it is. */
+const namedShape = z.strictObject({ agent: z.string(), model: z.optional(z.string()) });
+
+export type Named = z.infer<typeof namedShape>;
+
+const oneShape = z.union([guestShape, namedShape], {
+  error: "It needs `command` for a program of yours, or `agent` for another name of an agent.",
+});
+
+const allShape = z.record(z.string().check(z.regex(/^[a-z0-9][a-z0-9-]*$/)), oneShape).check(
+  z.refine((all) => !OURS.some((name) => Object.hasOwn(all, name)), {
+    error: `An agent cannot have one of these names: ${OURS.join(", ")}.`,
+  }),
+  z.refine(
+    (all) =>
+      Object.values(all).every((one) => {
+        if ("command" in one || OURS.includes(one.agent)) return true;
+        const other = Object.hasOwn(all, one.agent) ? all[one.agent] : undefined;
+        return other !== undefined && "command" in other;
+      }),
+    { error: "`agent` must be one that comes with Turnyard, or one with a `command` here." },
+  ),
+);
+
+/** Your programs, and the other names that you gave. */
+export const guestsShape = z.pipe(
+  allShape,
+  z.transform((all) => {
+    const each = Object.entries(all);
+    const yours = each.flatMap(([name, one]) => ("command" in one ? [[name, one] as const] : []));
+    const named = each.flatMap(([name, one]) => ("command" in one ? [] : [[name, one] as const]));
+    return { yours: Object.fromEntries(yours), named: Object.fromEntries(named) };
+  }),
+);
 
 const yours = tag<Guests>({ label: "guests.yours" });
 
@@ -53,9 +80,9 @@ const all = resource({
     const env = {
       ANTHROPIC_BASE_URL: "{url}",
       ANTHROPIC_AUTH_TOKEN: "{pass}",
-      TURNYARD_LOOP_MODEL: model,
+      TURNYARD_LOOP_MODEL: "{model}",
     };
-    return { ...yours, loop: { command, calls: "claude", env } };
+    return { ...yours, loop: { command, calls: "claude", model, env } };
   },
 });
 

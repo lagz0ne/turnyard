@@ -1,0 +1,150 @@
+import type { Scope } from "@tinkered/core";
+
+import { guestsShape } from "@/host/guests";
+import { presets } from "@/presets";
+import type { Rights } from "@/presets/shapes";
+
+// Presets for the tests: what an agent may do there.
+
+const one = (more: string) => `name: team
+start: agent
+maxTries: 5
+${more}`;
+
+const all = "[ask, list, read, take, later, push]";
+
+/** An agent can give work to others like itself, and nobody asks you. */
+export const FREE = one(`maxDepth: 3
+roles:
+  agent:
+    agent: script
+    files: write
+    tools: ${all}
+    delegate:
+      agent:
+        threads: [new, any]
+        delivery: [queued, immediate]
+        approval: none
+        maxParallel: 8
+        maxTotal: 40
+    instructions: ""
+`);
+
+/** It works alone. */
+export const ALONE = one(`roles:
+  agent:
+    agent: script
+    files: write
+    tools: ${all}
+    instructions: ""
+`);
+
+/** You say yes before it gives work to others. */
+export const TEAM = FREE.replace("approval: none", "approval: required");
+
+/** One writes, and one only reads. */
+export const PAIR = one(`start: writer
+maxDepth: 1
+defaults:
+  role:
+    agent: script
+    tools: ${all}
+roles:
+  writer:
+    files: write
+    delegate:
+      reader:
+        threads: [new]
+        delivery: [queued]
+        approval: none
+        maxParallel: 1
+        maxTotal: 5
+    instructions: ""
+  reader:
+    files: read
+    instructions: ""
+`)
+  .replace("start: agent\n", "")
+  .replace("maxTries: 5", "maxTries: 2");
+
+/** Each preset here has this name, and the projects of a test follow it. */
+export const NAME = "team";
+
+/** The projects that a test can have. */
+const PROJECTS = ["home", "shop", "other", "bare"];
+
+type Keep = {
+  text?: string | undefined;
+  agent?: string | undefined;
+  /** Another preset that is there. "": the projects have none. */
+  follows?: string | undefined;
+};
+
+type Kinds = Pick<ReturnType<typeof presets>, "save" | "select">;
+
+const selectAll = async (scope: Scope.Handle, { select }: Kinds, preset: string) => {
+  for (const project of PROJECTS) {
+    await scope.run(select, { input: { project, preset, by: "you" } });
+  }
+};
+
+/** What the projects of a test follow. No text: nobody saved a preset. */
+export const keep = async (
+  scope: Scope.Handle,
+  kinds: Kinds,
+  { text = TEAM, agent = "script", follows = NAME }: Keep = {},
+) => {
+  if (!text) return;
+
+  const mine = text.replaceAll("agent: script", `agent: ${agent}`);
+  const got = await scope.run(kinds.save, { input: { text: mine, by: "you" } });
+  if (got.kind === "no") throw new Error(got.why.join("\n"));
+
+  if (follows) await selectAll(scope, kinds, follows);
+};
+
+type Around = Pick<Parameters<typeof presets>[0], "book" | "live" | "record" | "list">;
+
+type More = {
+  agents?: string[];
+  usual?: string;
+  /** As in `turnyard.json`. */
+  guests?: Record<string, unknown> | undefined;
+  servers?: Record<string, unknown> | undefined;
+};
+
+/** The presets of a server with one project. */
+export const makeKinds = (around: Around, more: More = {}) => {
+  const { agents = [], usual = "script", guests = {}, servers = {} } = more;
+  const known = ["claude", "codex", "loop", "script", "command", ...agents];
+  return presets({
+    ...around,
+    yaml: Bun.YAML.parse,
+    aliases: guestsShape.parse(guests).named,
+    agents: [...known, ...Object.keys(guests)],
+    servers: Object.keys(servers),
+    projects: PROJECTS,
+    usual,
+  });
+};
+
+/** What a thread of the rules may do, with no store beside it. */
+export const makeRights = (more: Partial<Rights> = {}): Rights => ({
+  preset: NAME,
+  version: 1,
+  name: "agent",
+  files: "write",
+  tools: ["ask", "list", "read", "take", "later", "push"],
+  maxTries: 5,
+  maxDepth: 3,
+  delegate: {
+    agent: {
+      threads: ["new", "any"],
+      delivery: ["queued", "immediate"],
+      approval: "none",
+      maxParallel: 8,
+      maxTotal: 40,
+    },
+  },
+  ...more,
+});

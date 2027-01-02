@@ -54,6 +54,7 @@ import { days } from "@/numbers/days";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
 import { pauses } from "@/pauses";
+import { presets } from "@/presets";
 import { records } from "@/records";
 import { acts } from "@/restore/acts";
 import { lastRestore } from "@/restore/last";
@@ -138,15 +139,17 @@ await run(async ({ env, stdout, signal }) => {
   if (!settings.success) throw new Error(`turnyard.json: ${z.prettifyError(settings.error)}`);
 
   const mine = guests({
-    all: settings.data.agents,
+    all: settings.data.agents.yours,
     own: { command: LOOP, model: loopModel },
     which: (name) => Bun.which(name, { PATH }),
   });
-  const known = [...AGENTS, ...Object.keys(settings.data.agents)];
+  const { yours, named } = settings.data.agents;
+  const known = [...AGENTS, ...Object.keys({ ...yours, ...named })];
   const error = `TURNYARD_AGENT: there is no agent "${agent}". There is: ${known.join(", ")}.`;
   z.enum(known, { error }).parse(agent);
 
   const work = projects({ all: settings.data.projects });
+  const names = Object.keys(settings.data.projects);
   const machine = { PATH, HOME, DOCKER_HOST };
   const tool = docker({ home, env: machine });
   const fast = bwrap({
@@ -184,12 +187,25 @@ await run(async ({ env, stdout, signal }) => {
   const plans = codexPlan({ program: second.load, env });
   const open = publicUrl ?? `http://127.0.0.1:${port}`;
   const written = records({ book });
+  const kinds = presets({
+    book,
+    live,
+    list: store.list,
+    record: written.write,
+    yaml: Bun.YAML.parse,
+    aliases: named,
+    agents: known,
+    servers: Object.keys(settings.data.servers),
+    projects: names,
+    usual: agent,
+  });
   const crew = joins({ book, url: open, own: name, record: written.write });
   const back = lastRestore({ book });
-  const first = createScope({ signal, capsules: [...stores, written, crew, back] });
+  const first = createScope({ signal, capsules: [...stores, written, crew, back, kinds] });
   const pass = await first.run(crew.claim, { input: { place: seat }, signal });
   const since = await first.run(back.since, { signal });
   await first.run(written.compare, { input: { server: name, settings: settings.data }, signal });
+  await first.run(kinds.begin);
   await first.close();
   const outgoing = acts({ objects: notes, temp: join(home, "temp") });
   // When the gate runs alone, this server is a machine for it, as each other one.
@@ -231,7 +247,9 @@ await run(async ({ env, stdout, signal }) => {
     since,
     allowed: work.allowed,
     joined: crew.names,
-    agent,
+    placed: kinds.placed,
+    seat: kinds.seatOf,
+    words: kinds.wordsFor,
     rule: work.rule,
     choose: payer.choose,
     pauses: held.now,
@@ -241,7 +259,6 @@ await run(async ({ env, stdout, signal }) => {
     count: counts.count,
   });
   const own = tools({
-    agents: core.agents,
     wish: wanted.tell,
     asks: wanted.asksOf,
     find: core.find,
@@ -296,6 +313,7 @@ await run(async ({ env, stdout, signal }) => {
     project: work.find,
     open: ground.open,
     has: place.has,
+    store: place.store,
     once: runner.once,
   });
   const between = hub({
@@ -303,6 +321,8 @@ await run(async ({ env, stdout, signal }) => {
     open: ground.open,
     save: safe.save,
     bring: safe.bring,
+    first: safe.first,
+    own: safe.own,
   });
   const added = copies({
     home,
@@ -349,9 +369,12 @@ await run(async ({ env, stdout, signal }) => {
     agents: [player.work, coder.work, other.work, third.work, plain.work],
     save: between.save,
     bring: between.bring,
+    first: between.first,
+    own: between.own,
     give: added.give,
     check: inside.check,
     listen: wanted.listen,
+    words: core.words,
     next: core.next,
     wait: core.wait,
     read: core.read,
@@ -431,7 +454,7 @@ await run(async ({ env, stdout, signal }) => {
     wire: fetch,
     paper: doors.paper,
     known: doors.known,
-    projects: Object.keys(settings.data.projects),
+    projects: names,
     find: core.find,
     send: core.send,
     tell: core.tell,
@@ -475,6 +498,11 @@ await run(async ({ env, stdout, signal }) => {
     projects: settings.data.projects,
     usual: agent,
     starts: core.starts,
+    presets: kinds.list,
+    showPreset: kinds.show,
+    savePreset: kinds.save,
+    selectPreset: kinds.select,
+    following: kinds.following,
     alarms: wrong.all,
     machines: core.machines,
     press: core.press,
@@ -504,6 +532,9 @@ await run(async ({ env, stdout, signal }) => {
         "thread.remove": table.remove,
         "yard.see": table.seeYard,
         "yard.turn": table.turnPause,
+        "preset.show": table.showPreset,
+        "preset.save": table.savePreset,
+        "preset.select": table.selectPreset,
         "phone.here": ringer.here,
         "phone.key": ringer.key,
         "phone.want": table.want,
@@ -562,6 +593,11 @@ await run(async ({ env, stdout, signal }) => {
     pauses: held.list,
     turn: held.turn,
     accounts: work.needs,
+    presets: kinds.list,
+    showPreset: kinds.show,
+    savePreset: kinds.save,
+    selectPreset: kinds.select,
+    following: kinds.following,
     addHost: crew.invite,
     removeHost: crew.remove,
     invite: doors.invite,
@@ -602,7 +638,7 @@ await run(async ({ env, stdout, signal }) => {
     pressed: core.pressed,
     state: core.state,
     find: core.find,
-    agents: core.agents,
+    words: core.words,
     gone: core.gone,
     offer: others.offer,
     later: core.later,
@@ -661,6 +697,10 @@ await run(async ({ env, stdout, signal }) => {
       "/phones",
       "/phones/*",
       "/pauses",
+      "/presets",
+      "/presets/*",
+      "/projects",
+      "/projects/*",
       "/keys",
       "/keys/*",
     ],
@@ -703,6 +743,7 @@ await run(async ({ env, stdout, signal }) => {
       payer,
       crew,
       held,
+      kinds,
       written,
       own,
       watched,

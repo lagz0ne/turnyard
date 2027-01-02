@@ -14,9 +14,12 @@ import { records } from "@/records";
 import { restore } from "@/restore";
 import { lastRestore } from "@/restore/last";
 import { memory, type Yard } from "@/stores/memory";
+import type { Book } from "@/stores/slots";
 import type { Acted } from "@/thread/change";
 import { harness } from "@/thread/harness";
 import type { Effect, Joined, Rule, Saved, Task, Thread } from "@/thread/shapes";
+
+import { ALONE, keep, TEAM, FREE, makeKinds } from "./rights";
 
 /** Nobody reads the numbers of this test. */
 const unkept = operation({
@@ -77,6 +80,8 @@ const makeTime = () => {
 
 const CALM = {
   rule: "yes",
+  preset: undefined,
+  agents: undefined,
   places: 1,
   seed: 7,
   cut: undefined,
@@ -86,6 +91,23 @@ const CALM = {
   machines: ["box"],
 } as const;
 
+/** The files after a run: one for each task. An agent that may change none does it only with the word
+ * "change", and puts it back at its next try, if the task does not say "always". */
+const filesOf = operation({
+  label: "cut.files",
+  input: z.object({ thread: z.custom<Thread>(), mine: z.custom<readonly string[]>() }),
+  run: (_, { input: { thread, mine } }) => {
+    const { turn, role, base = "" } = thread;
+    if (!turn) return [...mine];
+
+    const { task, tries } = turn;
+    const all = [...new Set([...mine, task.id])];
+    if (role?.files !== "read" || task.text.includes("always")) return all;
+    if (tries > 0) return base.split("+");
+    return task.text.includes("change") ? all : [...mine];
+  },
+});
+
 /** The book in memory, and its papers to look at. */
 export const makePapers = () => {
   const all = new Map<string, string>();
@@ -93,7 +115,8 @@ export const makePapers = () => {
     label: "test.book",
     factory: () => ({
       read: async (name: string) => all.get(name),
-      write: async ({ name, text }: { name: string; text: string }) => {
+      write: async ({ name, was, text }: Parameters<Book["write"]>[0]) => {
+        if (all.get(name) !== was) return false;
         all.set(name, text);
         return true;
       },
@@ -105,6 +128,10 @@ export const makePapers = () => {
 export const makeWorld = async (
   options: {
     rule?: Rule;
+    /** What the agents of new threads may do. None: as much as `rule` says. */
+    preset?: string;
+    /** Agents that the presets know, and no machine has. */
+    agents?: string[];
     places?: number;
     seed?: number;
     /** The cut that a call gets, by its number. */
@@ -120,7 +147,10 @@ export const makeWorld = async (
     machines?: string[];
   } = {},
 ) => {
-  const { rule, places, seed, cut, files, both, slow, machines } = { ...CALM, ...options };
+  const { rule, preset, agents, places, seed, cut, files, both, slow, machines } = {
+    ...CALM,
+    ...options,
+  };
   const [mine = "box", ...others] = machines;
 
   const time = makeTime();
@@ -137,11 +167,23 @@ export const makeWorld = async (
   const notes = new Map<string, { thread: string; effect: Effect }>();
   const papers = makePapers();
   let back = { until: 0, above: 0 };
+  // They are there before the first start, so no cut comes between.
+  const shop = memory();
+  const wrote = records({ book: papers.book });
+  const kinds = makeKinds(
+    { book: papers.book, live: shop.live, list: shop.list, record: wrote.write },
+    { agents },
+  );
+  const before = await createScope({ clock: time.clock, capsules: [shop, wrote, kinds] }).ready;
+  await before.run(kinds.begin);
+  const mayDo = preset ?? { yes: FREE, ask: TEAM, no: ALONE }[rule];
+  await keep(before, kinds, { text: mayDo });
+  await before.close();
   /** The folder of each thread, on a disk that lives longer than the server. */
   const disk = new Map<string, string[]>();
   /** How often an agent started in each thread. */
   const starts = new Map<string, number>();
-  const agents = new Set<{ readonly id: string; readonly life: Life }>();
+  const atWork = new Set<{ readonly id: string; readonly life: Life }>();
   let mostAgents = 0;
   let calls = 0;
   let dies = false;
@@ -153,24 +195,24 @@ export const makeWorld = async (
     const counted = operation({
       label: "cut.agent",
       input: jobInput,
-      depends: { work: player.work },
-      run: ({ work }, { input }): Talk | undefined => {
+      depends: { work: player.work, filesOf },
+      run: ({ work, filesOf }, { input }): Talk | undefined => {
         const talk = work.run({ input });
-        const { id, turn, origin, parent } = input.thread;
+        const { id, origin, parent } = input.thread;
         const mine = disk.get(id) ?? (origin ?? parent)?.save?.split("+") ?? [];
         const works = { id, life };
 
-        if (turn) disk.set(id, [...new Set([...mine, turn.task.id])]);
+        disk.set(id, filesOf.run({ input: { thread: input.thread, mine } }));
         return (
           talk &&
           (async function* () {
-            agents.add(works);
+            atWork.add(works);
             starts.set(id, (starts.get(id) ?? 0) + 1);
-            mostAgents = Math.max(mostAgents, [...agents].filter((one) => one.id === id).length);
+            mostAgents = Math.max(mostAgents, [...atWork].filter((one) => one.id === id).length);
             try {
               return yield* talk;
             } finally {
-              agents.delete(works);
+              atWork.delete(works);
             }
           })()
         );
@@ -210,6 +252,24 @@ export const makeWorld = async (
     });
 
     /** "2 runs" passes when the agent had so many of them here. */
+    const first = operation({
+      label: "cut.first",
+      input: z.custom<{ thread: Thread }>(),
+      run: (_, { input: { thread } }) =>
+        through(async (): Promise<Saved | undefined> => {
+          const all = disk.get(thread.id) ?? (thread.origin ?? thread.parent)?.save?.split("+");
+          return files ? { commit: (all ?? ["start"]).join("+"), left: [] } : undefined;
+        }),
+    });
+    const own = operation({
+      label: "cut.own",
+      input: z.custom<{ thread: Thread; base: string; takes: readonly string[] }>(),
+      run: (_, { input: { thread, base, takes } }) =>
+        through(async () => {
+          const known = new Set([base, ...takes].flatMap((save) => save.split("+")));
+          return (disk.get(thread.id) ?? []).filter((name) => !known.has(name));
+        }),
+    });
     const check = operation({
       label: "cut.check",
       input: z.custom<{ thread: Thread; run: string; until: AbortSignal }>(),
@@ -229,7 +289,8 @@ export const makeWorld = async (
       run: async () => [{ project: "home", agent: "script", accounts: ["own"] }],
     });
     const wanted = wishes();
-    const made = { offers, save, bring, give, check, agents: [counted], listen: wanted.listen };
+    const folders = { save, bring, first, own, give, check };
+    const made = { offers, ...folders, agents: [counted], listen: wanted.listen };
     return { made, parts: [player, wanted] };
   };
 
@@ -258,6 +319,11 @@ export const makeWorld = async (
       input: z.custom<OpInput<"hostSays">>(),
       run: (_, { input }) => wire(({ scope, core }) => scope.run(core.hostSays, { input })),
     });
+    const words = operation({
+      label: "far.words",
+      input: z.object({ thread: z.string() }),
+      run: (_, { input }) => wire(({ scope, core }) => scope.run(core.words, { input })),
+    });
     const live = operation({
       label: "far.live",
       input: z.custom<OpInput<"grow">>(),
@@ -270,6 +336,7 @@ export const makeWorld = async (
       name,
       places,
       ...made,
+      words,
       next,
       wait,
       read,
@@ -404,6 +471,7 @@ export const makeWorld = async (
     });
     const written = records({ book });
     const held = pauses({ book, live, record: written.write });
+    const kinds = makeKinds({ book, live, list: store.list, record: written.write }, { agents });
     const core = harness({
       pauses: held.now,
       record: written.write,
@@ -419,7 +487,9 @@ export const makeWorld = async (
       since: back,
       allowed,
       joined,
-      agent: "script",
+      placed: kinds.placed,
+      seat: kinds.seatOf,
+      words: kinds.wordsFor,
       rule: ruled,
       choose,
       server: "here",
@@ -430,6 +500,7 @@ export const makeWorld = async (
       name: mine,
       places,
       ...made,
+      words: core.words,
       next: core.next,
       wait: core.wait,
       read: core.read,
@@ -437,7 +508,7 @@ export const makeWorld = async (
       grow: core.grow,
       count: counts.count,
     });
-    const parts = [store, counts, written, held, core, box, ...own];
+    const parts = [store, counts, written, held, kinds, core, box, ...own];
     const scope = await createScope({
       clock: time.clock,
       random,
@@ -456,7 +527,7 @@ export const makeWorld = async (
       await new Promise((resolve) => setImmediate(resolve));
       if (dies) {
         dies = false;
-        for (const one of agents) if (one.life.dead) agents.delete(one);
+        for (const one of atWork) if (one.life.dead) atWork.delete(one);
         // A process that died does not clean up: nobody waits for it.
         void now.scope.close({ graceful: false });
         now = await start();
@@ -469,7 +540,7 @@ export const makeWorld = async (
   /** The server stops, and its stores get what they had then. A machine beside it knows nothing of it. */
   const restoreTo = async (had: Yard) => {
     now.life.dead = true;
-    for (const one of agents) if (one.life.dead) agents.delete(one);
+    for (const one of atWork) if (one.life.dead) atWork.delete(one);
     void now.scope.close({ graceful: false });
     yard.threads.clear();
     for (const [id, kept] of had.threads) yard.threads.set(id, kept);

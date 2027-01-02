@@ -4,6 +4,7 @@ import { createScope } from "@tinkered/core";
 
 import { page } from "@/page";
 import { hand } from "@/page/hand";
+import { rack } from "@/page/rack";
 import { told } from "@/page/told";
 import { yard } from "@/page/yard";
 
@@ -55,6 +56,7 @@ export const makePhone = async (at: {
       page.board({ read: ws.client }),
       page.api({ remote: ws.client }),
       yard,
+      rack,
       hand({
         shelf,
         paste: { writeText: async (text) => void pasted.push(text) },

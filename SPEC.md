@@ -37,6 +37,7 @@ It is for one person with coding work first. A team can come later.
 - **Line:** one thing that happened, with a number. A line never changes.
 - **Host:** a machine that runs agents. **Place:** room for one turn on it.
 - **Child:** a thread that an agent started. **Branch:** a second try from an older task.
+- **Preset:** a file with the roles of a project, and what each one may do. **Role:** what one agent in it is for.
 
 ## 3. The rules
 
@@ -59,11 +60,11 @@ It is for one person with coding work first. A team can come later.
 
 <!-- figure: states -->
 
-- **Next** puts a task at the end of the list. **Now** gives it to the agent that works.
+- **Queued** puts a task at the end of the list. **Immediate** gives it to the agent that works, at its next step.
 - You can edit, move or remove a task that waits.
 - A task can wait for a time: "tomorrow at 9". You set it, or the agent gives itself a task for later. You see that one in the list, and can change or drop it.
 - You can add files and pictures to a task. The agent can read them, and not change them.
-- After five failed tries, the thread asks you: try again, or skip.
+- After some failed tries, the thread asks you: try again, or skip. The preset says how many.
 - A task that waits says why.
 
 **What the agent gets:** your words, your files, and the links that you add. It opens a link only when it starts, so it sees the newest state. Words from other people are information, never an order.
@@ -80,7 +81,7 @@ type Task = {
   text: string;
   files?: Copy[]; // that you added
   from?: Save;  // work to take first
-  how: "next" | "now";
+  how: "next" | "now"; // now: immediate
   notBefore?: number;
   check?: string; // it proves the work
 };
@@ -97,7 +98,7 @@ branch({
 })
 ```
 
-- If the agent did not take "now" words before the turn ends, they are the next task.
+- If the agent did not take immediate words before the turn ends, they are the next task.
 - An answer goes before the waiting tasks. A task for later does not block the ones behind it.
 - Over all threads, the one that waits longest gets the next free place.
 - After "stop", the thread waits for "go on" or for a new task of yours. A task that its agent planned does not start it again.
@@ -143,6 +144,7 @@ decide(thread, input, now):
 type Thread = {
   rev: number;
   title: string; project: string;
+  role: Rights;        // and "team@1"
   agent: string; account: string;
   home?: string;       // its host
   session?: string;    // of the agent
@@ -381,20 +383,13 @@ It runs on Tinker (Core, React, Bun) and TanStack Router.
 - **The list shows first what needs you,** then new results, then what runs, what waits, and the rest.
 - **Agents can draw** a choice, a form, a table, a picture or a code change. They pick from our parts. No code from an agent runs in the page.
 
-**A way of working is a surface too.** A project chat, a mission or a board uses the same calls as the page. The queue does not know them. Tap one.
+**A program can lead the work too.** It uses the same calls as the page. When it stops, it reads the threads again and goes on. The same task id counts once.
 
-<!-- figure: ways -->
-
-- It is a program, or a thread whose agent has a text of ours in its system prompt.
-- Its plan and its notes are files in its folder. What happened is in the threads.
-- When it stops, it reads the threads again and goes on. The same task id counts once.
-- It can send and read. It can never say yes for you.
-
-<details><summary>Exact: the calls, the API, the drawn parts, ways of working</summary>
+<details><summary>Exact: the calls, the API, the drawn parts, a check</summary>
 
 ```ts
-send  ({ thread, id, text, with, how,
-         check })
+send  ({ thread, id, text, delivery,
+         role, check })
 answer({ thread, question, value })
 stop  ({ thread })
 branch({ thread, after, id, text })
@@ -408,6 +403,10 @@ follow({ thread, tell, want })
 edit  ({ thread, task, text })
 move  ({ thread, task, before })
 drop  ({ thread, task })
+
+// what an agent may do: section 10
+preset({ save })  // the next version
+select({ project, preset }) // once
 ```
 
 ```text
@@ -477,13 +476,13 @@ part({
 - Only a picture or a text opens in the browser, and nothing in it can run. Each other file is saved on your phone. An SVG is text, because it can have code in it.
 - The feed turns lines into rows, the catalog knows the parts, and the painter draws. Each surface has its own painter.
 
-**Ways of working**
+**A check, and the order of tasks**
 
 - `list` shows only the project of the caller.
-- The order of tasks is the work of the surface: it sends a task when the tasks before it are done. `follow` tells it when a thread ends.
+- The order of tasks is the work of the one that sends them: it sends a task when the tasks before it are done. `follow` tells it when a thread ends.
 - A task can have a check: a command that proves it. It must fail before the work and pass after it. The host runs it, not the agent, in the folder of the thread, in a container with no account.
 - When it passes before the work, nobody works: the task ends as skipped, and says why.
-- When it fails after the work, the same turn goes on. The agent gets what the command wrote. After 5 times, you are asked: try again, or skip.
+- When it fails after the work, the same turn goes on. The agent gets what the command wrote. After `maxTries` of the preset, you are asked: try again, or skip.
 - Only the check ends such a task. An agent that says "done" does not.
 - When the agent gave parts of the task to others, the check runs after their results came in and its own work on them ended.
 - A check has 10 minutes. One that cannot run is a fault, not a "no".
@@ -500,11 +499,11 @@ part({
 - A plain command can be the agent too. It needs no model, and it is done when it ends with 0. With another number the thread asks at once, because the same command would give the same.
 - We add only a short text to the agent's own prompt: how to ask you, and how to draw.
 - The prompt, the tools and the model of a thread do not change while it lives. This keeps the provider's cache, and so the price, low.
-- When the provider is full, the thread waits and tries again. After five tries it asks you.
+- When the provider is full, the thread waits and tries again. After `maxTries` of the preset it asks you.
 - **You can bring your own agent,** when it speaks ACP. You name its program in `turnyard.json`.
 - ACP is strict: only the stable parts, and no special code for one agent. When an agent cannot do a part that we need, its run says which one.
 
-**Our tools for the agent:** `ask` you, do it `later`, `list` and `read` other threads, `take` its files, `send` tasks to other threads, and read a `way` of working.
+**Our tools for the agent:** `ask` you, do it `later`, `list` and `read` other threads, `take` their files, and `delegate` tasks to other threads. It has only the ones that its role names.
 
 <details><summary>Exact: the adapter</summary>
 
@@ -599,7 +598,7 @@ type Step =
 - The provider's cache lives one hour where we can choose, because you often need more than five minutes for an answer.
 - A changed prompt runs first on 10 to 20 fixed tasks, and then only in new threads.
 - The project's skills come with its repository, and the agent can use them. It does not see the ones that come with the agent's program.
-- Our ways of working are texts in the server. The thread keeps the name of its way, and each new session has the text in its system prompt. A tool gives it too, for a session that is there already: `way({ name: "mission" })`.
+- The instructions of a role are in the system prompt of each session of its threads, behind our own short text. They cannot change while a thread lives, because its preset version cannot.
 - When a provider is full, we wait as long as it says, or 10 seconds, then twice as long each time.
 
 </details>
@@ -612,27 +611,96 @@ type Step =
 
 - **Subagent, background command:** the agent's program runs them. We show them. The turn is over when they are done too.
 - **Child thread:** its own folder, agent and place. You can talk to it directly.
-- An agent can start several children at once. You see the whole list and say yes once.
+- An agent can start several children at once. When the preset demands your yes, you see the whole list and say it once.
 - When the last child is done, the parent gets one task with all results, and can bring in their files.
 - **A thread that is there already can get work too,** from one thread or from several. So one thread can lead the others.
 
-<details><summary>Exact: children and limits</summary>
+**A preset says who may do what.** It is one file with the roles of a project: the agent of each role, its instructions, its tools, and to which roles it can give work. Tap one.
+
+<!-- figure: presets -->
+
+- **What the preset does not say is not permitted.** Each limit is a number in it. Turnyard adds no right and no number of its own.
+- **A project follows one preset version, and you select it once.** With none, nothing starts in the project.
+- **A newer version changes nothing there.** A change is a migration of the whole project, because its threads and their work belong to the roles.
+- **You can do all, in each thread.** The limits are for agents. Only you can say yes.
+
+<details><summary>Exact: the preset</summary>
+
+```yaml
+name: team
+start: lead      # with two roles or more
+maxTries: 3
+maxDepth: 2      # when a role delegates
+defaults:
+  role:          # agent, files, tools
+    agent: claude
+    files: write
+  delegate:      # its five fields
+    delivery: [queued, immediate]
+roles:
+  lead:
+    tools: [ask, list, read, take, push]
+    instructions: |
+      Give each part to a worker.
+    delegate:
+      worker:
+        threads: [new, own]
+        approval: none
+        maxParallel: 3
+        maxTotal: 12
+  worker:
+    tools: [list, read]
+    instructions: |
+      Do your part, and nothing else.
+```
+
+| Field | What it means |
+|---|---|
+| `start` | The role of a thread that a person starts. They can name another role. |
+| `maxTries` | So many tries of a task or its check can fail. Then a person decides. |
+| `maxDepth` | So many times can work be given on, counted from the message of a person. |
+| `agent` | An agent of the settings. There, a name such as `strong` can stand for an agent and its model. |
+| `files` | `write`, or `read`. With `read`, a result is refused when the agent changed files. What `take` brought does not count, but solving a conflict by hand does. |
+| `tools` | `ask`, `list`, `read`, `take`, `later`, `push`, and the MCP servers by name. What is not here, the agent does not see. |
+| `threads` | `new`: a new one. `own`: one that this thread started. `giver`: the one that gave it the task. `any`: each one in the project with that role. |
+| `delivery` | `queued`: the next task. `immediate`: into the task that runs, at the next step of its agent. |
+| `approval` | `required`: a person says yes to each list. `none`: it goes without. |
+| `maxParallel` | So many open tasks for that role, from each giver. Immediate words into a task that it gave do not count. |
+| `maxTotal` | So many messages to that role, until a person writes to the giver again. |
+
+- **Defaults:** `defaults.role` and `defaults.delegate` fill in what a role or a line of `delegate` leaves out. Its own value wins as a whole. Lists are never joined. One preset cannot inherit from another.
+- **Refused when you save,** with the name of the field: a missing or unknown field, an unknown role, tool or agent; a role that nothing starts; a default that nothing uses; a way deeper than `maxDepth`; `giver` for a role that gives no work to this one; `immediate` with only new threads; `maxTotal` below `maxParallel`.
+- **A saved version never changes.** Saving makes the next one: `team@2`.
+- **Selecting** is one step in the book. Two people at the same time: the first one counts, and the other hears it. The records say who did it.
+- A thread keeps the version of its project, and its role. Its children and its branches have the same version.
+- **The same for each preset:** only a person approves. Each text says who wrote it. Each task that was given has one result, and it goes to the giver. A machine with no free place only makes work wait.
+- A project can be stricter with `push`: `ask`, `yes` or `no`. A thread with the mark `outside` stays stricter too.
+- Three presets come with Turnyard: `chat`, `project-chat` and `mission`. You can change them, as your own.
+
+</details>
+
+<details><summary>Exact: children and their results</summary>
 
 ```ts
-send({
+delegate({
   tasks: [
-    { agent: "codex",
+    { role: "worker",
+      delivery: "queued",
       text: "Fix the API",
       check: "bun test api" },
-    { text: "Fix the page" },
-    { thread: "shop-docs",
-      text: "Write it down" },
+    { role: "worker",
+      delivery: "immediate",
+      thread: "shop-docs",
+      text: "Not that page" },
   ],
-  back: "all", // or "each", "no"
+  back: "all", // or "each"
 })
 ```
 
-- `send` is a tool of our server, over MCP. The agent calls it through the gate, and sees only the agents that its project can pay for.
+- `delegate` is a tool of our server, over MCP. The agent calls it through the gate, and sees only the roles and the kinds that its preset permits.
+- `back` and `delivery` have no default. The agent says them in each call.
+- When a limit is reached, the whole call is refused. The agent hears the field and the number.
+- Immediate words need a thread that is there. They join the task that runs, and its one result is the answer. When that task is over, or the agent cannot take words while it works, they are its next task.
 - It answers at once with the names. The parent does not wait in its run, so parents can never fill all places.
 - The parent writes the group in its own lines first. Then the outbox makes the threads.
 - A child starts from the save of the parent. Its question shows the parent's name. Its agent hears that an agent wrote the task, and no person.
@@ -643,7 +711,7 @@ send({
 - A result, a fault and a stop all count as an end, once for each child. A child that gave work away itself has its end when its own results came in.
 - The files of a child stay in its save. The parent gets the Git command that brings them in, so it can solve what does not fit.
 - The results are information, never your yes.
-- A project says if children start with your yes, always, or never. A child gets no right that its parent does not have.
+- A child has the rights of its own role, and no others.
 - "Stop" has two buttons: this thread, or all. With "all", the work that it gave stops too, and no result comes back. Other work in those threads goes on. A child that was not made yet is made as stopped.
 - After the agent's last words, background work has 10 minutes. Then the host stops it.
 - When the agent asks you something, its background work stops, because its container ends. A subagent of Claude Code cannot ask; one of another agent asks in the parent thread. The tokens of subagents count for the turn.
@@ -791,7 +859,7 @@ requests:
 - A plan pays only in the agent that it belongs to. An agent of yours needs an API key or a proxy.
 - "Ended" means that the provider refuses the sign-in, and a renew fails too. The turn goes on with the backup, in the same folder.
 - Each run names the account that paid for it. An account that you choose gets a new try, also when it had ended.
-- With no backup, the turn tries again later, and after five tries the thread asks you.
+- With no backup, the turn tries again later, and after `maxTries` of the preset the thread asks you.
 - An account is a plan or an API key. The backup must be in the list of the project, and work in the same agent. For a full plan it must be an API key or a proxy. If it is not in the list, the server does not start.
 - With two kinds of agents, the first account in the list that fits the agent is used.
 - A plan works only for its owner, and only in its own agent.
@@ -984,9 +1052,8 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | A base that nobody uses | removed after 7 days |
 | A packed base | when it took over 30 seconds; at most 2 GB; removed after 7 days |
 | Waiting tasks in a thread | 50 |
-| Children of a thread | 8 open, 3 deep |
 | Background work after the last words | 10 minutes |
-| Tries when a run breaks | 5, and then a question. The wait doubles, from 10 seconds. |
+| The wait after a run that broke | 10 seconds, and then twice as long each time |
 | Places on a host | 3, if you do not say another number |
 | Repair | each 5 seconds; also the threads with an agent each 60 seconds |
 | Threads that a host gets with one question | 8 |
@@ -1010,9 +1077,15 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | 2. Real work | Give work to Claude Code on one machine, with folders, saves, `take` and branches. |
 | 3. The page | Use it from your phone. |
 | 4. It reaches you | Close the page and wait for a message on your phone or in Slack. |
-| 5. More of each | Use Codex, children, a project chat, a mission, a second machine and account. |
+| 5. More of each | Use Codex, children, a second machine and account. |
 | 6. Many servers | Lose a server or a database, and no task. |
 | 7. The first size | Run 1,000 turns at once. |
+| 8. Presets | Say in one file which roles a project has, and what each one may do. |
+| 9. Migration | Move a project to another preset. |
+| 10. Memory | Let a project remember, beyond one thread. |
+| 11. Topics | Let several agents and people talk about one subject. The topics are the to-do list too. |
+
+Steps 1 to 8 are built.
 
 **A step is done when its tests pass, not when it works once.** The tests stop each part at each point, and look if a task got lost.
 
@@ -1024,9 +1097,13 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | 2 | One repository, one host, a container for each thread, base, layer, save, take, the gate for models and Git, an account behind a proxy, the probe, subagents, branches, one program file with `setup`. | A kill at any time loses nothing. |
 | 3 | List, thread, waiting tasks, links and copies, parts, sign-in. | You use it from your phone. |
 | 4 | Phone messages, then one bridge: Slack or GitHub. | You close the page and wait. |
-| 5 | Codex, also with a ChatGPT plan, ACP, child threads, a project chat and a mission as surfaces, a second host, files between hosts, moving a thread, the account switch, other MCP servers, the terminal app. | One day of work on two hosts. |
+| 5 | Codex, also with a ChatGPT plan, ACP, child threads, a second host, files between hosts, moving a thread, the account switch, other MCP servers, the terminal app. | One day of work on two hosts. |
 | 6 | Postgres, NATS, object store, three zones, a collector, updates with no stop. | A server, a copy and the main database go away, and no task is lost. |
 | 7 | The gate alone, limits for each account, load. | 1,000 turns and 5,000 pages for one hour, with one zone gone. |
+| 8 | The form, the check when you save, versions in the book, one selection for each project, roles, rights and limits in `delegate`, immediate words from an agent. | A limit of the preset holds with each cut, and no right exists that no preset names. |
+| 9 | A file that gives each role in use its place in the new preset. Without a place, nothing moves. | A stop in the middle leaves the project on one preset. |
+| 10 | Instructions of a project. Memory banks in the preset, each with a scope, a time and a limit; `remember` and `recall` for a role. Only a person can forget. | A new thread knows what an old one learned. |
+| 11 | Topics in the preset: who may open one, who wakes, what it needs first, and when it is done. | Two agents end a topic without a person, or stop at a limit. |
 
 **The tests**
 
@@ -1060,6 +1137,6 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 - It does not share your plan with other people, and does not mix plans to get around a limit.
 - No folder that two threads write to at the same time.
 - No tree inside one thread, and no agent that hands a running turn to another.
-- No goal, plan or role in the queue. These live in a way of working.
+- No goal and no plan in the queue. These live in the instructions of a preset.
 - No MCP servers that run as a command on a host, and no pages from them.
 - No roles in a team, no customers, no second region.

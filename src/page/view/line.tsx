@@ -200,6 +200,15 @@ function Line({ line, drawn }: { line: LineView; drawn?: Drawn | undefined }) {
           From {body.from}: {body.files.join(", ") || "nothing new"}
         </Note>
       );
+    case "takes":
+      return <Note>Takes the files of {body.from}</Note>;
+    case "changed":
+      return (
+        <p className="bad">
+          Its role may not change files, and it changed {body.files.join(", ")}{" "}
+          <small>try {body.tries}</small>
+        </p>
+      );
     case "checked":
       return <Checked {...body} />;
     case "moved":
@@ -212,9 +221,9 @@ function Line({ line, drawn }: { line: LineView; drawn?: Drawn | undefined }) {
     case "shared":
       return (
         <ul className="shared">
-          {body.threads.map(({ id, agent, text }) => (
+          {body.threads.map(({ id, agent, role, text }) => (
             <li key={id}>
-              <ToThread id={id} /> <small>{agent}</small>
+              <ToThread id={id} /> <small>{role ? `${role} · ${agent}` : agent}</small>
               <p>{text}</p>
             </li>
           ))}

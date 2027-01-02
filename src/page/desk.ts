@@ -12,6 +12,7 @@ import { z } from "zod/mini";
 import type { Alarm } from "@/alarms/shape";
 import { piecesOf, taskOf } from "@/parts";
 import type { Paused } from "@/pauses";
+import type { Following, Kept, Shown } from "@/presets";
 import type { Live, Row } from "@/stores/slots";
 import type { Mailbox } from "@/surfaces/mailbox";
 import type { Changed } from "@/thread/change";
@@ -20,7 +21,6 @@ import type { Machines } from "@/thread/looks";
 import type { Said as Told } from "@/thread/said";
 import type { Line, Thread } from "@/thread/shapes";
 import { childrenOf, goesTo } from "@/thread/view";
-import { inWay } from "@/ways";
 
 import {
   alarms,
@@ -33,6 +33,8 @@ import {
   PAGE,
   paused,
   pickId,
+  following,
+  presets,
   type RowView,
   type Said,
   type Start,
@@ -53,7 +55,6 @@ type Sent = {
   how?: "next" | "now" | undefined;
   project?: string | undefined;
   agent?: string | undefined;
-  way?: string | undefined;
   check?: string | undefined;
 };
 
@@ -115,6 +116,22 @@ const usual = tag<string>({ label: "desk.usual" });
 const startsSlot = tag<
   Op<Promise<readonly { agent: string; accounts: string[] }[]>, { project: string }>
 >({ label: "desk.starts" });
+
+const presetsSlot = tag<Op<Promise<readonly Shown[]>, void>>({ label: "desk.presets" });
+
+const showPresetSlot = tag<
+  Op<Promise<{ preset: string; version: number; text: string } | undefined>, { name: string }>
+>({ label: "desk.showPreset" });
+
+const savePresetSlot = tag<Op<Promise<Kept>, { text: string; by: string }>>({
+  label: "desk.savePreset",
+});
+
+const selectPresetSlot = tag<Op<Promise<Kept>, { project: string; preset: string; by: string }>>({
+  label: "desk.selectPreset",
+});
+
+const followingSlot = tag<Op<Promise<readonly Following[]>, void>>({ label: "desk.following" });
 
 const alarmsSlot = tag<Op<Promise<readonly Alarm[]>, void>>({ label: "desk.alarms" });
 
@@ -263,11 +280,9 @@ const said = operation({
 const send = operation({
   label: "desk.sendTask",
   input: api["thread.send"].input,
-  depends: { send: sendSlot.required, viewer: viewer.required, said, inWay },
-  run: async ({ send, viewer, said, inWay }, { input: { way, ...task } }) => {
-    const text = inWay.run({ input: { text: task.text, way } });
-    return said.run({ input: await send.run({ input: { ...task, text, way, by: viewer.name } }) });
-  },
+  depends: { send: sendSlot.required, viewer: viewer.required, said },
+  run: async ({ send, viewer, said }, { input }) =>
+    said.run({ input: await send.run({ input: { ...input, by: viewer.name } }) }),
 });
 
 const tell = operation({
@@ -354,6 +369,53 @@ const seePauses = operation({
   },
 });
 
+/** How agents can work, and what each project follows, for each page. */
+const seePresets = operation({
+  label: "desk.seePresets",
+  depends: {
+    all: presetsSlot.required,
+    projects: followingSlot.required,
+    presets: presets.controller,
+    following: following.controller,
+  },
+  run: async ({ all, projects, presets, following }) => {
+    presets.set(await all.run());
+    following.set(
+      (await projects.run()).map(({ project, pin }) => ({
+        project,
+        preset: pin && `${pin.preset}@${pin.version}`,
+      })),
+    );
+  },
+});
+
+const showPreset = operation({
+  label: "desk.showOnePreset",
+  input: api["preset.show"].input,
+  depends: { show: showPresetSlot.required },
+  run: async ({ show }, { input }) => (await show.run({ input })) ?? null,
+});
+
+const savePreset = operation({
+  label: "desk.saveOnePreset",
+  input: api["preset.save"].input,
+  depends: { save: savePresetSlot.required, viewer: viewer.required },
+  run: async ({ save, viewer }, { input: { text } }): Promise<Said> => {
+    const got = await save.run({ input: { text, by: viewer.name } });
+    return got.kind === "no" ? { kind: "no", why: got.why.join("\n") } : { kind: "done" };
+  },
+});
+
+const selectPreset = operation({
+  label: "desk.selectOnePreset",
+  input: api["preset.select"].input,
+  depends: { select: selectPresetSlot.required, viewer: viewer.required },
+  run: async ({ select, viewer }, { input: { project, preset } }): Promise<Said> => {
+    const got = await select.run({ input: { project, preset, by: viewer.name } });
+    return got.kind === "no" ? { kind: "no", why: got.why.join("\n") } : { kind: "done" };
+  },
+});
+
 /** The machines and the accounts, with what you paused. */
 const seeYard = operation({
   label: "desk.seeYard",
@@ -411,11 +473,24 @@ const seeAlarms = operation({
 const heard = operation({
   label: "desk.heard",
   input: hintShape,
-  depends: { old: board.invalidate, grows: grows.controller, grew, seeAlarms, seePauses },
-  run: async ({ old, grows, grew, seeAlarms, seePauses }, { input }: { input: Hint }) => {
+  depends: {
+    old: board.invalidate,
+    grows: grows.controller,
+    grew,
+    seeAlarms,
+    seePauses,
+    seePresets,
+  },
+  run: async (
+    { old, grows, grew, seeAlarms, seePauses, seePresets },
+    { input }: { input: Hint },
+  ) => {
     switch (input.kind) {
       case "pauses":
         await seePauses.run();
+        return;
+      case "presets":
+        await seePresets.run();
         return;
       case "alarms":
         await seeAlarms.run();
@@ -445,14 +520,15 @@ const heard = operation({
 /** Some words got lost: each page reads again what it shows. */
 const allOld = operation({
   label: "desk.allOld",
-  depends: { old: board.invalidate, lookAgain, seeAlarms, seePauses },
-  run: async ({ old, lookAgain, seeAlarms, seePauses }) => {
+  depends: { old: board.invalidate, lookAgain, seeAlarms, seePauses, seePresets },
+  run: async ({ old, lookAgain, seeAlarms, seePauses, seePresets }) => {
     const parts = { rows: {}, threads: {}, lines: {} };
     await Promise.all([
       old.run({ input: parts }),
       lookAgain.run(),
       seeAlarms.run(),
       seePauses.run(),
+      seePresets.run(),
     ]);
   },
 });
@@ -491,6 +567,11 @@ export const desk = capsule({
     usual: usual.required,
     /** What the machines of a project can run. */
     starts: startsSlot.required,
+    presets: presetsSlot.required,
+    showPreset: showPresetSlot.required,
+    savePreset: savePresetSlot.required,
+    selectPreset: selectPresetSlot.required,
+    following: followingSlot.required,
     issues: withIssues.required,
     chats: withChats.required,
     alarms: alarmsSlot.required,
@@ -511,6 +592,9 @@ export const desk = capsule({
     want,
     seeYard,
     turnPause,
+    showPreset,
+    savePreset,
+    selectPreset,
   },
   hooks: {
     async start({ next, load, run, config }) {
@@ -518,6 +602,7 @@ export const desk = capsule({
       await run(lookAgain, {}, words);
       await run(seeAlarms, {}, words);
       await run(seePauses, {}, words);
+      await run(seePresets, {}, words);
 
       load(issues, words).set(config.issues);
       load(chats, words).set(config.chats);

@@ -35,17 +35,17 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
   turnyard login <account>             keep an API key or the token of a plan on this machine
   turnyard send <thread> <words>       put a task in a thread
       --wait       stay until it is done, or until it needs you
-      --now        for the agent that works now, not for the end of the list
+      --immediate  for the agent that works now, not for the end of the list
       --at <time>  start it at this time, such as 02:00
       --id <id>    the same id twice is one task
-      --project <name>  --agent <name>  --on <machine>  for a new thread
-      --way <way>  how its agent works: project-chat or mission
+      --project <name>  --role <name>  --agent <name>  --on <machine>  also for a new thread
       --file <path>  the agent can read this file; you can give more than one
       --check <command>  the task is done only when this passes; it must fail now
   turnyard take <from> <to> [<words>]  bring the work of one thread into another
       --wait
   turnyard branch <thread> <new> <words>
                                        a new thread that knows this one, and has its files
+      --role <name>  as for each new thread
       --after <task>  up to the end of this task: its id, or 1 for the first one
       --wait
   turnyard answer <thread> <answer>    answer the open question; a number picks a choice
@@ -71,6 +71,12 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
       --remove <id>
   turnyard read <thread> [--after <n>] all lines after line n
       --follow     and then each new line
+  turnyard preset                      which presets are there, and with which roles?
+  turnyard preset show <name>          its text; "mission@2" is its second version
+  turnyard preset save <file>          the text of this file is its next version
+  turnyard project                     which preset does each project follow?
+  turnyard project <name> --preset <name>
+                                       select it, once: with none, nothing starts there
   turnyard pause                       no new work starts; what works now goes to its end
       --on <machine>  --account <account>  only the new work there, or with this account
   turnyard resume                      new work starts again, with the same flags
@@ -389,7 +395,7 @@ const sendFlags = z.object({
   project: flag,
   agent: flag,
   on: flag,
-  way: flag,
+  role: flag,
   check: flag,
   file: z._default(z.array(z.string()), []),
 });
@@ -463,16 +469,21 @@ const send = operation({
   depends: { sendTask, timeOf, addFile },
   run: async ({ sendTask, timeOf, addFile }, { input: { args, flags } }) => {
     const [thread = "", ...text] = args;
-    const { at, project, agent, on, way, check, file } = sendFlags.parse(flags);
+    const { at, project, agent, on, role, check, file } = sendFlags.parse(flags);
 
-    const how = flags.now ? "now" : "next";
+    const delivery = flags.immediate ? "immediate" : "queued";
     const notBefore = at === undefined ? undefined : timeOf.run({ input: { text: at } });
     const files = [];
     for (const path of file) {
       files.push(await addFile.run({ input: { thread, project, path } }));
     }
-    const said = { text: text.join(" "), how, notBefore, files: files.length ? files : undefined };
-    const body = { ...said, project, agent, on, way, check };
+    const said = {
+      text: text.join(" "),
+      delivery,
+      notBefore,
+      files: files.length ? files : undefined,
+    };
+    const body = { ...said, project, agent, on, role, check };
     return sendTask.run({ input: { thread, body, flags } });
   },
 });
@@ -483,7 +494,9 @@ const take = operation({
   depends: { sendTask },
   run: ({ sendTask }, { input: { args, flags } }) => {
     const [from = "", thread = "", ...text] = args;
-    const body = { take: from, text: text.join(" ") || undefined };
+    const { role } = sendFlags.parse(flags);
+
+    const body = { take: from, text: text.join(" ") || undefined, role };
     return sendTask.run({ input: { thread, body, flags } });
   },
 });
@@ -521,7 +534,9 @@ const branch = operation({
     const task = z.optional(z.string()).parse(flags.after);
     const after =
       task === undefined ? undefined : await doneTask.run({ input: { thread: from, task } });
-    const body = { branch: { thread: from, after }, text: text.join(" ") };
+
+    const { role } = sendFlags.parse(flags);
+    const body = { branch: { thread: from, after }, text: text.join(" "), role };
     return sendTask.run({ input: { thread, body, flags } });
   },
 });
@@ -1063,6 +1078,147 @@ const resume = operation({
   run: ({ turnPause }, { input }) => turnPause.run({ input: { words: input, on: false } }),
 });
 
+const shownShape = z.object({
+  presets: z.array(
+    z.object({
+      name: z.string(),
+      version: z.number(),
+      start: z.string(),
+      roles: z.array(z.string()),
+    }),
+  ),
+});
+
+/** Each preset on one line. */
+const listPresets = operation({
+  label: "cli.listPresets",
+  input: words,
+  depends: { call, print },
+  run: async ({ call, print }, { input: { flags } }) => {
+    const got = await call.run({ input: { path: "/presets" } });
+    const { presets } = shownShape.parse(await got.json());
+    const lines = presets.map(
+      ({ name, version, roles }) => `${name}@${version}  ${roles.join(", ")}`,
+    );
+    print.run({ input: { text: flags.json ? JSON.stringify({ presets }) : lines.join("\n") } });
+    return 0;
+  },
+});
+
+const pinnedShape = z.object({ preset: z.string(), version: z.number() });
+
+const showPreset = operation({
+  label: "cli.showPreset",
+  input: words,
+  depends: { call, pathOf, print },
+  run: async ({ call, pathOf, print }, { input: { args, flags } }) => {
+    const path = pathOf.run({ input: { parts: ["presets", args[1] ?? ""] } });
+    const got = z
+      .extend(pinnedShape, { text: z.string() })
+      .parse(await (await call.run({ input: { path } })).json());
+    print.run({ input: { text: flags.json ? JSON.stringify(got) : got.text.trimEnd() } });
+    return 0;
+  },
+});
+
+const savePreset = operation({
+  label: "cli.savePreset",
+  input: words,
+  depends: { call, by, print },
+  run: async ({ call, by, print }, { input: { args, flags } }) => {
+    const [, path = ""] = args;
+    const text = await readFile(path, "utf8").catch(() => undefined);
+    if (text === undefined) throw new Refused(`There is no file "${path}".`);
+
+    const sent = { method: "POST", path: "/presets", body: { text, by } };
+    const got = z
+      .extend(pinnedShape, { isNew: z.boolean() })
+      .parse(await (await call.run({ input: sent })).json());
+    const { preset, version, isNew } = got;
+    const said = isNew ? "Saved" : "It is there already";
+    const line = `${said}: ${preset}@${version}. A project that follows another version keeps it.`;
+    print.run({ input: { text: flags.json ? JSON.stringify(got) : line } });
+    return 0;
+  },
+});
+
+const presetVerbs = z.enum(["list", "show", "save"]);
+
+/** How agents work and what they may do. */
+const preset = operation({
+  label: "cli.preset",
+  input: words,
+  depends: {
+    note: stderr.required,
+    list: listPresets,
+    show: showPreset,
+    save: savePreset,
+  },
+  run: async ({ note, ...of }, { input }): Promise<number> => {
+    const verb = presetVerbs.safeParse(input.args[0] ?? "list");
+    if (!verb.success) {
+      note.write(help);
+      return 2;
+    }
+    return of[verb.data].run({ input });
+  },
+});
+
+const followingShape = z.object({
+  projects: z.array(z.extend(z.partial(pinnedShape), { project: z.string() })),
+});
+
+/** What each project follows. */
+const listProjects = operation({
+  label: "cli.listProjects",
+  input: words,
+  depends: { call, print },
+  run: async ({ call, print }, { input: { flags } }) => {
+    const got = await call.run({ input: { path: "/projects" } });
+    const { projects } = followingShape.parse(await got.json());
+    const lines = projects.map(({ project, preset, version }) =>
+      preset === undefined
+        ? `${project}  no preset yet, so nothing starts there`
+        : `${project}  ${preset}@${version}`,
+    );
+    print.run({ input: { text: flags.json ? JSON.stringify({ projects }) : lines.join("\n") } });
+    return 0;
+  },
+});
+
+const selectPreset = operation({
+  label: "cli.selectPreset",
+  input: z.object({ words, preset: z.string() }),
+  depends: { call, pathOf, by, print },
+  run: async ({ call, pathOf, by, print }, { input: { words, preset } }) => {
+    const [name = ""] = words.args;
+    const path = pathOf.run({ input: { parts: ["projects", name, "preset"] } });
+    const sent = { method: "POST", path, body: { preset, by } };
+    const got = pinnedShape.parse(await (await call.run({ input: sent })).json());
+
+    const line = `${name} follows ${got.preset}@${got.version}.`;
+    print.run({ input: { text: words.flags.json ? JSON.stringify(got) : line } });
+    return 0;
+  },
+});
+
+const project = operation({
+  label: "cli.project",
+  input: words,
+  depends: { note: stderr.required, list: listProjects, select: selectPreset },
+  run: async ({ note, list, select }, { input }): Promise<number> => {
+    const { preset } = z.object({ preset: flag }).parse(input.flags);
+    const isNamed = input.args.length > 0;
+    if (!isNamed && preset === undefined) return list.run({ input });
+    if (isNamed && preset !== undefined) {
+      return select.run({ input: { words: input, preset } });
+    }
+
+    note.write(help);
+    return 2;
+  },
+});
+
 const useAccount = operation({
   label: "cli.useAccount",
   input: z.object({ words, account: z.string() }),
@@ -1289,20 +1445,23 @@ const commands = {
     least: 2,
     options: {
       wait: yes,
-      now: yes,
+      immediate: yes,
       at: text,
       id: text,
       project: text,
       agent: text,
       on: text,
-      way: text,
+      role: text,
       check: text,
       file: { type: "string", multiple: true },
       json,
     },
   },
-  take: { least: 2, options: { wait: yes, id: text, json } },
-  branch: { least: 3, options: { after: text, wait: yes, id: text, json } },
+  take: { least: 2, options: { role: text, wait: yes, id: text, json } },
+  branch: {
+    least: 3,
+    options: { after: text, role: text, wait: yes, id: text, json },
+  },
   answer: { least: 2, options: { wait: yes, json } },
   list: { least: 0, options: { project: text, json } },
   why: { least: 1, options: { json } },
@@ -1317,6 +1476,8 @@ const commands = {
     options: { add: text, want: text, after: text, remove: text, json },
   },
   read: { least: 1, options: { after: text, follow: yes, json } },
+  preset: { least: 0, options: { json } },
+  project: { least: 0, options: { preset: text, json } },
   pause: { least: 0, options: { on: text, account: text, json } },
   resume: { least: 0, options: { on: text, account: text, json } },
   stop: { least: 1, options: { all: yes, json } },
@@ -1343,6 +1504,8 @@ const names = z.enum([
   "keys",
   "webhooks",
   "read",
+  "preset",
+  "project",
   "pause",
   "resume",
   "stop",
@@ -1397,6 +1560,8 @@ const command = operation({
     keys,
     webhooks,
     read,
+    preset,
+    project,
     pause,
     resume,
     stop,

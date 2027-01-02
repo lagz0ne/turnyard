@@ -1,7 +1,11 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
 import { makeTestClock } from "@tinkered/core/testing";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { makeHouse } from "./house";
+import { FREE } from "./rights";
 
 // The command line and the API, over a real port.
 
@@ -45,16 +49,68 @@ test("a task that asks: send, answer, list, why, read", async () => {
   expect((await line(["list", "--project", "other"])).out).toBe("No threads yet.\n");
 });
 
-test("the agent of a thread can work in a certain way", async () => {
-  const { line } = await house();
-  await line(["send", "chat", "say Hello", "--way", "project-chat", "--wait"]);
-  const { out } = await line(["read", "chat"]);
-  expect(out).toContain('(Work in the way "project-chat" in this thread.');
-  expect((await line(["list"])).out).toMatch(/chat +say Hello\n/);
+test("a new thread follows the preset of its project, in the role that you name", async () => {
+  const { line } = await house({ follows: "project-chat" });
+  await line(["send", "chat", "say Hello", "--wait"]);
+  await line(["send", "work", "say Hello", "--role", "worker", "--wait"]);
+  const { threads } = JSON.parse((await line(["list", "--json"])).out);
+  expect(threads).toMatchObject([
+    { id: "work", role: "worker" },
+    { id: "chat", role: "coordinator" },
+  ]);
 
-  const wrong = await line(["send", "b", "say Hello", "--way", "sprint"]);
-  expect(wrong.code).not.toBe(0);
-  expect(wrong.note).toContain("project-chat");
+  const wrong = await line(["send", "b", "say Hello", "--role", "boss"]);
+  expect(wrong).toMatchObject({ code: 1, note: expect.stringContaining('"boss"') });
+  const late = await line(["send", "chat", "say More", "--role", "worker"]);
+  expect(late.note).toContain('"chat" has its role, and keeps it.');
+  // The preset belongs to the project, so a task cannot name one.
+  expect((await line(["send", "c", "say Hello", "--preset", "mission"])).code).toBe(2);
+});
+
+test("you read and save a preset", async () => {
+  const { line, home } = await house();
+  expect((await line(["preset"])).out).toContain("chat@1  agent\n");
+  const text = (await line(["preset", "show", "project-chat"])).out;
+  expect(text).toContain("maxParallel: 4");
+
+  const path = join(home, "mine.yaml");
+  await writeFile(path, text.replace("name: project-chat", "name: mine"));
+  expect((await line(["preset", "save", path])).out).toMatch(/^Saved: mine@1\./);
+  expect((await line(["preset", "save", path])).out).toMatch(/^It is there already: mine@1\./);
+  await writeFile(path, text.replace("maxDepth: 3\n", ""));
+  const wrong = await line(["preset", "save", path]);
+  expect(wrong).toMatchObject({ code: 1, note: "maxDepth is missing.\n" });
+  expect((await line(["preset", "save", join(home, "none")])).code).toBe(1);
+
+  expect((await line(["records"])).out).toContain("preset mine@1 saved");
+  expect((await line(["preset", "fly"])).code).toBe(2);
+});
+
+test("a project follows one preset: with none nothing starts, and you select it once", async () => {
+  const { ask, line } = await house({ follows: "" });
+  expect((await line(["project"])).out).toContain("home  no preset yet, so nothing starts there\n");
+  const task = JSON.stringify({ text: "say Hello", by: "ann" });
+  const got = await ask("POST", "/threads/a/tasks", task);
+  expect(got.status).toBe(400);
+  expect(await got.text()).toContain("turnyard project home --preset <name>. There is: chat");
+
+  const sprint = await line(["project", "home", "--preset", "sprint"]);
+  expect(sprint).toMatchObject({
+    code: 1,
+    note: expect.stringMatching(/^There is no preset "sprint"\. There is: chat, project-chat/),
+  });
+  expect(await line(["project", "home", "--preset", "chat"])).toMatchObject({
+    code: 0,
+    out: "home follows chat@1.\n",
+  });
+  expect((await line(["project"])).out).toContain("home  chat@1\n");
+  expect((await line(["records"])).out).toContain("project home follows chat@1");
+  expect((await line(["send", "a", "say Hello", "--wait"])).code).toBe(0);
+
+  const late = await line(["project", "home", "--preset", "mission"]);
+  expect(late).toMatchObject({ code: 1, note: expect.stringContaining("is a migration") });
+  expect((await ask("POST", "/projects/home/preset", "{}")).status).toBe(400);
+  expect((await line(["project", "home"])).code).toBe(2);
 });
 
 test("a task is done only when its check passes", async () => {
@@ -108,12 +164,12 @@ test("a list that waits: edit, move, drop, stop, go", async () => {
 });
 
 test("a thread starts other ones: read, and stop all of them", async () => {
-  const { line } = await house({ children: "yes" });
+  const { line } = await house({ preset: FREE });
   // It waits for the results too.
   const { code, out } = await line(["send", "a", "give say Uno; say Started", "--wait"]);
   expect(code).toBe(0);
   expect((await line(["list"])).out.match(/^rests/gm)).toHaveLength(2);
-  expect(out).toContain("+ a.1 (script) say Uno\n");
+  expect(out).toContain("+ a.1 (agent, script) say Uno\n");
   expect(out).toContain("  a.1: done\n> The results of a.1\n");
 
   await line(["send", "b", "give wait 600s; say Started"]);

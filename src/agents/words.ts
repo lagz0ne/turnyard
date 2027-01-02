@@ -4,20 +4,59 @@ import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { placeOfCopy } from "@/host/copies";
+import type { Rights } from "@/presets/shapes";
 import type { Body, Line, Task, Thread } from "@/thread/shapes";
-import { wayShape } from "@/ways";
-import { texts } from "@/ways/texts";
 
 // Our words to an agent, the same for each one: where it works, and what it missed.
 
-/** The text of the way in which it works. In these words it stays, also when its session gets a summary. */
-const wayOf = operation({
-  label: "words.wayOf",
-  input: z.custom<Pick<Thread, "way">>(),
-  run: (_, { input: { way } }) => {
-    const known = wayShape.safeParse(way);
-    if (!known.success) return "";
-    return `\n\nIn this thread you work in the way "${known.data}". This is its text:\n\n${texts[known.data].text}`;
+/** What it may do with its remote repository. */
+const pushOf = operation({
+  label: "words.pushOf",
+  input: z.object({ remote: z.boolean(), may: z.boolean() }),
+  run: (_, { input: { remote, may } }) => {
+    if (!remote) return "Your folder has no remote repository, so you cannot push.";
+    return may
+      ? "`git fetch` and `git push` work. A push goes to the person first, who can say no: push only when the task asks for it."
+      : "`git fetch` works. You may not push.";
+  },
+});
+
+const READS =
+  'You may read all files, and change none. We look at that after your work, and your result does not count when a file is another one. Files that "take" brings are fine.';
+
+const GIVES =
+  'With the tool "delegate" of "turnyard" you give tasks to other threads. It says to which ones.';
+
+const TOOLS = [
+  { name: "list", does: '"list" shows you the threads of this project.' },
+  { name: "read", does: '"read" shows you what happened in one of them.' },
+  { name: "take", does: '"take" gets you the files of one.' },
+  {
+    name: "later",
+    does: '"later" gives you a task in this thread at a later time, so do not wait or sleep for long.',
+  },
+];
+
+/** What it may do with files, other threads and a push. */
+const rightsOf = operation({
+  label: "words.rightsOf",
+  input: z.object({
+    role: z.optional(z.custom<Rights>()),
+    remote: z.boolean(),
+    outside: z.boolean(),
+  }),
+  depends: { pushOf },
+  run: ({ pushOf }, { input: { role, remote, outside } }) => {
+    const { files, tools = [], delegate } = role ?? {};
+    const does = outside ? [] : TOOLS.filter(({ name }) => tools.includes(name));
+    return [
+      pushOf.run({ input: { remote, may: tools.includes("push") } }),
+      files === "read" ? READS : "",
+      delegate ? GIVES : "",
+      ...does.map(({ does }) => does),
+    ]
+      .filter(Boolean)
+      .join("\n");
   },
 });
 
@@ -29,27 +68,27 @@ export const about = operation({
     remote: z.boolean(),
     /** Its tool for a question. */
     ask: z.string(),
+    /** What its preset says to it. */
+    instructions: z.string(),
     /** What happens to work that it starts and does not wait for. */
     beside: z.string(),
-    thread: z.custom<Pick<Thread, "outside" | "way">>(),
+    thread: z.custom<Pick<Thread, "outside" | "role">>(),
   }),
-  depends: { wayOf },
-  run: (
-    { wayOf },
-    { input: { hosts, remote, ask, beside, thread } },
-  ) => `You work on the tasks of a queue. The person is often away, and each question can wait for hours.
-Ask with ${ask}, and only when the answer changes your work.
-You work in a container. ${
-    remote
-      ? "`git fetch` and `git push` work. A push goes to the person first, who can say no: push only when the task asks for it."
-      : "Your folder has no remote repository, so you cannot push."
-  }
+  depends: { rightsOf },
+  run: ({ rightsOf }, { input }) => {
+    const { hosts, remote, ask, instructions, beside, thread } = input;
+    const { role, outside = false } = thread;
+    const asks = role?.tools.includes("ask")
+      ? `Ask with ${ask}, and only when the answer changes your work.`
+      : "You cannot ask the person. When you cannot go on, say in your result what is missing.";
+    const own = instructions.trim()
+      ? `\n\nYou have the role "${role?.name}" of the preset "${role?.preset}". Its text:\n\n${instructions.trim()}`
+      : "";
+    return `You work on the tasks of a queue. The person is often away, and each question can wait for hours.
+${asks}
+You work in a container.
+${rightsOf.run({ input: { role, remote, outside } })}
 ${beside}
-With the tool "send" of "turnyard" you can give large parts of a task to new threads that work at the same time${
-    thread.outside
-      ? "."
-      : ', or a task to a thread that is there already. "list" and "read" show you the threads of this project, and "take" gets you their files. "later" gives you a task in this thread at a later time, so do not wait or sleep for long.'
-  }
 Your words are Markdown, and the person reads them on a phone. They see tables, and a code change in a block with the name \`diff\`. They see a picture of your folder with \`![what it shows](chart.png)\`, and can open a file with \`[name](out/report.pdf)\`.
 You can also draw a part that the person uses, as a block with its name and JSON in it. What they pick or write is your next task, so you do not wait for it:
 \`\`\`choice
@@ -58,7 +97,8 @@ You can also draw a part that the person uses, as a block with its name and JSON
 \`\`\`form
 {"ask": "The new shop", "fields": [{"name": "Name"}, {"name": "Size", "of": ["S", "M"]}, {"name": "Note", "maybe": true}]}
 \`\`\`
-The network reaches only these addresses: ${hosts.join(", ") || "none"}.${wayOf.run({ input: thread })}`,
+The network reaches only these addresses: ${hosts.join(", ") || "none"}.${own}`;
+  },
 });
 
 /** A short name for these words: a run shows which ones it had. */
@@ -162,6 +202,18 @@ const ends = {
   skipped: "It did not happen.",
 };
 
+/** It changed files after its last words, and its role may not. */
+const changeNews = operation({
+  label: "words.changeNews",
+  input: z.object({ since: z.custom<readonly Body[]>() }),
+  run: (_, { input: { since } }) => {
+    const last = since.findLast((body) => body.kind === "changed");
+    if (last?.kind !== "changed") return undefined;
+    const names = last.files.map((file) => `\`${file}\``).join(", ");
+    return `Your role may not change files, and these are changed: ${names}. So your result does not count yet. Put them back as they are in the commit ${last.base}, and remove the ones that are not in it. Then write your whole result again.`;
+  },
+});
+
 /** Its check still fails after its last words. */
 const checkNews = operation({
   label: "words.checkNews",
@@ -199,10 +251,11 @@ const callNews = operation({
 export const newsOf = operation({
   label: "words.newsOf",
   input: z.object({ lines: z.custom<readonly Line[]>() }),
-  depends: { checkNews, callNews },
-  run: ({ checkNews, callNews }, { input: { lines } }) => {
+  depends: { changeNews, checkNews, callNews },
+  run: ({ changeNews, checkNews, callNews }, { input: { lines } }) => {
     const bodies = lines.map((line) => line.body);
     const since = bodies.slice(bodies.findLastIndex((body) => body.kind === "run") + 1);
-    return checkNews.run({ input: { since } }) ?? callNews.run({ input: { bodies, since } });
+    const fault = changeNews.run({ input: { since } }) ?? checkNews.run({ input: { since } });
+    return fault ?? callNews.run({ input: { bodies, since } });
   },
 });

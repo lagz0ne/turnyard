@@ -10,6 +10,7 @@ import { told } from "@/page/told";
 import { makeHouse } from "./house";
 import { makeMaker } from "./maker";
 import { enter, makePhone } from "./phone";
+import { FREE } from "./rights";
 
 // Messages to a phone, over real ports. Only the maker of the phone is ours.
 
@@ -85,7 +86,7 @@ test("you turn messages on, go away, and hear about a question and the end, each
 });
 
 test("the work of a child is no news, and its question is", async () => {
-  const { line, maker, signIn } = await makeAll({ children: "yes" });
+  const { line, maker, signIn } = await makeAll({ preset: FREE });
   const { scope } = await signIn();
   await scope.run(told.turnOn);
 

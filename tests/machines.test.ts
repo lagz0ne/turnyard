@@ -8,11 +8,12 @@ import { afterEach, describe, expect, test } from "vite-plus/test";
 import { PIECE } from "@/host/pack-store";
 import { projects } from "@/host/projects";
 import { linkClient } from "@/link/client";
-import { BEFORE, VERSION, VERSION_HEADER } from "@/link/contract";
+import { VERSION, VERSION_HEADER } from "@/link/contract";
 import { linkPacks } from "@/link/packs";
 
 import { closeAll, closers } from "./coder";
 import { makeHouse } from "./house";
+import { FREE } from "./rights";
 import { joinAs, makeShip } from "./ship";
 
 // A second machine: how it joins, how it gets work over HTTP, and what it can not do. The agent is a
@@ -178,7 +179,7 @@ describe("its work", () => {
   }, 30_000);
 
   test("its agent sees the other threads of its project, and gives them work", async () => {
-    const { house, ship, send } = await makeYard({ children: "yes" });
+    const { house, ship, send } = await makeYard({ preset: FREE });
     await ship();
     await send("a", "give say One; say Started", "--on", "ship");
     await expect
@@ -406,7 +407,7 @@ describe("a call to the server", () => {
 
     await house.line(["send", "a", "wait 2s; say Two"]);
     await writeFile(path, "due");
-    await house.line(["send", "a", "say Three", "--now", "--file", path, "--wait"]);
+    await house.line(["send", "a", "say Three", "--immediate", "--file", path, "--wait"]);
     await expect.poll(async () => (await readdir(dir)).length).toBe(2);
   });
 
@@ -470,15 +471,16 @@ describe("a call to the server", () => {
     expect(said).toContain("ship: its Turnyard is too old. Update it there.");
   });
 
-  test("a machine of the version before works on: it gets one thread, and its words grow", async () => {
+  test("gets as many threads as it has places, and its words count for these alone", async () => {
     const { house, join } = await makeYard();
     const { kept } = await join("ship");
     for (const thread of ["a", "b"]) await house.line(["send", thread, "say hi", "--on", "ship"]);
+    await house.line(["send", "c", "wait 60s", "--on", "box"]);
 
     const call = async (name: string, body: unknown) => {
       const answer = await fetch(new URL(`link/${name}`, house.url), {
         method: "POST",
-        headers: { authorization: `Bearer ${kept?.key}`, [VERSION_HEADER]: BEFORE },
+        headers: { authorization: `Bearer ${kept?.key}`, [VERSION_HEADER]: VERSION },
         body: JSON.stringify(body),
       });
       return { status: answer.status, body: await answer.json() };
@@ -489,12 +491,23 @@ describe("a call to the server", () => {
     expect(settings).toMatchObject({ kind: "settings" });
 
     const first = (await call("next", { ...ask, seen: settings.seen })).body;
-    expect(first).toMatchObject({ kind: "thread", thread: { id: "a", lease: { host: "ship" } } });
-    expect((await call("grow", { thread: "a", text: "One" })).status).toBe(200);
-    expect((await call("now", { thread: "a", text: "Reads b.txt" })).status).toBe(200);
-    expect(house.does).toEqual(["Reads b.txt"]);
+    expect(first).toMatchObject({
+      kind: "threads",
+      threads: [
+        { id: "a", lease: { host: "ship" } },
+        { id: "b", lease: { host: "ship" } },
+      ],
+    });
+    const all = [
+      { thread: "a", text: "One", now: "Reads b.txt" },
+      { thread: "c", text: "Two", now: "Reads c.txt" },
+    ];
+    expect((await call("grow", { all })).status).toBe(200);
+    expect(house.does).toContain("Reads b.txt");
+    expect(house.does).not.toContain("Reads c.txt");
 
     expect((await call("now", { thread: "a" })).status).toBe(404);
+    expect((await call("grow", { thread: "a" })).status).toBe(400);
     expect((await call("next", "no")).status).toBe(400);
   });
 

@@ -31,7 +31,9 @@ const calm = async (options: Parameters<typeof makeWorld>[0] = {}) => {
   closers.push(world.close);
   const { scope, core } = world.at();
   const run = async (thread: string, id: string, text: string, more = {}) => {
-    const got = await scope.run(core.send, { input: { thread, id, by: "ann", text, ...more } });
+    const got = await scope.run(core.send, {
+      input: { thread, id, by: "ann", text, ...more },
+    });
     await world.settle();
     return got;
   };

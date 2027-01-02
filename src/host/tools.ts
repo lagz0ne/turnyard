@@ -5,29 +5,23 @@ import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { JOINT, type Offer, type Used } from "@/mediator/shapes";
+import { deliveryShape, type Rights } from "@/presets/shapes";
 import type { Row } from "@/stores/slots";
-import { CHILDREN } from "@/thread/numbers";
 import {
   type Call,
   type Later,
   laterShape,
   type Line,
   type Share,
-  shareShape,
   type Thread,
 } from "@/thread/shapes";
-import { wayShape } from "@/ways";
-import { texts } from "@/ways/texts";
 
 import { newestOf, WHO, wordsOf } from "./past";
 import type { AsksPerson, Caller, Told } from "./wishes";
 
 // Our own tools for an agent, over MCP: each agent can call them in the same way. They show the other
-// threads of its project, and give work to them or to new ones. The gate knows by the pass whose call it is.
-
-const agentsSlot = tag<Operation.Handle<Promise<string[]>, { project: string }>>({
-  label: "tools.agents",
-});
+// threads of its project, and give work to them or to new ones. An agent has only the ones that its
+// preset lists. The gate knows by the pass whose call it is.
 
 const wishSlot = tag<Operation.Handle<Promise<Told>, { thread: string; call: Call }>>({
   label: "tools.wish",
@@ -85,65 +79,102 @@ const ROWS = 50;
 const LINES = 300;
 const LONG = 20_000;
 
+const WHICH = {
+  new: "a new thread",
+  own: "a thread that you started",
+  giver: "the thread that gave you your task",
+  any: "each thread of this role, from `list`",
+};
+
+/** What its preset says about one role. */
+const describeRole = operation({
+  label: "tools.describeRole",
+  input: z.object({
+    role: z.string(),
+    line: z.custom<NonNullable<Rights["delegate"]>[string]>(),
+  }),
+  run: (_, { input: { role, line } }) => {
+    const { threads, delivery, approval, maxParallel, maxTotal } = line;
+    const where = threads.map((kind) => WHICH[kind]).join(", or ");
+    const yes = approval === "required" ? " The person must say yes first." : "";
+    return `- "${role}": ${where}. Delivery: ${delivery.join(" or ")}.${yes} At most ${maxParallel} open at once, and ${maxTotal} in all until the person writes to you again.`;
+  },
+});
+
 /** What an agent reads about the tool that gives work away. */
-const describeSend = operation({
-  label: "tools.describeSend",
-  input: z.object({ agents: z.array(z.string()), outside: z.boolean() }),
-  run: (_, { input: { agents, outside } }) => ({
-    name: "send",
-    description: `Gives work to other threads. A new one is an agent with its own copy of your files as they are now, and it knows nothing but your text, so write all that it needs.${outside ? "" : " One that is there already, from `list`, keeps its own files and knows its past."} They work at the same time as you. Use it for parts that are large and do not need each other; for a small one, do it here. The person may have to say yes first. You do not wait for the threads: end your turn, and their results come to you as a new task.`,
-    inputSchema: {
-      type: "object",
-      properties: {
-        tasks: {
-          type: "array",
-          minItems: 1,
-          maxItems: CHILDREN,
-          items: {
-            type: "object",
-            properties: {
-              text: { type: "string", description: "The whole task, in plain words." },
-              ...(outside
-                ? {}
-                : {
-                    thread: {
-                      type: "string",
-                      description: "A thread from `list`. None: a new one.",
-                    },
-                  }),
-              check: {
-                type: "string",
-                description:
-                  "A shell command that proves the work, such as `bun test search`. We run it in the folder of that thread. It must fail before the work, and the task is done only when it passes. Give one when you can.",
+const describeDelegate = operation({
+  label: "tools.describeDelegate",
+  input: z.object({ lines: z.custom<NonNullable<Rights["delegate"]>>(), outside: z.boolean() }),
+  depends: { describeRole },
+  run: ({ describeRole }, { input: { lines, outside } }) => {
+    const roles = Object.entries(lines).map(([role, line]) =>
+      describeRole.run({ input: { role, line } }),
+    );
+    const hasOld =
+      !outside &&
+      Object.values(lines).some(({ threads }) => threads.some((kind) => kind !== "new"));
+    const old = hasOld
+      ? "A thread that is there already keeps its own files and knows its past. "
+      : "";
+    return {
+      name: "delegate",
+      description: `Gives a task to another thread. You stay responsible for it, so check the result. A new thread is an agent with its own copy of your files as they are now, and it knows nothing but your text, so write all that it needs. ${old}They work at the same time as you. You do not wait for them: end your turn, and their results come to you as a new task.
+
+Your preset permits:
+${roles.join("\n")}`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          tasks: {
+            type: "array",
+            minItems: 1,
+            items: {
+              type: "object",
+              properties: {
+                text: { type: "string", description: "The whole task, in plain words." },
+                role: { type: "string", enum: Object.keys(lines) },
+                ...(hasOld
+                  ? {
+                      thread: {
+                        type: "string",
+                        description: "A thread that is there already. None: a new one.",
+                      },
+                    }
+                  : {}),
+                delivery: {
+                  type: "string",
+                  enum: ["queued", "immediate"],
+                  description:
+                    "`queued`: its next task, after the ones that wait there. `immediate`: into the task that it works on now, at its next step. Use that only to correct a thread that is at work. When it does not work, it is its next task.",
+                },
+                check: {
+                  type: "string",
+                  description:
+                    "A shell command that proves the work, such as `bun test search`. We run it in the folder of that thread. It must fail before the work, and the task is done only when it passes. Give one when you can.",
+                },
               },
-              agent: {
-                type: "string",
-                enum: agents,
-                description:
-                  "For a new thread. None: the same as you. `command` is no model: it runs your text as a shell command, and its words are the result.",
-              },
+              required: ["text", "role", "delivery"],
+              additionalProperties: false,
             },
-            required: ["text"],
-            additionalProperties: false,
+          },
+          back: {
+            type: "string",
+            enum: ["all", "each"],
+            description:
+              "How the results come: `all` in one task when the last thread is done, or `each` one at once.",
           },
         },
-        back: {
-          type: "string",
-          enum: ["all", "each", "no"],
-          description:
-            "How the results come: all in one task when the last thread is done (the usual one), each one at once, or not at all.",
-        },
+        required: ["tasks", "back"],
+        additionalProperties: false,
       },
-      required: ["tasks"],
-      additionalProperties: false,
-    },
-  }),
+    };
+  },
 });
 
 const list = {
   name: "list",
   description:
-    "The threads of this project, the newest first: name, state, agent and title. Each one is an agent that works on tasks.",
+    "The threads of this project, the newest first: name, state, role, agent and title. Each one is an agent that works on tasks.",
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
 };
 
@@ -178,8 +209,6 @@ const ask = {
   },
 };
 
-const about = wayShape.options.map((name) => `"${name}": ${texts[name].about}`).join("; ");
-
 const take = {
   name: "take",
   description:
@@ -211,21 +240,23 @@ const later = {
   },
 };
 
-const way = {
-  name: "way",
-  description: `How to work in a certain way. Read it when a task names one and you do not have its text yet, and not else. ${about}.`,
-  inputSchema: {
-    type: "object",
-    properties: { name: { type: "string", enum: wayShape.options } },
-    required: ["name"],
-    additionalProperties: false,
-  },
-};
-
 const callShape = z.discriminatedUnion("name", [
   z.object({
-    name: z.literal("send"),
-    arguments: z.extend(shareShape, { back: z._default(shareShape.shape.back, "all") }),
+    name: z.literal("delegate"),
+    arguments: z.strictObject({
+      tasks: z
+        .array(
+          z.strictObject({
+            text: z.string().check(z.minLength(1)),
+            role: z.string(),
+            thread: z.optional(z.string()),
+            delivery: deliveryShape,
+            check: z.optional(z.string().check(z.minLength(1))),
+          }),
+        )
+        .check(z.minLength(1)),
+      back: z.enum(["all", "each"]),
+    }),
   }),
   z.object({ name: z.literal("list") }),
   z.object({
@@ -233,7 +264,6 @@ const callShape = z.discriminatedUnion("name", [
     arguments: z.object({ question: z.string(), choices: z._default(z.array(z.string()), []) }),
   }),
   z.object({ name: z.literal("read"), arguments: z.object({ thread: z.string() }) }),
-  z.object({ name: z.literal("way"), arguments: z.object({ name: wayShape }) }),
   z.object({ name: z.literal("take"), arguments: z.object({ thread: z.string() }) }),
   z.object({
     name: z.literal("later"),
@@ -252,51 +282,18 @@ const resultOf = operation({
   }),
 });
 
-/** The thread that a task names, with its agent. Or why it cannot get work. */
-const targetOf = operation({
-  label: "tools.targetOf",
-  input: z.object({ task: z.custom<Share["tasks"][number]>(), thread: z.custom<Caller>() }),
-  depends: { state: stateSlot.required, agents: agentsSlot.required },
-  run: async (
-    { state, agents },
-    { input: { task, thread } },
-  ): Promise<{ task: Share["tasks"][number] } | { why: string }> => {
-    if (task.thread === undefined) {
-      const known = await agents.run({ input: { project: thread.project } });
-      if (task.agent === undefined || known.includes(task.agent)) return { task };
-      return { why: `There is no agent "${task.agent}" here. There is: ${known.join(", ")}.` };
-    }
-
-    const other = await state.run({ input: { thread: task.thread } });
-    if (other?.project !== thread.project) {
-      return { why: `There is no thread "${task.thread}" in this project.` };
-    }
-    if (task.agent !== undefined && task.agent !== other.agent) {
-      return { why: `The agent of "${task.thread}" is ${other.agent}, and it stays so.` };
-    }
-    return { task: { ...task, agent: other.agent } };
-  },
-});
-
-/** It gives work away. None: its run is over. */
-const callSend = operation({
-  label: "tools.callSend",
+/** It gives work away. The server looks at its rights. None: its run is over. */
+const callDelegate = operation({
+  label: "tools.callDelegate",
   input: z.object({ share: z.custom<Share>(), thread: z.custom<Caller>() }),
-  depends: { targetOf, wish: wishSlot.required, resultOf },
-  run: async ({ targetOf, wish, resultOf }, { input: { share, thread } }) => {
-    const tasks: Share["tasks"] = [];
-    for (const task of share.tasks) {
-      const target = await targetOf.run({ input: { task, thread } });
-      if ("why" in target) return resultOf.run({ input: { text: target.why, good: false } });
-      tasks.push(target.task);
-    }
-
-    const input = tasks.length === 1 ? "1 task" : `${tasks.length} tasks`;
+  depends: { wish: wishSlot.required, resultOf },
+  run: async ({ wish, resultOf }, { input: { share, thread } }) => {
+    const { length } = share.tasks;
+    const input = length === 1 ? "1 task" : `${length} tasks`;
     const told = await wish.run({
-      input: { thread: thread.id, call: { name: "send", input, share: { ...share, tasks } } },
+      input: { thread: thread.id, call: { name: "delegate", input, share } },
     });
-    if (!told) return undefined;
-    return resultOf.run({ input: { text: told.text, good: told.end === "done" } });
+    return told && resultOf.run({ input: { text: told.text, good: told.end === "done" } });
   },
 });
 
@@ -310,9 +307,9 @@ const callList = operation({
     const lines = rows
       .toSorted((a, b) => b.at - a.at)
       .slice(0, ROWS)
-      .map(({ id, state, agent, title }) => {
+      .map(({ id, state, agent, role, title }) => {
         const name = id === thread.id ? `${id} (you)` : id;
-        return [name, state, agent, title].join(" · ");
+        return [name, state, role || "no role", agent, title].join(" · ");
       });
     return resultOf.run({ input: { text: lines.join("\n"), good: true } });
   },
@@ -359,8 +356,13 @@ const callRead = operation({
 const callTake = operation({
   label: "tools.callTake",
   input: z.object({ id: z.string(), thread: z.custom<Caller>() }),
-  depends: { state: stateSlot.required, talk: talkSlot.required, resultOf },
-  run: async ({ state, talk, resultOf }, { input: { id, thread } }) => {
+  depends: {
+    state: stateSlot.required,
+    talk: talkSlot.required,
+    wish: wishSlot.required,
+    resultOf,
+  },
+  run: async ({ state, talk, wish, resultOf }, { input: { id, thread } }) => {
     const no = (text: string) => resultOf.run({ input: { text, good: false } });
     const { project } = thread;
     const other = await state.run({ input: { thread: id } });
@@ -370,6 +372,8 @@ const callTake = operation({
     const mine = await state.run({ input: { thread: thread.id } });
     await talk.run({ input: { project, way: "fetch" } });
     const save = other.saved;
+    const call = { name: "take", input: id, take: { from: id, save } };
+    if (!(await wish.run({ input: { thread: thread.id, call } }))) return undefined;
     const text = `The last save of "${id}" is the commit ${save}. To bring its changes in: \`git diff --binary ${mine?.saved ?? "HEAD"}...${save} | git apply\`. If that does not fit, see \`git show ${save}:<file>\` and bring them in by hand. Keep what both wanted.`;
     return resultOf.run({ input: { text, good: true } });
   },
@@ -423,13 +427,23 @@ const callOther = operation({
   },
 });
 
-/** Strangers write in this thread, and read its answers. So its agent sees no other thread: not what
- * happened there, and not their names. And it does not start by itself. */
-const alone = operation({
-  label: "tools.alone",
+const NO_OTHERS = ["list", "read", "take", "later"];
+
+/** Why this agent does not have this tool. None: it has it. Strangers can write in a thread, and read
+ * its answers: then its agent sees no other thread, also when its preset says so. */
+const lacks = operation({
+  label: "tools.lacks",
   input: z.object({ name: z.string(), thread: z.custom<Caller>() }),
-  run: (_, { input: { name, thread } }) =>
-    Boolean(thread.outside) && ["list", "read", "take", "later"].includes(name),
+  run: (_, { input: { name, thread } }) => {
+    const { role, outside } = thread;
+    if (outside && NO_OTHERS.includes(name)) {
+      return "Everybody can read and write in this thread, so its agent cannot do this here.";
+    }
+
+    const [server = name] = name.split(JOINT);
+    const has = name === "delegate" ? role?.delegate : role?.tools.includes(server);
+    return has ? undefined : `Your preset does not give you "${server}".`;
+  },
 });
 
 /** The agent calls a tool. None: its run is over. */
@@ -437,8 +451,8 @@ const callTool = operation({
   label: "tools.callTool",
   input: z.object({ params: z.unknown(), thread: z.custom<Caller>() }),
   depends: {
-    alone,
-    callSend,
+    lacks,
+    callDelegate,
     callList,
     callRead,
     callTake,
@@ -449,6 +463,8 @@ const callTool = operation({
   },
   run: async (deps, { input: { params, thread } }) => {
     const other = otherShape.safeParse(params);
+    const why = other.success && deps.lacks.run({ input: { name: other.data.name, thread } });
+    if (why) return deps.resultOf.run({ input: { text: why, good: false } });
     if (other.success && other.data.name.includes(JOINT)) {
       return deps.callOther.run({ input: { call: other.data, thread } });
     }
@@ -457,14 +473,9 @@ const callTool = operation({
     if (!call.success) {
       return deps.resultOf.run({ input: { text: z.prettifyError(call.error), good: false } });
     }
-    if (deps.alone.run({ input: { name: call.data.name, thread } })) {
-      const text = "Everybody can read and write in this thread, so its agent cannot do this here.";
-      return deps.resultOf.run({ input: { text, good: false } });
-    }
-
     switch (call.data.name) {
-      case "send":
-        return deps.callSend.run({ input: { share: call.data.arguments, thread } });
+      case "delegate":
+        return deps.callDelegate.run({ input: { share: call.data.arguments, thread } });
       case "list":
         return deps.callList.run({ input: { thread } });
       case "read":
@@ -473,10 +484,6 @@ const callTool = operation({
         return deps.callTake.run({ input: { id: call.data.arguments.thread, thread } });
       case "later":
         return deps.callLater.run({ input: { ...call.data.arguments, thread } });
-      case "way": {
-        const { text } = texts[call.data.arguments.name];
-        return deps.resultOf.run({ input: { text, good: true } });
-      }
       case "ask":
         return deps.callAsk.run({ input: { ...call.data.arguments, thread } });
     }
@@ -491,20 +498,32 @@ const askShape = z.object({
 
 const helloShape = z.object({ protocolVersion: z.string() });
 
+/** Our tools. An agent with a question tool of its own does not need ours. */
+const ownOf = operation({
+  label: "tools.ownOf",
+  input: z.object({ thread: z.custom<Caller>() }),
+  depends: { asks: asksSlot.required, describeDelegate },
+  run: ({ asks, describeDelegate }, { input: { thread } }) => {
+    const { id, role, outside = false } = thread;
+    const lines = role?.delegate;
+    const delegate = lines ? [describeDelegate.run({ input: { lines, outside } })] : [];
+    const more = asks.run({ input: { thread: id } }) ? [ask] : [];
+    return [...delegate, list, read, take, later, ...more];
+  },
+});
+
 /** What one message gets. None: no answer comes any more. */
 const reply = operation({
   label: "tools.reply",
   input: z.object({ said: askShape, thread: z.custom<Caller>() }),
   depends: {
-    agents: agentsSlot.required,
-    asks: asksSlot.required,
     offer: offerSlot.required,
-    describeSend,
-    alone,
+    ownOf,
+    lacks,
     callTool,
   },
   run: async (deps, { input: { said, thread } }) => {
-    const { agents, asks, offer, describeSend, alone, callTool } = deps;
+    const { offer, ownOf, lacks, callTool } = deps;
     const { method, params } = said;
     switch (method) {
       case "initialize":
@@ -519,19 +538,12 @@ const reply = operation({
       case "ping":
         return { result: {} };
       case "tools/list": {
-        const known = await agents.run({ input: { project: thread.project } });
-        const send = describeSend.run({
-          input: { agents: known, outside: Boolean(thread.outside) },
-        });
-        const more = asks.run({ input: { thread: thread.id } }) ? [ask] : [];
-
         // A tool of another server can be away for a moment. Ours are always there.
         const others = await offer.settle({ input: { project: thread.project } });
         const theirs = others.status === "success" ? others.value : [];
-        const own = [send, list, read, take, later, way].filter(
-          ({ name }) => !alone.run({ input: { name, thread } }),
-        );
-        return { result: { tools: [...own, ...more, ...theirs] } };
+        const all = [...ownOf.run({ input: { thread } }), ...theirs];
+        const has = ({ name }: { name: string }) => !lacks.run({ input: { name, thread } });
+        return { result: { tools: all.filter(has) } };
       }
       case "tools/call": {
         const result = await callTool.run({ input: { params, thread } });
@@ -569,8 +581,6 @@ const serve = operation({
 export const tools = capsule({
   label: "tools",
   config: {
-    /** The agents that the accounts of a project can pay. */
-    agents: agentsSlot.required,
     /** Asks the run of a thread, and waits for what comes of it. */
     wish: wishSlot.required,
     /** Hears a question for the person. */

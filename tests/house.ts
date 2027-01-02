@@ -81,6 +81,7 @@ import type { Rule } from "@/thread/shapes";
 import { traces } from "@/traces";
 
 import { lateKit } from "./late-kit";
+import { keep, makeKinds } from "./rights";
 
 // The server of `cmds/serve.ts` on a real port, in this process, and the command line beside it.
 
@@ -97,12 +98,11 @@ type What = {
   base?: Project["base"];
   more?: Record<string, string>;
   backup?: Project["backup"];
-  children?: Rule;
   machines?: string[];
 };
 
 const projectOf = (what: What) => {
-  const { repo, hosts, image, base, backup, children, more = {}, rule: push = "yes" } = what;
+  const { repo, hosts, image, base, backup, more = {}, rule: push = "yes" } = what;
   const accounts = ["work", ...Object.keys(more)];
   return projectShape.parse({
     machines: what.machines ?? ["box"],
@@ -111,7 +111,6 @@ const projectOf = (what: What) => {
     image,
     base,
     push,
-    children,
     accounts,
     backup,
   });
@@ -287,7 +286,7 @@ export const makeRunner = (
 /** The agents that you bring to a machine. */
 export const makeGuests = (all: Record<string, unknown> = {}, loop?: string) =>
   guests({
-    all: guestsShape.parse(all),
+    all: guestsShape.parse(all).yours,
     own: { command: loop ? [loop] : undefined, model: "claude-opus-5-6" },
     which: (name) => Bun.which(name),
   });
@@ -333,8 +332,10 @@ export const makeHouse = async (
     backup?: Project["backup"];
     /** The limits of its accounts. */
     accounts?: Record<string, { calls: number }>;
-    /** May an agent start threads? */
-    children?: Rule;
+    /** What the agents of new threads may do. None: you say yes before they give work to others. */
+    preset?: string;
+    /** The preset that its projects follow, by its name. None: the one above. "": nobody selected one. */
+    follows?: string;
     /** The machines of its project. `box` is the one in the server. */
     machines?: string[];
     /** How long background work can go on after the last words. */
@@ -433,6 +434,10 @@ export const makeHouse = async (
     pass: plans.pass,
   });
   const written = records({ book });
+  const kinds = makeKinds(
+    { book, live: here.live, list: store.list, record: written.write },
+    { ...options, usual },
+  );
   const crew = joins({
     book,
     url: "https://turnyard.example",
@@ -440,12 +445,14 @@ export const makeHouse = async (
     record: written.write,
   });
   const back = lastRestore({ book });
-  const first = createScope({
-    capsules: [exits({ file: process.env.TINKER_EXITS }), ...stores, written, crew, back],
-  });
+  const first = await createScope({
+    capsules: [exits({ file: process.env.TINKER_EXITS }), ...stores, written, crew, back, kinds],
+  }).ready;
   await first.run(crew.claim, { input: { place: seat } });
   const since = await first.run(back.since);
   await first.run(written.compare, { input: { server: name, settings: rules } });
+  await first.run(kinds.begin);
+  await keep(first, kinds, { text: options.preset, agent: usual, follows: options.follows });
   await first.close();
   const outgoing = acts({ objects: notes, temp: join(home, "temp") });
   const held = pauses({ book, live: here.live, record: written.write });
@@ -473,7 +480,9 @@ export const makeHouse = async (
     since,
     allowed,
     joined: crew.names,
-    agent: usual,
+    placed: kinds.placed,
+    seat: kinds.seatOf,
+    words: kinds.wordsFor,
     rule: work.rule,
     choose: payer.choose,
     pauses: held.now,
@@ -483,7 +492,6 @@ export const makeHouse = async (
     count: counts.count,
   });
   const own = tools({
-    agents: core.agents,
     wish: wanted.tell,
     asks: wanted.asksOf,
     find: core.find,
@@ -539,6 +547,7 @@ export const makeHouse = async (
     project: work.find,
     open: ground.open,
     has: place.has,
+    store: place.store,
     once: runner.once,
   });
   const between = hub({
@@ -546,6 +555,8 @@ export const makeHouse = async (
     open: ground.open,
     save: safe.save,
     bring: safe.bring,
+    first: safe.first,
+    own: safe.own,
   });
   const added = copies({
     home,
@@ -592,9 +603,12 @@ export const makeHouse = async (
     agents: [player.work, coder.work, other.work, third.work, plain.work],
     save: between.save,
     bring: between.bring,
+    first: between.first,
+    own: between.own,
     give: added.give,
     check: inside.check,
     listen: wanted.listen,
+    words: core.words,
     next: core.next,
     wait: core.wait,
     read: core.read,
@@ -694,6 +708,11 @@ export const makeHouse = async (
     projects: { home: { accounts: ["work"], machines: options.machines ?? ["box"] } },
     usual,
     starts: core.starts,
+    presets: kinds.list,
+    showPreset: kinds.show,
+    savePreset: kinds.save,
+    selectPreset: kinds.select,
+    following: kinds.following,
     alarms: wrong.all,
     machines: core.machines,
     press: core.press,
@@ -721,6 +740,9 @@ export const makeHouse = async (
         "thread.remove": table.remove,
         "yard.see": table.seeYard,
         "yard.turn": table.turnPause,
+        "preset.show": table.showPreset,
+        "preset.save": table.savePreset,
+        "preset.select": table.selectPreset,
         "phone.here": ringer.here,
         "phone.key": ringer.key,
         "phone.want": table.want,
@@ -779,6 +801,11 @@ export const makeHouse = async (
     pauses: held.list,
     turn: held.turn,
     accounts: work.needs,
+    presets: kinds.list,
+    showPreset: kinds.show,
+    savePreset: kinds.save,
+    selectPreset: kinds.select,
+    following: kinds.following,
     addHost: crew.invite,
     removeHost: crew.remove,
     invite: doors.invite,
@@ -819,7 +846,7 @@ export const makeHouse = async (
     pressed: core.pressed,
     state: core.state,
     find: core.find,
-    agents: core.agents,
+    words: core.words,
     gone: core.gone,
     offer: others.offer,
     later: core.later,
@@ -864,6 +891,10 @@ export const makeHouse = async (
       "/numbers",
       "/records",
       "/pauses",
+      "/presets",
+      "/presets/*",
+      "/projects",
+      "/projects/*",
       "/keys",
       "/keys/*",
       "/hosts",
@@ -906,6 +937,7 @@ export const makeHouse = async (
     payer,
     crew,
     held,
+    kinds,
     written,
     gitDoor,
     shown,

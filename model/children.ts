@@ -1,8 +1,10 @@
-import { createScope } from "@tinkered/core";
+import { createScope, operation } from "@tinkered/core";
 
+import type { Rights, Seat } from "../src/presets/shapes";
 import { decide } from "../src/thread/decide";
 import { HERE } from "../src/thread/numbers";
-import type { Decision, Input, Line, Rule, Thread, Word } from "../src/thread/shapes";
+import { seatSlot } from "../src/thread/seats";
+import type { Decision, Input, Line, Share, Thread, Word } from "../src/thread/shapes";
 import { heardOf, type Letter, lettersOf } from "../src/thread/tell-family";
 import { awaits, childrenOf, wantsHost } from "../src/thread/view";
 
@@ -12,13 +14,15 @@ import { awaits, childrenOf, wantsHost } from "../src/thread/view";
 //
 //   bun model/children.ts
 
-/** What an agent does in one turn. "@o" is work for the thread o, and another word for a new one. */
+/** What an agent does in one turn. "@o" is work for the thread o, "!o" are words for it at once, and
+ * another word is work for a new one. */
 type Act = { readonly give: readonly string[] } | "end";
 
 type World = {
   /** The work of each thread, by its name. What is not here only ends. */
   readonly work: Readonly<Record<string, readonly Act[]>>;
-  readonly rule: Rule;
+  /** What the preset permits each thread. */
+  readonly role: Rights;
   threads: Record<string, Thread>;
   /** They changed, and the server has not told the others yet. */
   news: string[];
@@ -26,6 +30,10 @@ type World = {
   runs: Record<string, number>;
   /** How often each thread gave work away. */
   gave: Record<string, number>;
+  /** How many messages went out of each thread since a person wrote there. */
+  sent: Record<string, number>;
+  /** The tasks whose words came into a turn that was at work. */
+  took: string[];
   late: Letter | undefined;
   /** How often a letter can still come again, or you stop something. */
   cuts: number;
@@ -38,11 +46,36 @@ type World = {
   bad: string;
 };
 
-const scope = createScope();
+/** One role, and it gives work to others like itself. */
+const makeRole = (more: Partial<NonNullable<Rights["delegate"]>[string]> = {}): Rights => ({
+  preset: "team",
+  version: 1,
+  name: "agent",
+  files: "write",
+  tools: ["take"],
+  maxTries: 5,
+  maxDepth: 3,
+  delegate: {
+    agent: {
+      threads: ["new", "own", "giver", "any"],
+      delivery: ["queued", "immediate"],
+      approval: "none",
+      maxParallel: 8,
+      maxTotal: 40,
+      ...more,
+    },
+  },
+});
+
+const seat = operation({
+  label: "model.seat",
+  run: async (): Promise<Seat> => ({ agent: "a", role: makeRole() }),
+});
+const scope = createScope({ tags: [seatSlot(seat)] });
 type Ask = { id: string; thread: Thread | undefined; input: Input; now: number };
 type Rules = {
   readonly decide: (ask: Ask) => Decision;
-  readonly letters: (thread: Thread) => Letter[];
+  readonly letters: (thread: Thread) => Promise<Letter[]>;
   /** A store that knows which tasks a thread had. */
   readonly knows: boolean;
   /** The world that needs this rule. None: two threads, with a cut and a stop. */
@@ -61,6 +94,8 @@ const copy = (w: World): World => ({
   news: [...w.news],
   runs: { ...w.runs },
   gave: { ...w.gave },
+  sent: { ...w.sent },
+  took: [...w.took],
   ends: { ...w.ends },
   heard: [...w.heard],
   gone: [...w.gone],
@@ -81,12 +116,18 @@ const note = (w: World, id: string, { body }: Line) => {
   if (body.kind === "back" && body.end.how === "failed" && !wall) {
     w.bad = "a thread that works has failed";
   }
-  if (body.kind === "shared") w.gave[id] = (w.gave[id] ?? 0) + 1;
+  if (body.kind === "shared") {
+    w.gave[id] = (w.gave[id] ?? 0) + 1;
+    w.sent[id] = (w.sent[id] ?? 0) + body.threads.length;
+  }
   if (body.kind === "close") {
     const key = `${id} ${body.task}`;
     w.ends[key] = (w.ends[key] ?? 0) + 1;
   }
-  if (body.kind === "task" && w.ends[`${id} ${body.task.id}`]) w.bad = "a task started twice";
+  if (body.kind !== "task") return;
+  const key = `${id} ${body.task.id}`;
+  if (w.ends[key] || w.took.includes(key)) w.bad = "a task started twice";
+  if (w.threads[id]?.turn?.task.id !== body.task.id) w.took = [...w.took, key].toSorted();
 };
 
 const say = (w: World, r: Rules, id: string, input: Input): Decision => {
@@ -95,6 +136,7 @@ const say = (w: World, r: Rules, id: string, input: Input): Decision => {
     r.knows &&
     input.kind === "send" &&
     (w.ends[`${id} ${input.task.id}`] !== undefined ||
+      w.took.includes(`${id} ${input.task.id}`) ||
       thread?.turn?.task.id === input.task.id ||
       thread?.waiting.some((task) => task.id === input.task.id) === true);
   const said = r.decide({
@@ -123,9 +165,27 @@ const send = (w: World, r: Rules, from: string, letter: Letter) => {
   if (heard) say(w, r, from, heard);
 };
 
+type Gift = Share["tasks"][number];
+
+/** One work, as the server fills it in. */
+const giftOf = (w: World, id: string, text: string): Gift => {
+  const thread = /^[@!]/.test(text) ? text.slice(1) : undefined;
+  const isOwn = w.threads[id]?.groups?.some(({ children }) =>
+    children.some((child) => child.id === thread),
+  );
+  return {
+    text,
+    role: "agent",
+    agent: "a",
+    thread,
+    delivery: text.startsWith("!") ? "immediate" : "queued",
+    kinds: thread === undefined ? ["new"] : isOwn ? ["own", "any"] : ["any"],
+  };
+};
+
 type Next = { readonly say: string; readonly free: boolean; readonly world: World };
 
-const next = (w: World, r: Rules): Next[] => {
+const next = async (w: World, r: Rules): Promise<Next[]> => {
   const all: Next[] = [];
   const add = (what: string, change: (c: World) => void, free = true) => {
     const c = copy(w);
@@ -136,7 +196,7 @@ const next = (w: World, r: Rules): Next[] => {
   for (const id of w.news) {
     const thread = w.threads[id];
     if (!thread) continue;
-    const letters = r.letters(thread);
+    const letters = await r.letters(thread);
     add(`server: all news of ${id}`, (c) => {
       c.news = c.news.filter((one) => one !== id);
       for (const letter of letters) send(c, r, id, letter);
@@ -145,18 +205,26 @@ const next = (w: World, r: Rules): Next[] => {
       const name = `${id} to ${letter.to}: ${letter.input.kind}`;
       // The server stops after it: the news stay. Cut before the writer knows, or after it.
       if (w.cuts) {
-        add(`${name} ** then the server stops **`, (c) => {
-          c.cuts--;
-          for (const one of letters.slice(0, i)) send(c, r, id, one);
-          say(c, r, letter.to, letter.input);
-        }, false);
-        if (!w.late) {
-          add(`${name} ** and a copy is late **`, (c) => {
+        add(
+          `${name} ** then the server stops **`,
+          (c) => {
             c.cuts--;
-            c.late = letter;
-            c.news = c.news.filter((one) => one !== id);
-            for (const one of letters) send(c, r, id, one);
-          }, false);
+            for (const one of letters.slice(0, i)) send(c, r, id, one);
+            say(c, r, letter.to, letter.input);
+          },
+          false,
+        );
+        if (!w.late) {
+          add(
+            `${name} ** and a copy is late **`,
+            (c) => {
+              c.cuts--;
+              c.late = letter;
+              c.news = c.news.filter((one) => one !== id);
+              for (const one of letters) send(c, r, id, one);
+            },
+            false,
+          );
         }
       }
     }
@@ -175,26 +243,35 @@ const next = (w: World, r: Rules): Next[] => {
       for (const value of ["yes", "no"]) {
         add(`you: ${value} to ${id}`, (c) => {
           say(c, r, id, { kind: "answer", question: question.id, value, by: "me" });
+          c.sent[id] = value === "yes" ? (w.sent[id] ?? 0) + (c.sent[id] ?? 0) : 0;
         });
       }
     }
     if (thread.paused) add(`you: go on with ${id}`, (c) => void say(c, r, id, { kind: "go" }));
     if (w.stops) {
-      add(`you: stop ${id}`, (c) => {
-        c.stops--;
-        say(c, r, id, { kind: "stop" });
-      }, false);
-      add(`you: stop ${id} and its threads`, (c) => {
-        c.stops--;
-        // What is over stays so. The stop is about the threads that still work.
-        const open = (thread.groups ?? []).flatMap((group) =>
-          group.children
-            .filter((child) => !child.end)
-            .map((child) => `${id} ${group.id} ${child.id}`),
-        );
-        c.gone = [...new Set([...c.gone, ...open])].toSorted();
-        say(c, r, id, { kind: "stop", all: true });
-      }, false);
+      add(
+        `you: stop ${id}`,
+        (c) => {
+          c.stops--;
+          say(c, r, id, { kind: "stop" });
+        },
+        false,
+      );
+      add(
+        `you: stop ${id} and its threads`,
+        (c) => {
+          c.stops--;
+          // What is over stays so. The stop is about the threads that still work.
+          const open = (thread.groups ?? []).flatMap((group) =>
+            group.children
+              .filter((child) => !child.end)
+              .map((child) => `${id} ${group.id} ${child.id}`),
+          );
+          c.gone = [...new Set([...c.gone, ...open])].toSorted();
+          say(c, r, id, { kind: "stop", all: true });
+        },
+        false,
+      );
     }
 
     const at = w.runs[id];
@@ -224,30 +301,40 @@ const next = (w: World, r: Rules): Next[] => {
         : {
             kind: "want",
             call: {
-              name: "send",
+              name: "delegate",
               input: "",
-              share: {
-                tasks: act.give.map((text) => ({
-                  text,
-                  thread: text.startsWith("@") ? text.slice(1) : undefined,
-                })),
-                back: "all",
-              },
+              share: { tasks: act.give.map((text) => giftOf(w, id, text)), back: "all" },
             },
           };
     add(`${id}: ${act === "end" ? "end" : "give"}`, (c) => {
-      say(c, r, id, { kind: "write", lease: lease.n, n: lease.wrote + 1, word, rule: w.rule });
+      say(c, r, id, { kind: "write", lease: lease.n, n: lease.wrote + 1, word, rule: "yes" });
       if (act === "end") delete c.runs[id];
       else c.runs[id] = at + 1;
     });
+    const now = thread.waiting.find(({ how }) => how === "now");
+    if (now) {
+      add(`${id}: hears the words of ${now.by}`, (c) => {
+        const word = { kind: "took", task: now.id } as const;
+        say(c, r, id, { kind: "write", lease: lease.n, n: lease.wrote + 1, word, rule: "yes" });
+      });
+    }
   }
   return all;
+};
+
+/** The limits of its preset. Words into a task that is open open none. */
+const fits = (w: World, [id, thread]: [string, Thread]) => {
+  const { maxParallel = 0, maxTotal = 0 } = w.role.delegate?.agent ?? {};
+  const all = scope.run(childrenOf, { input: { thread } }).filter(({ steers }) => !steers);
+  return all.length <= maxParallel && (w.sent[id] ?? 0) <= maxTotal;
 };
 
 const open = (thread: Thread) => scope.run(childrenOf, { input: { thread } }).length > 0;
 
 const holds: Record<string, (w: World) => boolean> = {
   "no task starts twice, and no result comes twice or after the stop": (w) => !w.bad,
+  "no thread gives more than its preset says": (w) =>
+    Object.entries(w.threads).every((one) => fits(w, one)),
   "each task ends once": (w) => Object.values(w.ends).every((n) => n === 1),
   "what you stopped with its parent does not go on": (w) =>
     w.news.length > 0 ||
@@ -295,7 +382,7 @@ const small = (w: World): World => ({
 
 type Found = { readonly states: number; readonly breaks?: string; readonly way: readonly string[] };
 
-const check = (first: World, r: Rules): Found => {
+const check = async (first: World, r: Rules): Promise<Found> => {
   const key = (w: World) =>
     JSON.stringify([w, Object.keys(w.threads).toSorted(), Object.keys(w.ends).toSorted()]);
   const seen = new Map([[key(first), 0]]);
@@ -313,7 +400,7 @@ const check = (first: World, r: Rules): Found => {
     const world = worlds[n];
     if (!world) continue;
     good[n] = ended(world);
-    for (const each of next(world, r)) {
+    for (const each of await next(world, r)) {
       const to = small(each.world);
       const name = key(to);
       let at = seen.get(name);
@@ -346,7 +433,7 @@ const check = (first: World, r: Rules): Found => {
 
 const world = (
   work: World["work"],
-  rule: Rule,
+  role: Rights,
   cuts: number,
   stops: number,
   /** You sent a task to each of these. */
@@ -356,11 +443,13 @@ const world = (
 ): World => {
   const w: World = {
     work,
-    rule,
+    role,
     threads: {},
     news: [],
     runs: {},
     gave: {},
+    sent: {},
+    took: [],
     late: undefined,
     cuts,
     stops,
@@ -371,10 +460,24 @@ const world = (
   };
   const task = { id: "t", by: "me", text: "go", how: "next", at: 0 } as const;
   for (const id of yours) {
-    say(w, base, id, { kind: "send", task, had: false, project: "p", agent: "a", outside: outside.includes(id) || undefined });
+    say(w, base, id, {
+      kind: "send",
+      task,
+      had: false,
+      project: "p",
+      agent: "a",
+      role,
+      outside: outside.includes(id) || undefined,
+    });
   }
   return small(w);
 };
+
+const free = makeRole();
+const asks = makeRole({ approval: "required" });
+/** One after the other, and one in all. */
+const narrow = makeRole({ maxParallel: 1 });
+const scarce = makeRole({ maxTotal: 1 });
 
 const two = { p: [{ give: ["x", "y"] }, "end"] } as const;
 const deep = { p: [{ give: ["x"] }, "end"], "p.1": [{ give: ["y"] }, "end"] } as const;
@@ -382,32 +485,63 @@ const old = { p: [{ give: ["@o", "x"] }, "end"] } as const;
 const both = { p: [{ give: ["@o"] }, "end"], q: [{ give: ["@o"] }, "end"] } as const;
 const around = { p: [{ give: ["@o"] }, "end"], o: [{ give: ["@p"] }, "end"] } as const;
 
-const walled = world(old, "yes", 1, 1, ["p", "o"], ["p"]);
-const fenced = world(old, "yes", 1, 1, ["p", "o"], ["o"]);
-const nested = world(deep, "yes", 1, 0, ["p"], ["p"]);
+/** Words at once: for a thread that is at work, and for the one that it just started. */
+const calls = { p: [{ give: ["!o"] }, "end"] } as const;
+const steers = { p: [{ give: ["x"] }, { give: ["!p.1"] }, "end"] } as const;
+const twice = { p: [{ give: ["x"] }, { give: ["y"] }, "end"] } as const;
+
+const tight = world(twice, narrow, 1, 0);
+const spare = world(twice, scarce, 0, 1);
+const steered = world(steers, free, 1, 0);
+
+const walled = world(old, free, 1, 1, ["p", "o"], ["p"]);
+const fenced = world(old, free, 1, 1, ["p", "o"], ["o"]);
+const nested = world(deep, free, 1, 0, ["p"], ["p"]);
 
 const parts: Record<string, World> = {
-  "two threads, one cut and one stop": world(two, "yes", 1, 1),
-  "two threads, two cuts": world(two, "yes", 2, 0),
-  "two threads, after your yes or no": world(two, "ask", 1, 0),
-  "a thread of a thread, one cut and one stop": world(deep, "yes", 1, 1),
-  "a new thread and an old one, one cut and one stop": world(old, "yes", 1, 1, ["p", "o"]),
-  "two threads give work to the same one": world(both, "yes", 1, 0, ["p", "q", "o"]),
-  "the same, with a stop": world(both, "yes", 0, 1, ["p", "q", "o"]),
+  "two threads, one cut and one stop": world(two, free, 1, 1),
+  "two threads, two cuts": world(two, free, 2, 0),
+  "two threads, after your yes or no": world(two, asks, 1, 0),
+  "a thread of a thread, one cut and one stop": world(deep, free, 1, 1),
+  "a new thread and an old one, one cut and one stop": world(old, free, 1, 1, ["p", "o"]),
+  "two threads give work to the same one": world(both, free, 1, 0, ["p", "q", "o"]),
+  "two threads give work to the same one, with a stop": world(both, free, 0, 1, ["p", "q", "o"]),
   "strangers read a thread, and it gives work": walled,
   "strangers read a thread, and another one gives it work": fenced,
   "strangers read a thread, and the thread of its thread": nested,
-  "two threads that give work to each other": world(around, "yes", 0, 0, ["p", "o"]),
+  "words at once for a thread that works for you, one cut and one stop": world(calls, free, 1, 1, [
+    "p",
+    "o",
+  ]),
+  "words at once for its own thread, one cut": steered,
+  "words at once for its own thread, with a stop": world(steers, free, 0, 1),
+  "one thread at a time": tight,
+  "one message in all": spare,
+  "two threads that give work to each other": world(around, free, 0, 0, ["p", "o"]),
 };
 
 /** The same rules, for a thread with no wall. */
 const blind =
   (kind: Input["kind"]): Rules["decide"] =>
   (ask) => {
-    const thread = ask.input.kind === kind && ask.thread ? { ...ask.thread, outside: undefined } : ask.thread;
+    const thread =
+      ask.input.kind === kind && ask.thread ? { ...ask.thread, outside: undefined } : ask.thread;
     const said = base.decide({ ...ask, thread });
     if (said.kind !== "step") return said;
-    return { ...said, thread: { ...said.thread, outside: ask.thread?.outside ?? said.thread.outside } };
+    return {
+      ...said,
+      thread: { ...said.thread, outside: ask.thread?.outside ?? said.thread.outside },
+    };
+  };
+
+/** The same rules, for a preset that permits more. */
+const wide =
+  (more: Parameters<typeof makeRole>[0]): Rules["decide"] =>
+  (ask) => {
+    const thread = ask.thread && { ...ask.thread, role: makeRole(more) };
+    const said = base.decide({ ...ask, thread });
+    if (said.kind !== "step") return said;
+    return { ...said, thread: { ...said.thread, role: ask.thread?.role ?? said.thread.role } };
   };
 
 /** The same rules with one of them taken away. */
@@ -438,29 +572,42 @@ const without: Record<string, Rules> = {
   "strangers read its new threads too": {
     ...base,
     in: nested,
-    letters: (thread) =>
-      base.letters(thread).map((letter) => ({
+    letters: async (thread) =>
+      (await base.letters(thread)).map((letter) => ({
         ...letter,
-        input: letter.input.kind === "send" ? { ...letter.input, outside: undefined } : letter.input,
+        input:
+          letter.input.kind === "send" ? { ...letter.input, outside: undefined } : letter.input,
       })),
   },
   "the end of a thread is written in it": {
     ...base,
-    letters: (thread) => base.letters(thread).filter(({ input }) => input.kind !== "back"),
+    letters: async (thread) =>
+      (await base.letters(thread)).filter(({ input }) => input.kind !== "back"),
   },
   "a stop goes to the threads too": {
     ...base,
-    letters: (thread) => base.letters(thread).filter(({ input }) => input.kind !== "recall"),
+    letters: async (thread) =>
+      (await base.letters(thread)).filter(({ input }) => input.kind !== "recall"),
   },
   "a thread that is not there yet is made, and then stopped": {
     ...base,
-    letters: (thread) => {
+    letters: async (thread) => {
       const { groups = [] } = thread;
       const gone = groups.flatMap(({ children }) => children).filter((child) => child.recalled);
-      return base
-        .letters(thread)
-        .filter(({ to, input }) => input.kind !== "send" || !gone.some((child) => child.id === to));
+      return (await base.letters(thread)).filter(
+        ({ to, input }) => input.kind !== "send" || !gone.some((child) => child.id === to),
+      );
     },
+  },
+  "the thread counts what is open": {
+    ...base,
+    in: tight,
+    decide: wide({ maxParallel: 8 }),
+  },
+  "the thread counts its messages": {
+    ...base,
+    in: spare,
+    decide: wide({ maxTotal: 40 }),
   },
   "after the stop nothing comes back": {
     ...base,
@@ -481,13 +628,13 @@ const show = (name: string, { states, breaks, way }: Found, start: number) => {
 
 for (const [name, first] of Object.entries(parts)) {
   const start = performance.now();
-  const found = check(first, base);
+  const found = await check(first, base);
   show(name, found, start);
   if (found.breaks) process.exitCode = 1;
 }
 for (const [name, r] of Object.entries(without)) {
   const start = performance.now();
-  const found = check(r.in ?? world(two, "yes", 1, 1), r);
+  const found = await check(r.in ?? world(two, free, 1, 1), r);
   if (found.breaks) console.log(`needed: ${name} (or: ${found.breaks})`);
   else {
     show(`without "${name}"`, found, start);

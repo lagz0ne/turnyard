@@ -1,10 +1,10 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
+import { z } from "zod/mini";
 
 import { board, proofShape, type RowView } from "@/page/contract";
 import { groups, hand } from "@/page/hand";
 import { told } from "@/page/told";
-import { wayShape } from "@/ways";
 
 import { Files, Go, Logo, Time, When, Why, Write } from "./parts";
 
@@ -26,10 +26,25 @@ function Row({ row }: { row: RowView }) {
 
 /** A new thread. */
 export function Start() {
-  const ways = (useData(board.starts) ?? []).map((start) => ({
-    start,
-    name: `${start.project} · ${names[start.agent] ?? start.agent}`,
-  }));
+  const starts = useData(board.starts) ?? [];
+  const following = useData(board.following) ?? [];
+  const ready = following.filter(({ preset }) => preset !== undefined);
+  const waits = following.filter(({ preset }) => preset === undefined);
+
+  // First each project as its preset says, and then with another agent.
+  const here = new Set(ready.map(({ project }) => project));
+  const ways = [
+    ...ready.map(({ project, preset }) => ({
+      start: { project, agent: undefined },
+      name: `${project} · ${preset}`,
+    })),
+    ...starts
+      .filter(({ project }) => here.has(project))
+      .map(({ project, agent }) => ({
+        start: { project, agent },
+        name: `${project} · ${names[agent] ?? agent}`,
+      })),
+  ];
   const send = useRun(hand.send);
   const go = useNavigate();
   return (
@@ -39,17 +54,22 @@ export function Start() {
         event.preventDefault();
         const picked = new FormData(event.currentTarget);
         const start = ways[Number(picked.get("start"))]?.start;
-        const way = wayShape.safeParse(picked.get("way")).data;
 
         const check = proofShape.safeParse(picked.get("check")).data;
         const got = await send
-          .runAsync({ input: { for: "", start: start && { ...start, way, check } } })
+          .runAsync({ input: { for: "", start: start && { ...start, check } } })
           .catch(() => undefined);
         if (got?.kind !== "done" || !got.thread) return;
         await go({ to: "/t/$thread", params: { thread: got.thread } });
       }}
     >
       <Why said={send.data} error={send.error} />
+      {waits.length > 0 && (
+        <p className="quiet">
+          No preset yet, so nothing starts there: {waits.map(({ project }) => project).join(", ")}.{" "}
+          <Link to="/p">Select one</Link>
+        </p>
+      )}
       <Write to="" label="What do you want done?" busy={send.isPending}>
         <input
           name="check"
@@ -62,12 +82,7 @@ export function Start() {
         />
         <div className="row">
           <span className="picks">
-            <select name="way" aria-label="How it works">
-              <option value="">One task</option>
-              <option value="project-chat">Project chat</option>
-              <option value="mission">Mission</option>
-            </select>
-            {ways.length > 1 ? (
+            {ready.length > 0 && (
               <select name="start" aria-label="Project and agent">
                 {ways.map(({ name }, i) => (
                   <option key={name} value={i}>
@@ -75,13 +90,11 @@ export function Start() {
                   </option>
                 ))}
               </select>
-            ) : (
-              <span>{ways[0]?.name}</span>
             )}
           </span>
           <Files to="" />
           <When to="" />
-          <Go name="Start" disabled={send.isPending} />
+          <Go name="Start" disabled={send.isPending || !ready.length} />
         </div>
       </Write>
     </form>
@@ -175,6 +188,9 @@ export function List() {
       <main className="list">
         <Alarms />
         <Paused />
+        <Link to="/p" className="yards">
+          Presets
+        </Link>
         {all?.length === 0 ? <p className="empty">Nothing here. Write the first task.</p> : null}
         {all?.map(({ name, rows }) => (
           <section key={name} aria-label={name} data-state={name}>

@@ -23,6 +23,24 @@ export const saveSlot = tag<
   Operation.Handle<Promise<Saved | undefined>, { thread: Thread; also?: string | undefined }>
 >({ label: "host.save" });
 
+/** Saves the files of a thread before its agent starts for the first time: its role may not change them. */
+export const firstSlot = tag<Operation.Handle<Promise<Saved | undefined>, { thread: Thread }>>({
+  label: "host.first",
+});
+
+/** The files that a thread changed itself since this save: no thread that it took them from has them so. */
+export const ownSlot = tag<
+  Operation.Handle<
+    Promise<readonly string[]>,
+    { thread: Thread; base: string; takes: readonly string[] }
+  >
+>({ label: "host.own" });
+
+/** What the preset of a thread says to its agent. */
+export const wordsSlot = tag<Operation.Handle<Promise<string>, { thread: string }>>({
+  label: "host.words",
+});
+
 /** Brings the files of a save into the folder of a thread: all of them, or none. */
 export const bringSlot = tag<Operation.Handle<Promise<Joined>, { thread: Thread; from: string }>>({
   label: "host.bring",
@@ -50,13 +68,16 @@ export const listenSlot = tag<Operation.Handle<() => void, { thread: string; hea
 const startAgent = operation({
   label: "run.startAgent",
   input: z.object({ thread: z.custom<Thread>(), until: z.instanceof(AbortSignal) }),
-  depends: { agents: agentSlot.all, linesAfter, pastOf },
-  run: async ({ agents, linesAfter, pastOf }, { input: { thread, until } }): Promise<Talk> => {
+  depends: { agents: agentSlot.all, linesAfter, pastOf, words: wordsSlot.required },
+  run: async (deps, { input: { thread, until } }): Promise<Talk> => {
+    const { agents, linesAfter, pastOf, words } = deps;
     const after = (thread.turn?.from ?? 1) - 1;
     const lines = await linesAfter.run({ input: { thread: thread.id, after } });
+    const instructions = await words.run({ input: { thread: thread.id } });
+
     const past = () => pastOf.run({ input: { thread } });
     for (const agent of agents) {
-      const talk = agent.run({ input: { thread, lines, past, until } });
+      const talk = agent.run({ input: { thread, lines, past, instructions, until } });
       if (talk) return talk;
     }
     throw new Error(`This host has no agent "${thread.agent}".`);
@@ -292,6 +313,11 @@ const wishFor = operation({
   input: z.object({ lease: z.custom<Lease>(), call: z.custom<Call>() }),
   depends: { linesAfter, saveNow },
   run: async ({ linesAfter, saveNow }, { input: { lease, call } }): Promise<Told> => {
+    if (call.take) {
+      const wrote = await lease.say({ kind: "takes", ...call.take });
+      return wrote ? { end: "done", text: "" } : undefined;
+    }
+
     const fault = call.share && (await saveNow.run({ input: { lease } }));
     if (fault) return fault;
 
@@ -302,6 +328,22 @@ const wishFor = operation({
 
     const lines = await linesAfter.run({ input: { thread: id, after } });
     return lines.map((line) => line.body).findLast((body) => body.kind === "outcome");
+  },
+});
+
+/** Before its agent starts for the first time: the files as they are, when it may not change them. */
+const keepBase = operation({
+  label: "run.keepBase",
+  input: z.object({ lease: z.custom<Lease>() }),
+  depends: { first: firstSlot.required },
+  run: async ({ first }, { input: { lease } }) => {
+    const thread = lease.thread();
+    if (thread.role?.files !== "read" || thread.base !== undefined) return;
+
+    const saved = await first.run({ input: { thread } });
+    if (!saved) return;
+    await lease.say({ kind: "saved", ...saved });
+    await lease.say({ kind: "base", save: saved.commit });
   },
 });
 
@@ -339,13 +381,43 @@ const isProven = operation({
   },
 });
 
+/** Its role may not change files, so its result counts only when it did not. False: the thread is free,
+ * and its agent goes on later. */
+const isClean = operation({
+  label: "run.isClean",
+  input: z.object({ lease: z.custom<Lease>(), text: z.string() }),
+  depends: { own: ownSlot.required },
+  run: async ({ own }, { input: { lease, text } }) => {
+    const thread = lease.thread();
+    const { role, base, takes = [], unsaved } = thread;
+    if (role?.files !== "read" || base === undefined) return true;
+    if (unsaved) throw new Error("They are not saved.");
+
+    const files = await own.run({ input: { thread, base, takes } });
+    if (!files.length) return true;
+    if (text) await lease.say({ kind: "text", text });
+    await lease.say({ kind: "changed", files: [...files] });
+    return false;
+  },
+});
+
 /** The last word of a run. None: its work is not proven, or the thread is not ours any more. */
 const lastOf = operation({
   label: "run.lastOf",
   input: z.object({ lease: z.custom<Lease>(), last: z.optional(z.custom<Last>()) }),
-  depends: { isProven, whyOf },
-  run: async ({ isProven, whyOf }, { input: { lease, last } }): Promise<Last | undefined> => {
+  depends: { isClean, isProven, whyOf },
+  run: async (
+    { isClean, isProven, whyOf },
+    { input: { lease, last } },
+  ): Promise<Last | undefined> => {
     if (last?.kind !== "end") return last;
+    const clean = await isClean.settle({ input: { lease, text: last.text } });
+    if (clean.status !== "success") {
+      const why = whyOf.run({ input: { got: clean } });
+      return { kind: "fault", why: `Nobody can say if it changed files. ${why}` };
+    }
+    if (!clean.value) return undefined;
+
     const got = await isProven.settle({ input: { lease, text: last.text } });
     if (got.status !== "success") {
       return { kind: "fault", why: `Its check did not run. ${whyOf.run({ input: { got } })}` };
@@ -359,6 +431,7 @@ const workWith = operation({
   label: "run.workWith",
   input: z.object({ lease: z.custom<Lease>(), trace: z.string() }),
   depends: {
+    keepBase,
     bringIn,
     mayStart,
     startAgent,
@@ -368,7 +441,8 @@ const workWith = operation({
     listen: listenSlot.required,
   },
   run: async (deps, { input: { lease, trace } }) => {
-    const { bringIn, mayStart, startAgent, talkWith, wishFor, give, listen } = deps;
+    const { keepBase, bringIn, mayStart, startAgent, talkWith, wishFor, give, listen } = deps;
+    await keepBase.run({ input: { lease } });
     const task = lease.thread().turn?.task;
     const from = task?.from;
     if (from) {

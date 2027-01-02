@@ -146,11 +146,19 @@ const moving = async (cut?: (call: number) => Cut | undefined) => {
   await send(world, "a", "a1", "say one");
   await untilRest(world, ["a"]);
   await insist(world, ({ scope, core }) =>
-    scope.run(core.send, { input: { ...input, thread: "b", id: "b1", take: "a" } }),
+    scope.run(core.send, {
+      input: { ...input, thread: "b", id: "b1", take: "a" },
+    }),
   );
   await insist(world, ({ scope, core }) =>
     scope.run(core.send, {
-      input: { ...input, thread: "c", id: "c1", text: "say two", branch: { thread: "a" } },
+      input: {
+        ...input,
+        thread: "c",
+        id: "c1",
+        text: "say two",
+        branch: { thread: "a" },
+      },
     }),
   );
   const rested = await untilRest(world, ["b", "c"]);

@@ -79,7 +79,9 @@ const answerOf = (step: string) => {
       return program(`text(await tools.ask(${JSON.stringify({ question, choices })}));`);
     }
     case "give":
-      return program(`text(await tools.mcp__turnyard__send(${JSON.stringify(shareOf(rest))}));`);
+      return program(
+        `text(await tools.mcp__turnyard__delegate(${JSON.stringify(shareOf(rest))}));`,
+      );
     case "look":
       return program(`text(await tools.mcp__turnyard__read(${JSON.stringify({ thread: rest })}));`);
     case "use": {

@@ -5,6 +5,7 @@ import { z } from "zod/mini";
 import type { Alarm } from "@/alarms/shape";
 import { DAYS, type Sums } from "@/numbers/shape";
 import { type Paused, pausedShape } from "@/pauses";
+import type { Following, Kept, Shown } from "@/presets";
 import { type Recorded, usedSlot } from "@/records/shape";
 import type { Row } from "@/stores/slots";
 import type { Phone } from "@/surfaces/phones";
@@ -17,7 +18,6 @@ import type { Machines } from "@/thread/looks";
 import { type Said, saidShape } from "@/thread/said";
 import { copiesShape, type Line, type Thread } from "@/thread/shapes";
 import type { Why } from "@/thread/why";
-import { inWay, wayShape } from "@/ways";
 
 // The calls over HTTP. Each other surface can use them: the command line does.
 
@@ -35,7 +35,7 @@ type Sent = {
   project?: string | undefined;
   agent?: string | undefined;
   on?: string | undefined;
-  way?: string | undefined;
+  role?: string | undefined;
   check?: string | undefined;
 };
 
@@ -112,6 +112,22 @@ const addKeySlot = tag<Op<Promise<string>, { name: string; may: Right[] }>>({
 
 const removeKeySlot = tag<Op<Promise<boolean>, { name: string }>>({ label: "api.removeKey" });
 
+const presetsSlot = tag<Op<Promise<readonly Shown[]>, void>>({ label: "api.presets" });
+
+const showPresetSlot = tag<
+  Op<Promise<{ preset: string; version: number; text: string } | undefined>, { name: string }>
+>({ label: "api.showPreset" });
+
+const savePresetSlot = tag<Op<Promise<Kept>, { text: string; by: string }>>({
+  label: "api.savePreset",
+});
+
+const selectPresetSlot = tag<Op<Promise<Kept>, { project: string; preset: string; by: string }>>({
+  label: "api.selectPreset",
+});
+
+const followingSlot = tag<Op<Promise<readonly Following[]>, void>>({ label: "api.following" });
+
 type Want = z.infer<typeof wantShape>;
 
 const followsSlot = tag<Op<Promise<readonly Followed[]>, { thread: string }>>({
@@ -158,7 +174,9 @@ const changed = operation({
   depends: { no },
   run: ({ no }, { input: { got, task } }) => {
     if (got.kind === "no") {
-      return no.run({ input: { status: got.thread ? 409 : 404, why: got.why } });
+      // With a task, it is a new thread that we refuse.
+      const unknown = task === undefined ? 404 : 400;
+      return no.run({ input: { status: got.thread ? 409 : unknown, why: got.why } });
     }
     return Response.json({ kind: got.kind, task, thread: got.thread });
   },
@@ -171,7 +189,8 @@ const sentShape = z.object({
   /** A new thread that knows this one, up to the end of a task. */
   branch: z.optional(z.object({ thread: z.string(), after: z.optional(z.string()) })),
   by: z._default(z.string(), "api"),
-  how: z.optional(z.enum(["next", "now"])),
+  /** `immediate`: for the task that runs now. None: after the ones that wait. */
+  delivery: z.optional(z.enum(["queued", "immediate"])),
   /** Start it at this time, in milliseconds. */
   notBefore: z.optional(z.number()),
   /** What `POST /files` gave. */
@@ -180,8 +199,8 @@ const sentShape = z.object({
   agent: z.optional(z.string()),
   /** The machine for a new thread. */
   on: z.optional(z.string()),
-  /** How the agent of a new thread works. */
-  way: z.optional(wayShape),
+  /** Its role in the preset of the project. */
+  role: z.optional(z.string()),
   /** The task is done only when this command passes. It must fail now. */
   check: z.optional(z.string().check(z.minLength(1))),
 });
@@ -189,8 +208,8 @@ const sentShape = z.object({
 const send = operation({
   label: "api.sendTask",
   input: asked,
-  depends: { send: sendSlot.required, inWay, changed, no },
-  run: async ({ send, inWay, changed, no }, { input: { at, body, request, program }, random }) => {
+  depends: { send: sendSlot.required, changed, no },
+  run: async ({ send, changed, no }, { input: { at, body, request, program }, random }) => {
     const sent = sentShape.safeParse(body);
     if (!sent.success) return no.run({ input: { status: 400, why: z.prettifyError(sent.error) } });
     if (!sent.data.text && sent.data.take === undefined) {
@@ -199,9 +218,10 @@ const send = operation({
 
     // The same key twice is one task. So a caller can repeat a call that got no answer.
     const id = request.headers.get("idempotency-key") || random.uuid();
-    const { way, ...task } = { ...sent.data, by: program ?? sent.data.by };
-    const text = task.text && inWay.run({ input: { text: task.text, way } });
-    const got = await send.run({ input: { ...task, text, way, thread: at.thread ?? "", id } });
+    const { delivery, ...rest } = sent.data;
+    const how = delivery === "immediate" ? ("now" as const) : undefined;
+    const task = { ...rest, how, by: program ?? sent.data.by };
+    const got = await send.run({ input: { ...task, thread: at.thread ?? "", id } });
     return changed.run({ input: { got, task: id } });
   },
 });
@@ -631,6 +651,73 @@ const unfollow = operation({
   },
 });
 
+const presets = operation({
+  label: "api.presetList",
+  input: asked,
+  depends: { presets: presetsSlot.required },
+  run: async ({ presets }) => Response.json({ presets: await presets.run() }),
+});
+
+const showPreset = operation({
+  label: "api.showOnePreset",
+  input: asked,
+  depends: { show: showPresetSlot.required, no },
+  run: async ({ show, no }, { input: { at } }) => {
+    const { preset: name = "" } = at;
+    const got = await show.run({ input: { name } });
+    if (got) return Response.json(got);
+    return no.run({ input: { status: 404, why: `There is no preset "${name}".` } });
+  },
+});
+
+/** Its text is the next version, when it is right. */
+const savePreset = operation({
+  label: "api.saveOnePreset",
+  input: asked,
+  depends: { save: savePresetSlot.required, no },
+  run: async ({ save, no }, { input: { body } }) => {
+    const given = z.object({ text: z.string(), by: z._default(z.string(), "api") }).safeParse(body);
+    if (!given.success) {
+      return no.run({ input: { status: 400, why: z.prettifyError(given.error) } });
+    }
+
+    const got = await save.run({ input: given.data });
+    if (got.kind === "no") return no.run({ input: { status: 400, why: got.why.join("\n") } });
+    return Response.json({ ...got.pin, isNew: got.isNew });
+  },
+});
+
+/** Each project, and the preset that it follows. */
+const projects = operation({
+  label: "api.projectList",
+  input: asked,
+  depends: { following: followingSlot.required },
+  run: async ({ following }) => {
+    const all = await following.run();
+    return Response.json({
+      projects: all.map(({ project, pin }) => ({ project, ...pin })),
+    });
+  },
+});
+
+const selectPreset = operation({
+  label: "api.selectOnePreset",
+  input: asked,
+  depends: { select: selectPresetSlot.required, no },
+  run: async ({ select, no }, { input: { at, body } }) => {
+    const { project = "" } = at;
+    const shape = z.object({ preset: z.string(), by: z._default(z.string(), "api") });
+    const given = shape.safeParse(body);
+    if (!given.success) {
+      return no.run({ input: { status: 400, why: z.prettifyError(given.error) } });
+    }
+
+    const got = await select.run({ input: { project, ...given.data } });
+    if (got.kind === "no") return no.run({ input: { status: 400, why: got.why.join("\n") } });
+    return Response.json({ project, ...got.pin, isNew: got.isNew });
+  },
+});
+
 type Route = Op<Response | Promise<Response>, Asked>;
 
 const routes: readonly (readonly [need: Need, method: string, path: string, op: Route])[] = [
@@ -656,6 +743,11 @@ const routes: readonly (readonly [need: Need, method: string, path: string, op: 
   ["read", "GET", "/pauses", pauses],
   ["own", "POST", "/pauses", pause],
   ["own", "DELETE", "/pauses", resume],
+  ["read", "GET", "/presets", presets],
+  ["read", "GET", "/presets/:preset", showPreset],
+  ["own", "POST", "/presets", savePreset],
+  ["read", "GET", "/projects", projects],
+  ["own", "POST", "/projects/:project/preset", selectPreset],
   ["own", "GET", "/phones", phones],
   ["own", "POST", "/phones", invite],
   ["own", "DELETE", "/phones/:phone", forget],
@@ -753,6 +845,11 @@ export const api = capsule({
     pauses: pausesSlot.required,
     turn: turnSlot.required,
     accounts: accountsSlot.required,
+    presets: presetsSlot.required,
+    showPreset: showPresetSlot.required,
+    savePreset: savePresetSlot.required,
+    selectPreset: selectPresetSlot.required,
+    following: followingSlot.required,
     press: pressSlot.required,
     addHost: addHostSlot.required,
     removeHost: removeHostSlot.required,

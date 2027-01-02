@@ -106,6 +106,8 @@ for (let n = 0; n < servers; n += 1) all.push(await startServer(n));
 const home = all[0]?.home ?? "";
 const you = { TURNYARD_HOME: home, TURNYARD_URL: url };
 
+await quiet(you, "project", "home", "--preset", "chat");
+
 const machines = [];
 
 for (const name of names) {

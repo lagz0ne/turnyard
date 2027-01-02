@@ -141,6 +141,10 @@ try {
   const sent = await fetch(new URL(script, "http://127.0.0.1:4719/"));
   must(sent.ok && (await sent.text()).length > 10_000, "its page");
 
+  const late = await call("", "send", "a", "say hello");
+  must(late.code === 1, "nothing starts in a project with no preset");
+  must((await call("", "project", "home", "--preset", "chat")).code === 0, "its preset");
+
   const words =
     agent === "claude" ? "script: run echo hello > a && cat a; say Bye" : "say hello; push main";
 

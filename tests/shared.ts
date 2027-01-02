@@ -55,6 +55,7 @@ const two = async () => {
 
   const first = await serve(shared);
   const last = await serve(second);
+  await call(["project", "home", "--preset", "chat"]);
   await call(["send", "m", "say uno; wait 3s; say due", "--on", "two"]);
   await call(["send", "h", "say hier; wait 3s; say still", "--on", "here"]);
   await Bun.sleep(700);
@@ -100,6 +101,7 @@ type Backup = {
 /** A backup comes back, and a push went out after it. */
 const tryRestore = async ({ at, make, bring }: Backup) => {
   const before = await serve(at);
+  await call(["project", "home", "--preset", "chat"], at);
   must((await call(["send", "r", "--wait", "say one"], at)).code === 0, "a task before the backup");
   await before.stop();
   await make();
@@ -156,6 +158,7 @@ const oneDatabase = async (): Promise<Backup> => {
 try {
   await Promise.all([oneFile().then(tryRestore), oneDatabase().then(tryRestore)]);
   const old = await serve();
+  await call(["project", "home", "--preset", "chat"]);
   must((await call(["send", "a", "--wait", "say one"])).code === 0, "a task with no Postgres");
   await call(["send", "b", "ask Which one? | blue | red; say Fine"]);
   must((await call(["copy"], both)).code !== 0, "no copy while the server runs");

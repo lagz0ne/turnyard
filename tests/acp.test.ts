@@ -17,6 +17,7 @@ import {
   watchWords,
 } from "./coder";
 import { SPELL } from "./model";
+import { FREE } from "./rights";
 
 // Agents that you bring yourself. The first tests are with the real OpenCode and a model that plays
 // a script. The others are with a small agent that does what a real one does seldom.
@@ -101,7 +102,7 @@ test("words for the agent that works get a turn of their own, and stop ends it",
   const works = send("a", "run touch begins && sleep 2; say Bye");
   await expect.poll(() => readdir(folder("a")).catch(() => []), slow).toContain("begins");
 
-  await house.line(["send", "a", "script: say Now", "--now"]);
+  await house.line(["send", "a", "script: say Now", "--immediate"]);
   const { code, out } = await works;
   expect(code).toBe(0);
   expect(out).toContain("- done. Now");
@@ -130,7 +131,7 @@ test("when its container breaks, it goes on with the task", slow, async () => {
 });
 
 test("it gives work to another thread, and hears the result", slow, async () => {
-  const { model, house, send } = await begin({ children: "yes" });
+  const { model, house, send } = await begin({ preset: FREE });
 
   const { code, out } = await send("a", "give say Found; say Waits");
 

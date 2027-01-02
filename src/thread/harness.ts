@@ -3,6 +3,7 @@ import { z } from "zod/mini";
 
 import { countSlot } from "@/numbers/shape";
 import { type Pauses, pausesSlot } from "@/pauses";
+import type { Seat } from "@/presets/shapes";
 import { recordSlot, usedSlot } from "@/records/shape";
 import { serverName } from "@/stores/alone";
 import { openBell } from "@/stores/bell";
@@ -13,7 +14,6 @@ import { ear, heardHost, heardLook, heardOf, heardOld, offerShape } from "./crew
 import { gone, remove } from "./gone";
 import { ALL, grownShape, hintShape, tellAll } from "./hint";
 import {
-  agentsOf,
   startsOf,
   allowedSlot,
   chooseSlot,
@@ -28,6 +28,7 @@ import { machines, press, pressed } from "./looks";
 import { LEASE, REPAIR, SAVED, TAKES } from "./numbers";
 import { relayRound } from "./relay";
 import { saidShape } from "./said";
+import { filled, placedSlot, seatSlot, seated, wordsSlot } from "./seats";
 import {
   type Body,
   copiesShape,
@@ -55,9 +56,6 @@ const ruleSlot = tag<Operation.Handle<Rule, { project: string; call: string }>>(
   label: "harness.rule",
 });
 
-/** The agent of a thread, when the task does not name one. */
-const agent = tag<string>({ label: "harness.agent" });
-
 const newTask = z.object({
   thread: z.string().check(z.minLength(1)),
   id: z.string().check(z.minLength(1)),
@@ -68,6 +66,9 @@ const newTask = z.object({
   files: z.optional(copiesShape),
   /** For a thread that is new. */
   project: z.optional(z.string()),
+  /** Its role in the preset of its project. None: the one that starts. */
+  role: z.optional(z.string()),
+  /** Another agent than the one of its role. */
   agent: z.optional(z.string()),
   /** The machine for it. None: for a branch the one of its origin, or else the first that can. */
   on: z.optional(z.string()),
@@ -79,8 +80,6 @@ const newTask = z.object({
   other: z.optional(z.boolean()),
   /** Strangers can write in this thread, and read its answers. */
   outside: z.optional(z.boolean()),
-  /** How its agent works. */
-  way: z.optional(z.string()),
   /** The command that proves the work. */
   check: z.optional(z.string()),
 });
@@ -107,34 +106,79 @@ const closeOf = operation({
   },
 });
 
-/** The thread that a branch starts from. */
-const originOf = operation({
-  label: "harness.originOf",
-  input: z.object({ branch: z.custom<NonNullable<z.infer<typeof newTask>["branch"]>>() }),
-  depends: { threads: threadsSlot.required, closeOf, homeOf },
-  run: async ({ threads, closeOf, homeOf }, { input: { branch } }): Promise<Start | No> => {
-    const { thread: id, after } = branch;
-    const from = await threads.load(id);
-    if (!from || from.gone) return { kind: "no", why: `There is no thread "${id}".` };
+/** A session keeps the instructions that it started with. So a branch goes on with it only when its agent
+ * reads the same ones. Else a new session gets the past as text. */
+const knowsPast = operation({
+  label: "harness.knowsPast",
+  input: z.object({ from: z.custom<Thread>(), seat: z.custom<Seat>() }),
+  run: (_, { input: { from, seat } }) => {
+    const { role } = seat;
+    const same = from.role?.preset === role.preset && from.role.version === role.version;
+    return same && from.role?.name === role.name && from.agent === seat.agent;
+  },
+});
 
+/** The end that a branch starts from, with its save. Or why there is none. */
+const savedEnd = operation({
+  label: "harness.savedEnd",
+  input: z.object({ thread: z.string(), after: z.optional(z.string()) }),
+  depends: { closeOf },
+  run: async ({ closeOf }, { input: { thread: id, after } }) => {
     const close = await closeOf.run({ input: { thread: id, task: after } });
     if (!close) {
       const why = after === undefined ? "has no task that is done" : `did not finish "${after}"`;
-      return { kind: "no", why: `The thread "${id}" ${why}.` };
+      return { kind: "no", why: `The thread "${id}" ${why}.` } as const;
     }
-    if (!close.mark) {
-      return { kind: "no", why: `The files of "${id}" are not saved at the end of that task.` };
-    }
-    const { project, agent } = from;
+
+    const { task, mark } = close;
+    if (mark) return { kind: "end", task, mark } as const;
     return {
+      kind: "no",
+      why: `The files of "${id}" are not saved at the end of that task.`,
+    } as const;
+  },
+});
+
+/** The thread that a branch starts from. */
+const originOf = operation({
+  label: "harness.originOf",
+  input: z.object({
+    branch: z.custom<NonNullable<z.infer<typeof newTask>["branch"]>>(),
+    role: z.optional(z.string()),
+    agent: z.optional(z.string()),
+  }),
+  depends: {
+    threads: threadsSlot.required,
+    placed: placedSlot.required,
+    seated,
+    savedEnd,
+    homeOf,
+    knowsPast,
+  },
+  run: async (deps, { input }): Promise<Start | No> => {
+    const { threads, placed, seated, savedEnd, homeOf, knowsPast } = deps;
+    const { branch, role, agent } = input;
+    const { thread: id, after } = branch;
+    const had = await threads.load(id);
+    if (!had || had.gone) return { kind: "no", why: `There is no thread "${id}".` };
+
+    const end = await savedEnd.run({ input: { thread: id, after } });
+    if (end.kind === "no") return end;
+
+    const from = await seated.run({ input: { thread: had } });
+    const seat = await placed.run({ input: { project: from.project, role, agent } });
+    if (seat.kind === "no") return seat;
+
+    const { payer, save, ...past } = end.mark;
+    const goesOn = knowsPast.run({ input: { from, seat } }) ? past : {};
+    return {
+      ...seat,
       kind: "start",
-      project,
-      agent,
+      project: from.project,
       // The session of its agent is there too.
       home: homeOf.run({ input: { thread: from } }),
-      origin: { thread: id, task: close.task, moves: from.moved?.n, ...close.mark },
+      origin: { thread: id, task: end.task, moves: from.moved?.n, payer, save, ...goesOn },
       outside: from.outside,
-      way: from.way,
     };
   },
 });
@@ -143,10 +187,11 @@ type Start = {
   readonly kind: "start";
   readonly project: string;
   readonly agent: string;
+  readonly model?: string | undefined;
+  readonly role?: Thread["role"];
   readonly home?: string | undefined;
   readonly origin?: Origin;
   readonly outside?: boolean | undefined;
-  readonly way?: string | undefined;
 };
 
 /** A thread when its files are saved. When a push waits for your yes, its host still saves for a
@@ -196,16 +241,33 @@ const fromOf = operation({
   },
 });
 
-/** The project and the agent of the thread: its own, those of its origin, or the ones you gave. */
+/** A thread that is there keeps its role. */
+const keptStart = operation({
+  label: "harness.keptStart",
+  input: z.object({ task: newTask, had: z.custom<Thread>() }),
+  run: (_, { input: { task, had } }): Start | No => {
+    if (task.role !== undefined) {
+      const why = `"${had.id}" has its role, and keeps it. Start a new thread for another one.`;
+      return { kind: "no", why };
+    }
+    return { kind: "start", project: had.project, agent: had.agent };
+  },
+});
+
+/** The project and the place of the thread: its own, or what you gave for a new one. */
 const startOf = operation({
   label: "harness.startOf",
   input: newTask,
-  depends: { threads: threadsSlot.required, originOf, usual: agent },
-  run: async ({ threads, originOf, usual }, { input }): Promise<Start | No> => {
-    const { thread, branch, project = "home", agent = usual } = input;
-    if (branch) return originOf.run({ input: { branch } });
+  depends: { threads: threadsSlot.required, keptStart, placed: placedSlot.required, originOf },
+  run: async (deps, { input }): Promise<Start | No> => {
+    const { threads, keptStart, placed, originOf } = deps;
+    const { thread, branch, project = "home", role, agent } = input;
     const had = await threads.load(thread);
-    return { kind: "start", project: had?.project ?? project, agent: had?.agent ?? agent };
+    if (had && !branch) return keptStart.run({ input: { task: input, had } });
+
+    if (branch) return originOf.run({ input: { branch, role, agent } });
+    const got = await placed.run({ input: { project, role, agent } });
+    return got.kind === "no" ? got : { ...got, kind: "start", project };
   },
 });
 
@@ -232,7 +294,9 @@ const wrongIn = operation({
   input: newTask,
   run: (_, { input: { text, take, how, check } }): string | undefined => {
     if (!text && (take === undefined || check !== undefined)) return "A task needs words.";
-    if (check !== undefined && how === "now") return "A task with a check waits for its own turn.";
+    if (check !== undefined && how === "now") {
+      return "A task with a check waits for its own turn, so it cannot be immediate.";
+    }
     if (take === undefined || how !== "now") return undefined;
     return "Work comes in between two runs, not in a run.";
   },
@@ -250,8 +314,8 @@ const beginOf = operation({
     const found = await startOf.run({ input });
     if (found.kind === "no") return found;
 
-    const { outside = found.outside, way = found.way } = input;
-    const start = { ...found, outside, way };
+    const { outside = found.outside } = input;
+    const start = { ...found, outside };
     if (on === undefined) return start;
 
     return placeOf.run({ input: { thread, on, start } });
@@ -585,18 +649,37 @@ const ruleFor = operation({
   },
 });
 
+/** What the rules need to know about a word, beside it. */
+const knownOf = operation({
+  label: "harness.knownOf",
+  input: z.object({ thread: z.string(), word: z.custom<Word>() }),
+  depends: { threads: threadsSlot.required, ruleFor, filled },
+  run: async (
+    { threads, ruleFor, filled },
+    { input: { thread: id, word } },
+  ): Promise<{ word: Word; rule: Rule; wrong?: string }> => {
+    const rule = await ruleFor.run({ input: { thread: id, word } });
+    const share = word.kind === "want" ? word.call.share : undefined;
+    const thread = share && (await threads.load(id));
+    if (word.kind !== "want" || !share || !thread) return { word, rule };
+
+    const got = await filled.run({ input: { thread, share } });
+    if ("wrong" in got) return { word, rule, wrong: got.wrong };
+    return { word: { ...word, call: { ...word.call, share: got.share } }, rule };
+  },
+});
+
 /** What a host says about a thread that it has. */
 export const hostSays = operation({
   label: "harness.hostSays",
   input: z.object({ thread: z.string(), host: z.string(), says: z.custom<HostSays>() }),
-  depends: { change, ruleFor, heardOf, limits: limitsSlot.required },
+  depends: { change, knownOf, heardOf, limits: limitsSlot.required },
   run: async (deps, { input: { thread: id, host, says }, clock }): Promise<Changed> => {
-    const { change, ruleFor, heardOf, limits } = deps;
+    const { change, knownOf, heardOf, limits } = deps;
     await heardOf.run({ input: { host } });
     if (says.kind === "write") {
-      const { word } = says;
-      const rule = await ruleFor.run({ input: { thread: id, word } });
-      return change.run({ input: { id, input: { ...says, rule } } });
+      const known = await knownOf.run({ input: { thread: id, word: says.word } });
+      return change.run({ input: { id, input: { ...says, ...known } } });
     }
 
     const got = await change.run({ input: { id, input: says } });
@@ -624,6 +707,18 @@ export const state = operation({
   run: async ({ threads }, { input: { thread: id } }) => {
     const thread = await threads.load(id);
     return thread?.gone ? undefined : thread;
+  },
+});
+
+/** What the agent of a thread reads before its first task. */
+export const words = operation({
+  label: "harness.words",
+  input: z.object({ thread: z.string() }),
+  depends: { state, seated, words: wordsSlot.required },
+  run: async ({ state, seated, words }, { input }) => {
+    const had = await state.run({ input });
+    const { role } = had ? await seated.run({ input: { thread: had } }) : {};
+    return role ? words.run({ input: role }) : "";
   },
 });
 
@@ -789,7 +884,10 @@ export const harness = capsule({
     /** The machines that a project may use, and the ones that joined. */
     allowed: allowedSlot.required,
     joined: joinedSlot.required,
-    agent: agent.required,
+    /** What the presets say about a thread. */
+    placed: placedSlot.required,
+    seat: seatSlot.required,
+    words: wordsSlot.required,
     rule: ruleSlot.required,
     /** Can a thread have this account on the machine of the server? */
     choose: chooseSlot.required,
@@ -818,7 +916,7 @@ export const harness = capsule({
     worksOn,
     row: rowOf,
     hostSays,
-    agents: agentsOf,
+    words,
     starts: startsOf,
     hostLooked: heardLook,
     hostOld: heardOld,

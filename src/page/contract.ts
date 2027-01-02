@@ -8,7 +8,6 @@ import { mailboxShape } from "@/surfaces/mailbox";
 import { factShape } from "@/thread/crew";
 import { tapShape } from "@/thread/said";
 import { copiesShape, lineShape, questionShape, taskShape } from "@/thread/shapes";
-import { wayShape } from "@/ways";
 
 /** The command that proves a task. */
 export const proofShape = z.string().check(z.trim(), z.minLength(1));
@@ -101,6 +100,23 @@ export type Start = {
 /** All ways to start a new thread. The usual agent of a project comes first. */
 export const starts = data<readonly Start[]>({ label: "page.starts", initial: [] });
 
+const presetView = z.object({
+  name: z.string(),
+  version: z.number(),
+  start: z.string(),
+  roles: z.readonly(z.array(z.string())),
+});
+
+export type PresetView = z.infer<typeof presetView>;
+
+/** How agents can work, and what they may do. */
+export const presets = data<readonly PresetView[]>({ label: "page.presets", initial: [] });
+
+/** A project, and the preset that it follows, such as "chat@1". None: you did not select it yet. */
+export type Following = { readonly project: string; readonly preset?: string | undefined };
+
+export const following = data<readonly Following[]>({ label: "page.following", initial: [] });
+
 /** This server can take tasks from the issues of your repositories. */
 export const issues = data<boolean>({ label: "page.issues", initial: false });
 /** And from Slack. */
@@ -118,6 +134,8 @@ export const board = remoteData({
   lines,
   grows,
   starts,
+  presets,
+  following,
   issues,
   chats,
   alarms,
@@ -174,7 +192,6 @@ export const api = rpc({
       files: z.optional(copiesShape),
       project: z.optional(z.string()),
       agent: z.optional(z.string()),
-      way: z.optional(wayShape),
       check: z.optional(proofShape),
     }),
     output: said,
@@ -201,6 +218,18 @@ export const api = rpc({
   "yard.see": { input: z.object({ look: z.boolean() }), output: yardView },
   /** You pause new work, or it goes on. */
   "yard.turn": { input: z.extend(pausedShape, { on: z.boolean() }), output: yardView },
+  /** The text of a preset. None: it is not there. */
+  "preset.show": {
+    input: z.object({ name: z.string() }),
+    output: z.nullable(z.object({ preset: z.string(), version: z.number(), text: z.string() })),
+  },
+  /** Its text is the next version. */
+  "preset.save": { input: z.object({ text: z.string() }), output: said },
+  /** What a project follows from now on. That happens once. */
+  "preset.select": {
+    input: z.object({ project: z.string(), preset: z.string() }),
+    output: said,
+  },
   /** You are on this page, so your phone need not ring. `gone`: you put it away. */
   "phone.here": {
     input: z.object({ page: z.string(), thread: z.optional(z.string()), gone: z.boolean() }),

@@ -14,11 +14,11 @@
       ["bun test", "background command", [[24, 80, "soft", "runs"]]],
     ], say: ["The agent starts the tests in the background and says its words.", "The turn is not over, because the command still runs. After the last words it has 10 minutes.", "The command ends, and the agent speaks again. Now the turn is over."] },
     { name: "Child threads", lanes: [
-      ["shop-1", "parent", [[0, 14, "run", "send"], [14, 78, "wait", "3 children"], [78, 100, "run", "joins"]]],
+      ["shop-1", "parent", [[0, 14, "run", "gives"], [14, 78, "wait", "3 children"], [78, 100, "run", "joins"]]],
       ["shop-1a", "child, Codex", [[14, 48, "run", "runs"]]],
       ["shop-1b", "child, Claude Code", [[14, 30, "run", "runs"], [30, 48, "you", "asks you"], [48, 66, "run", "goes on"]]],
       ["shop-1c", "child, Claude Code", [[14, 78, "run", "runs"]]],
-    ], say: ["The parent starts three threads with one send, and you say yes to the list. Its run ends, and it uses no place.", "Each child has its own folder and place. The one that asks you gives its place back while it waits.", "After the last child, the parent gets one task with the three results, and joins the branches."] },
+    ], say: ["The parent starts three threads with one call of delegate. Its preset permits that. Its run ends, and it uses no place.", "Each child has its own folder and place. The one that asks you gives its place back while it waits.", "After the last child, the parent gets one task with the three results, and joins the branches."] },
   ];
   let at = 2;
   const draw = () => {

@@ -19,7 +19,7 @@ After you change it, run `bun run model`. A new rule needs a case there that fai
 3. `bun run check:plain`: `tinker check`. After you change an operation or a test, add `--write`,
    read the diff of `tinker.graph` and `tinker.effects`, and commit them.
 4. `bun run model`: about 90 seconds.
-5. After you change our words to an agent (`src/agents/words.ts`, `src/ways/texts.ts`, `src/loop/rules.ts`, a tool):
+5. After you change our words to an agent (`src/agents/words.ts`, `src/presets/starters.ts`, `src/loop/rules.ts`, a tool):
    `bun run prompt`, and ask before you run it with a real account.
 
 - A new call to a store or to the outside goes through `tests/world.ts`, so the tests can cut it.

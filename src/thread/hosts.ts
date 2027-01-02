@@ -93,20 +93,6 @@ export const lanesOf = operation({
   },
 });
 
-/** The agents that some machine can run for a project. */
-export const agentsOf = operation({
-  label: "harness.agentsOf",
-  input: z.object({ project: z.string() }),
-  depends: { crew, allowed: allowedSlot.required },
-  run: async ({ crew, allowed }, { input: { project } }) => {
-    const names = allowed.run({ input: { project } }).flatMap((host) => {
-      const offers = crew.hosts.get(host)?.offers ?? [];
-      return offers.filter((offer) => offer.project === project).map((offer) => offer.agent);
-    });
-    return [...new Set(names)].toSorted();
-  },
-});
-
 /** What you can start in a project: each agent with the accounts that pay for it on some machine. */
 export const startsOf = operation({
   label: "harness.startsOf",

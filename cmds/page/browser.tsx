@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 
 import { page } from "@/page";
 import { hand } from "@/page/hand";
+import { rack } from "@/page/rack";
 import { told } from "@/page/told";
 import { screens } from "@/page/view";
 import { yard } from "@/page/yard";
@@ -22,6 +23,7 @@ const scope = await createScope({
     page.board({ read: ws.client }),
     page.api({ remote: ws.client }),
     yard,
+    rack,
     hand({
       shelf: localStorage,
       paste: navigator.clipboard,

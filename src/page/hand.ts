@@ -4,7 +4,6 @@ import { z } from "zod/mini";
 import { piecesOf } from "@/parts";
 import type { Piece } from "@/parts/shape";
 import { copiesShape } from "@/thread/shapes";
-import { wayShape } from "@/ways";
 
 import { api, board, type LineView, PAGE, type RowView, type Said } from "./contract";
 
@@ -175,8 +174,7 @@ const carryAll = operation({
 const startShape = z.optional(
   z.object({
     project: z.string(),
-    agent: z.string(),
-    way: z.optional(wayShape),
+    agent: z.optional(z.string()),
     check: z.optional(z.string()),
   }),
 );

@@ -9,7 +9,6 @@ import { type Grown, grownShape } from "@/thread/hint";
 import type { Thread } from "@/thread/shapes";
 
 import {
-  agentsAnswer,
   offerAnswer,
   asks,
   type Call,
@@ -26,6 +25,7 @@ import {
   threadAnswer,
   VERSION,
   VERSION_HEADER,
+  wordsAnswer,
 } from "./contract";
 
 // The machine's side of the link: the same calls as the ones of the server, over HTTPS. Each of them
@@ -112,7 +112,7 @@ const once = operation({
 
 /** These calls change nothing, so a second try can do no harm. The other ones are for their
  * callers, who know more. */
-const safe: readonly Call[] = ["read", "state", "find", "agents", "offer", "gone"];
+const safe: readonly Call[] = ["read", "state", "find", "words", "offer", "gone"];
 
 const WAITS = [250, 500, 1000, 2000];
 
@@ -356,12 +356,12 @@ const find = operation({
     findAnswer.parse(await call.run({ input: { name: "find", body: input } })).rows,
 });
 
-const agents = operation({
-  label: "linkClient.agents",
-  input: asks.agents,
+const words = operation({
+  label: "linkClient.words",
+  input: asks.words,
   depends: { call },
   run: async ({ call }, { input }) =>
-    agentsAnswer.parse(await call.run({ input: { name: "agents", body: input } })).agents,
+    wordsAnswer.parse(await call.run({ input: { name: "words", body: input } })).text,
 });
 
 const offer = operation({
@@ -419,7 +419,7 @@ export const linkClient = capsule({
     pressed,
     state: stateOf,
     find,
-    agents,
+    words,
     offer,
     gone,
     later,

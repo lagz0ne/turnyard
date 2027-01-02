@@ -94,7 +94,9 @@ test("a server can close at each moment of a run", { timeout: 20_000 }, async ()
     const { scope, core } = world.at();
     const said = { kind: "use", account: "own" } as const;
 
-    await scope.run(core.send, { input: { thread: "a", id: "a1", by: "ann", text: "say hi" } });
+    await scope.run(core.send, {
+      input: { thread: "a", id: "a1", by: "ann", text: "say hi" },
+    });
     await turns(n);
     const got = await scope.run(core.tell, { input: { thread: "a", said } });
     expect(got.kind).toBe("step");
@@ -162,7 +164,7 @@ test('"now" words that come while a question waits reach the next run', async ()
 });
 
 test("an agent that nobody has is a fault, and it waits longer each time", async () => {
-  const { world, send, reason, kinds } = await calm();
+  const { world, send, reason, kinds } = await calm({ agents: ["nobody"] });
   await send("a", "a1", "say hi", { agent: "nobody" });
   await world.settle();
 

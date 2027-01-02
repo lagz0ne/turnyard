@@ -10,6 +10,7 @@ import { git } from "./coder";
 import { makeModel } from "./model";
 import { call, start } from "./program";
 import { files, type Fixed, type Seen, tasks } from "./prompt-tasks";
+import { TEAM } from "./rights";
 
 // The fixed tasks for a changed prompt: `bun run prompt agent=claude from=$HOME/.turnyard`. It uses the
 // accounts of that folder, so it costs what twelve small tasks cost. Without `from`, a model plays a
@@ -93,6 +94,10 @@ const ask = async (path: string, body?: unknown): Promise<unknown> => {
   if (!got.ok) throw new Error(`${path}: ${got.status} ${await got.text()}`);
   return got.json();
 };
+
+// Its agent can give work to others like itself, and a person says yes first.
+await ask("/presets", { text: TEAM.replaceAll("agent: script", `agent: ${agent}`) });
+await ask("/projects/shop/preset", { preset: "team" });
 
 const stateOf = async (id: string) =>
   z.object({ thread: threadShape }).parse(await ask(`/threads/${id}`)).thread;

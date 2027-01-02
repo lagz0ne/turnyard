@@ -89,6 +89,8 @@ export const wordsOf = operation({
       case "saved":
       case "unsaved":
       case "joined":
+      case "takes":
+      case "changed":
       case "shared":
       case "back":
       case "used":

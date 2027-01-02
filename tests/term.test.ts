@@ -118,17 +118,17 @@ test("your own words in place of a choice, and one step back", async () => {
   await sees(/│ green[^]+Fine/);
 });
 
-test("a new thread, as a project chat", async () => {
-  const { open, line } = await begin();
+test("you select the preset of a project, and a new thread follows it", async () => {
+  const { open, line } = await begin({ follows: "" });
   const { sees, press, type } = await open();
   await sees("+ New thread");
   await press("RETURN");
-  await sees(/home · script · one task/);
+  await sees(/home · no preset yet/);
   await press("p", { ctrl: true });
-  await sees(/One task[^]+Project chat[^]+Mission/);
+  await sees(/home follows chat[^]+home follows project-chat[^]+home follows mission/);
   await press("ARROW_DOWN");
   await press("RETURN");
-  await sees(/home · script · project-chat/);
+  await sees(/home · project-chat@1/);
 
   await type("Look at it");
   await press("RETURN");
@@ -168,8 +168,8 @@ test("the tasks that wait: change one, move it up, drop it, then stop", async ()
   await choose(screen, "Drop a task");
   await sees("1 wait: say Two");
 
-  await choose(screen, "Tell it now");
-  await sees(/│ Tell it now +│/);
+  await choose(screen, "Tell it immediately");
+  await sees(/│ Tell it immediately +│/);
   await type("say Quick");
   await press("RETURN");
   await sees("│ say Quick");

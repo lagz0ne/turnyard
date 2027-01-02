@@ -32,6 +32,14 @@ const saveSlot = tag<
   Operation.Handle<Promise<Saved | undefined>, { thread: Thread; also?: string | undefined }>
 >({ label: "hub.save" });
 
+const firstSlot = tag<Operation.Handle<Promise<Saved | undefined>, { thread: Thread }>>({
+  label: "hub.first",
+});
+
+type Changes = { thread: Thread; base: string; takes: readonly string[] };
+
+const ownSlot = tag<Operation.Handle<Promise<readonly string[]>, Changes>>({ label: "hub.own" });
+
 const bringSlot = tag<Operation.Handle<Promise<Joined>, { thread: Thread; from: string }>>({
   label: "hub.bring",
 });
@@ -129,6 +137,31 @@ const save = operation({
   },
 });
 
+/** The files of a thread before its first run, here and on the server. */
+const first = operation({
+  label: "hub.firstBoth",
+  input: z.custom<{ thread: Thread }>(),
+  depends: { talk: talkSlot.required, first: firstSlot.required },
+  run: async ({ talk, first }, { input }) => {
+    const saved = await first.run({ input });
+    const { project } = input.thread;
+    if (saved) await talk.run({ input: { project, way: "push" } });
+    return saved;
+  },
+});
+
+/** What a thread changed itself. The saves that it took files from are here first. */
+const own = operation({
+  label: "hub.ownHere",
+  input: z.custom<Changes>(),
+  depends: { talk: talkSlot.required, own: ownSlot.required },
+  run: async ({ talk, own }, { input }) => {
+    const { project } = input.thread;
+    if (input.takes.length) await talk.run({ input: { project, way: "fetch" } });
+    return own.run({ input });
+  },
+});
+
 const bring = operation({
   label: "hub.bringBoth",
   input: z.custom<{ thread: Thread; from: string }>(),
@@ -174,6 +207,8 @@ export const hub = capsule({
     open: openSlot.required,
     save: saveSlot.required,
     bring: bringSlot.required,
+    first: firstSlot.required,
+    own: ownSlot.required,
   },
-  exports: { open, save, bring },
+  exports: { open, save, bring, first, own },
 });

@@ -31,7 +31,10 @@ describe("the key of a program", () => {
     const { line, keyOf, as } = await open();
     const key = await keyOf("ci", "send");
 
-    const sent = await as(key, "POST", "/threads/a/tasks", { text: "say Hello", by: "ann" });
+    const sent = await as(key, "POST", "/threads/a/tasks", {
+      text: "say Hello",
+      by: "ann",
+    });
     expect(sent.status).toBe(200);
     await expect.poll(async () => (await line(["read", "a"])).out).toContain("- done");
     const { out } = await line(["read", "a", "--json"]);

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { begin, closeAll, git, makeRepo, slow } from "./coder";
+import { PAIR } from "./rights";
 
 // The files of the threads: a save after each run, work that goes from one to another, and branches.
 
@@ -186,3 +187,28 @@ test("a save that fails is said, and the next one has all", slow, async () => {
   expect((await house.line(["branch", "a", "b", "x"])).note).toContain("are not saved");
   expect(git(store, "for-each-ref").trim().split("\n")).toHaveLength(2);
 });
+
+test(
+  "a role that only reads: what it took is fine, and a change of its own is not",
+  slow,
+  async () => {
+    const { house, folder, send } = await begin({ repo: await makeRepo(), preset: PAIR });
+    await send("w", "write b.txt two; say Written");
+
+    const reads = ["send", "r", "--role", "reader", "--wait"];
+    const looked = await house.line([...reads, "script: run cat a.txt; say Read"]);
+    expect(looked).toMatchObject({ code: 0, out: expect.stringContaining("- done. Read") });
+    const took = await house.line(["take", "w", "r", "--wait"]);
+    expect(took).toMatchObject({ code: 0, out: expect.stringContaining("Took 1 files from w.") });
+    expect(await readFile(join(folder("r"), "b.txt"), "utf8")).toBe("two");
+
+    const wrote = await house.line([
+      ...reads.slice(0, 2),
+      "--wait",
+      "script: write mine.txt x; say Fixed",
+    ]);
+    expect(wrote.code).toBe(10);
+    expect(wrote.out).toMatch(/may not change files, and it did: mine\.txt/);
+    expect(wrote.out).not.toContain("- done. Fixed");
+  },
+);

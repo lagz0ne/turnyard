@@ -46,7 +46,7 @@ test("words that come now run after it, and no command runs twice", slow, async 
   await expect
     .poll(async () => (await house.line(["list"])).out, { timeout: 20_000 })
     .toContain("runs");
-  await house.line(["send", "a", "echo two >> n.txt; cat n.txt; test -f ready", "--now"]);
+  await house.line(["send", "a", "echo two >> n.txt; cat n.txt; test -f ready", "--immediate"]);
   const { out } = await both;
   expect(out).toContain("first");
   expect(out).toContain("one\ntwo");

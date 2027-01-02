@@ -1,5 +1,6 @@
 import { createScope } from "@tinkered/core";
 
+import type { Rights } from "../src/presets/shapes";
 import { decide } from "../src/thread/decide";
 import { EARLY, LEASE } from "../src/thread/numbers";
 import type { Decision, Input, Line, Rule, Thread } from "../src/thread/shapes";
@@ -15,8 +16,20 @@ import { nextLook, wantsHost } from "../src/thread/view";
 const TICK = 60_000;
 
 /** "red" and "green": the check of the task fails before the work, and passes after it. "miss": the agent
- * says that it is done, and the check still fails. */
-type Item = "text" | "ask" | "push" | "fault" | "red" | "miss" | "green" | "end";
+ * says that it is done, and the check still fails. "mess": it says so too, and it changed files that its
+ * role may only read. */
+type Item = "text" | "ask" | "push" | "fault" | "red" | "miss" | "green" | "mess" | "end";
+
+/** What its preset permits. */
+const role = (files: Rights["files"]): Rights => ({
+  preset: "p",
+  version: 1,
+  name: "agent",
+  files,
+  tools: ["ask", "push"],
+  maxTries: 5,
+});
+
 /** One start of an agent. `age`: ticks since the last good beat was sent. */
 type Run = {
   lease: number;
@@ -141,6 +154,9 @@ const note = (w: World, { body }: Line) => {
       if (body.passed) w.got.push("green");
       else w.got.push(body.when === "before" ? "red" : "miss");
       return;
+    case "changed":
+      w.got.push("mess");
+      return;
     case "close":
       w.over.push(taskNo(body.task));
       if (body.end === "done") w.got.push("end");
@@ -209,6 +225,8 @@ const input = (w: World, run: Run, item: Item): Input => {
         ...about,
         word: { kind: "checked", run: "c", passed: item === "green", text: "" },
       };
+    case "mess":
+      return { ...about, word: { kind: "changed", files: ["a"] } };
     case "end":
       return { ...about, word: { kind: "end", text: "done" } };
   }
@@ -326,6 +344,7 @@ const next = (w: World, r: Rules): Next[] => {
         had: w.ids.includes(id),
         project: "p",
         agent: "a",
+        role: role(w.work.flat().includes("mess") ? "read" : "write"),
       } as const;
       const know = (c: World) => void (c.sent[n] = !c.deleted);
       add(`page: task ${n}`, (c) => {
@@ -416,7 +435,7 @@ const next = (w: World, r: Rules): Next[] => {
     const item = w.work[taskNo(thread?.turn?.task.id ?? "t0")]?.[run.at];
     const waits = item === "push" && thread?.lease.n === run.lease && thread.lease.wrote > run.n;
     if (item && (run.on || run.last) && !waits) {
-      const last = ["ask", "fault", "miss", "end"].includes(item);
+      const last = ["ask", "fault", "miss", "mess", "end"].includes(item);
       if (item === "green" && run.on) {
         tell("a host that forgets the check", input(w, run, "end"), (c, said) => {
           if (said.kind === "step") return drop(c);
@@ -671,6 +690,7 @@ const world = (
 const short: Item[][] = [["text", "push", "end"], ["end"]];
 const one: Item[][] = [["push", "end"]];
 const proven: Item[][] = [["red", "text", "miss", "text", "green", "end"], ["end"]];
+const reads: Item[][] = [["text", "mess", "text", "end"], ["end"]];
 
 /** The same rules with one of them taken away. */
 const without: Record<string, Rules> = {
@@ -776,6 +796,15 @@ const without: Record<string, Rules> = {
       return ask({ ...a, thread: { ...thread, turn: { ...thread.turn, check: "passed" } } });
     },
   },
+  "a result with changes that its role may not make does not count": {
+    ...base,
+    in: world(reads, "yes", 0, 0),
+    decide: (a) => {
+      const { thread } = a;
+      if (!thread || a.input.kind !== "write" || a.input.word.kind !== "changed") return ask(a);
+      return ask({ ...a, thread: { ...thread, role: role("write") } });
+    },
+  },
   "a new run checks again": {
     ...base,
     in: world(proven, "yes", 1, 0),
@@ -823,6 +852,7 @@ const parts: Record<string, World> = {
     2,
   ),
   "a task with a check": world(proven, "yes", 1, 1),
+  "a role that only reads": world(reads, "yes", 1, 1),
   "a thread that you delete": world(one, "yes", 1, 1, 0, 0, 1),
   "a backup that comes back": world(one, "yes", 0, 0, 0, 1),
   "a push, with more cuts": world(short, "yes", Number(flag("--cuts") ?? 2), 0),

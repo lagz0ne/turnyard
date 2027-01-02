@@ -25,6 +25,10 @@ const openSlot = tag<Operation.Handle<Promise<Place>, PlaceOf>>({ label: "saves.
 
 const hasSlot = tag<Operation.Handle<Promise<boolean>, { thread: Thread }>>({ label: "saves.has" });
 
+const storeSlot = tag<
+  Operation.Handle<Promise<string>, { project: string; repo?: string | undefined }>
+>({ label: "saves.store" });
+
 const onceSlot = tag<Once>({ label: "saves.once" });
 
 /** One save has less than this. */
@@ -175,6 +179,18 @@ const save = operation({
   },
 });
 
+/** Saves a folder before its agent comes. It makes the folder when it is not there yet. */
+const first = operation({
+  label: "saves.first",
+  input: z.object({ thread: z.custom<Thread>() }),
+  depends: { project: projectSlot.required, open: openSlot.required, write },
+  run: async ({ project, open, write }, { input: { thread } }) => {
+    const { repo, image } = project.run({ input: { name: thread.project } });
+    const place = await open.run({ input: { thread, repo, image } });
+    return write.run({ input: { thread, image, place } });
+  },
+});
+
 /** The files of two saves together, or the places that both changed. */
 const merge = operation({
   label: "saves.merge",
@@ -197,6 +213,53 @@ const merge = operation({
   },
 });
 
+/** Our own name on what we write into the store. */
+const US = ["-c", "user.name=turnyard", "-c", "user.email=save@turnyard"];
+
+/** The files that differ between two of our trees. */
+const between = operation({
+  label: "saves.between",
+  input: z.object({ store: z.string(), from: z.string(), to: z.string() }),
+  depends: { git },
+  run: async ({ git }, { input: { store, from, to } }) => {
+    const args = ["diff-tree", "-r", "-z", "--name-only", from, to];
+    return (await git.run({ input: { store, args } })).split("\0").filter(Boolean);
+  },
+});
+
+/** The files that a thread changed itself since `base`. Each other one is as it was, or as it is in a
+ * save that it took, or as Git puts these together. */
+const own = operation({
+  label: "saves.own",
+  input: z.object({
+    thread: z.custom<Thread>(),
+    base: z.string(),
+    takes: z.custom<readonly string[]>(),
+  }),
+  depends: { project: projectSlot.required, store: storeSlot.required, between, merge, git },
+  run: async (deps, { input: { thread, base, takes } }): Promise<readonly string[]> => {
+    const { project, between, merge, git } = deps;
+    const { project: name, saved: now } = thread;
+    if (now === undefined || now === base) return [];
+
+    const { repo } = project.run({ input: { name } });
+    const store = await deps.store.run({ input: { project: name, repo } });
+    let files = await between.run({ input: { store, from: base, to: now } });
+    let all = base;
+    for (const theirs of takes) {
+      if (!files.length) return [];
+      const { tree } = await merge.run({ input: { store, ours: all, theirs } });
+      const args = [...US, "commit-tree", tree, "-p", all, "-p", theirs, "-m", "turnyard: a take"];
+      all = (await git.run({ input: { store, args } })).trim();
+      for (const from of [theirs, all]) {
+        const other = new Set(await between.run({ input: { store, from, to: now } }));
+        files = files.filter((file) => other.has(file));
+      }
+    }
+    return files;
+  },
+});
+
 /** Brings the work of a save into the folder of a thread: all files, or none. */
 const bring = operation({
   label: "saves.bring",
@@ -207,7 +270,7 @@ const bring = operation({
     once: onceSlot.required,
     write,
     merge,
-    git,
+    between,
   },
   run: async (deps, { input: { thread, from: theirs } }): Promise<Joined> => {
     const { repo, image } = deps.project.run({ input: { name: thread.project } });
@@ -221,9 +284,7 @@ const bring = operation({
     const { tree, both } = await deps.merge.run({ input: { store, ours, theirs } });
     if (both.length) return { files: [], both, saved: now };
 
-    const names = await deps.git.run({
-      input: { store, args: ["diff-tree", "-r", "-z", "--name-only", ours, tree] },
-    });
+    const files = await deps.between.run({ input: { store, from: ours, to: tree } });
     const mounts = [`${own}:/own`, ...reads.map((path) => `${path}:${path}:ro`)];
     await deps.once.run({
       input: { image, work, mounts, script: WRITE, args: [ours, tree, ...reads] },
@@ -231,7 +292,7 @@ const bring = operation({
     const saved = await deps.write.run({
       input: { thread, image, place, before: ours, also: theirs },
     });
-    return { files: names.split("\0").filter(Boolean), both: [], saved: saved ?? now };
+    return { files, both: [], saved: saved ?? now };
   },
 });
 
@@ -242,8 +303,10 @@ export const saves = capsule({
     /** The folder of a thread. `open` makes it. */
     open: openSlot.required,
     has: hasSlot.required,
+    /** The Git folder of a project, with all its saves. */
+    store: storeSlot.required,
     /** Runs a script in a container. */
     once: onceSlot.required,
   },
-  exports: { save, bring },
+  exports: { save, first, own, bring },
 });

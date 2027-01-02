@@ -472,6 +472,11 @@ main {
   color: var(--red-text);
   font-weight: 560;
 }
+.write > .quiet {
+  margin: 0;
+  color: var(--mute);
+  font-size: 13px;
+}
 
 .yard {
   flex: 1;
@@ -537,6 +542,31 @@ main {
 }
 .yard .bad dd {
   color: inherit;
+}
+.yard > p {
+  margin: 8px 0 12px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.yard section > small,
+.yard form > small {
+  display: block;
+  padding-bottom: 6px;
+  color: var(--mute);
+}
+.yard .code {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  padding: 10px;
+  /* Smaller letters make a phone zoom in. */
+  font: 450 16px/22px var(--mono);
+  white-space: pre;
+  overflow: auto;
+  field-sizing: fixed;
+  height: calc(100dvh - 190px);
+  max-height: none;
 }
 
 .story {

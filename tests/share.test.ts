@@ -13,6 +13,7 @@ import {
   slow,
 } from "./coder";
 import { makeCodexModel } from "./codex-model";
+import { ALONE, FREE } from "./rights";
 
 // The real agents give work to other threads, with a model that plays a script.
 
@@ -64,7 +65,7 @@ describe.each([
   });
 
   test("it reads a thread that is there, and gives it a task", slow, async () => {
-    const { model, house, send } = await begin({ children: "yes" });
+    const { model, house, send } = await begin({ preset: FREE });
     await send("b", "say The key is under the stone");
     await send("a", "look b; give @b run ls, say For a; say Started; say Back");
     await expect
@@ -80,7 +81,7 @@ describe.each([
   });
 
   test("its container breaks after the call: the threads start once", slow, async () => {
-    const { house, send } = await begin({ children: "yes" });
+    const { house, send } = await begin({ preset: FREE });
     const sent = send("a", "give say Uno; run sleep 3; say Started; say Back");
     await expect.poll(async () => (await house.line(["read", "a"])).out, slow).toContain("+ a.1 (");
     await expect.poll(() => house.does.join(" "), slow).toContain("sleep 3");
@@ -97,7 +98,7 @@ describe.each([
 test("the Git command of a result brings the files in", slow, async () => {
   const { model, house, folder, send } = await beginClaude({
     repo: await makeRepo(),
-    children: "yes",
+    preset: FREE,
   });
   await send("a", "run touch mine; give run echo uno > one, say Uno; say Started; say Back");
   await expect
@@ -139,8 +140,8 @@ test("an agent reads the file that you add, and cannot change it", slow, async (
 });
 
 test("its thread gets a clear no", slow, async () => {
-  const { house, model, send } = await beginClaude({ children: "no" });
+  const { house, model, send } = await beginClaude({ preset: ALONE });
   await send("a", "give say Uno; say Alone");
-  expect(JSON.stringify(model.asked)).toContain("no agent gives work to other threads");
+  expect(JSON.stringify(model.asked)).toContain("No such tool available");
   expect((await house.line(["list"])).out.trim().split("\n")).toHaveLength(1);
 });

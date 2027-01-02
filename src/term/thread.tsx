@@ -8,7 +8,7 @@ import { board, type ThreadView } from "@/page/contract";
 import { hand, pages } from "@/page/hand";
 
 import { Bad, ink, Note, picks, Words } from "./parts";
-import { choices, head, type Row, rows, seat, type Target, target } from "./seat";
+import { choices, fresh, head, type Row, rows, seat, type Target, target } from "./seat";
 
 // One thread: its lines, what it asks you, and the box where you write.
 
@@ -189,14 +189,12 @@ function Head({ thread }: { thread: string }) {
 
 /** How a new thread will start. */
 function Fresh() {
-  const starts = useData(board.starts) ?? [];
-  const picked = useData(seat.start) ?? starts[0];
-  const way = useData(seat.way);
+  const { words, ready } = useData(fresh) ?? { words: "", ready: true };
+
   return (
     <box flexGrow={1}>
       <Note>
-        {picked ? `${picked.project} · ${picked.agent}` : "the usual project"} · {way ?? "one task"}
-        . Press ctrl+p to change it.
+        {words}. Press ctrl+p to {ready ? "change it" : "select one"}.
       </Note>
     </box>
   );

@@ -49,11 +49,16 @@ const BESIDE = "When you end your turn, each command that still runs is stopped.
 /** What its program finds in its environment, with the address of our gate and the pass. */
 const envOf = operation({
   label: "acp.envOf",
-  input: z.object({ env: z.custom<Guest["env"]>(), box: z.custom<Box>() }),
-  run: (_, { input: { env, box } }) => {
+  input: z.object({
+    env: z.custom<Guest["env"]>(),
+    box: z.custom<Box>(),
+    model: z.optional(z.string()),
+  }),
+  run: (_, { input: { env, box, model = "" } }) => {
     const all = Object.entries(env).map(([name, value]) => {
       const text = typeof value === "string" ? value : JSON.stringify(value);
-      return [name, text.replaceAll("{url}", box.url).replaceAll("{pass}", box.pass)];
+      const told = text.replaceAll("{url}", box.url).replaceAll("{pass}", box.pass);
+      return [name, told.replaceAll("{model}", model)];
     });
     return { ...box.env, ...Object.fromEntries(all) };
   },
@@ -270,15 +275,16 @@ const launch = operation({
     guest: z.custom<Loaded>(),
     session: z.optional(z.string()),
     words: z.string(),
+    model: z.optional(z.string()),
     until: z.instanceof(AbortSignal),
   }),
   depends: { envOf, connect, greet, openSession, setModel, whyOf },
-  run: async (deps, { input: { box, guest, session, words, until } }) => {
+  run: async (deps, { input: { box, guest, session, words, model, until } }) => {
     const child = box.start({
       command: guest.file,
       alone: true,
       args: guest.args,
-      env: deps.envOf.run({ input: { env: guest.env, box } }),
+      env: deps.envOf.run({ input: { env: guest.env, box, model } }),
     });
     const stop = () => void box.end().catch(() => undefined);
     until.addEventListener("abort", stop, { once: true });
@@ -289,10 +295,8 @@ const launch = operation({
       const { hello, told, version } = await deps.greet.run({ input: { wire } });
       const opening = { wire, hello, box, words };
       const open = await deps.openSession.run({ input: { session, opening } });
-      const model = await deps.setModel.run({
-        input: { wire, session: open, model: guest.model },
-      });
-      return { wire, session: open, model, version, told };
+      const runs = await deps.setModel.run({ input: { wire, session: open, model } });
+      return { wire, session: open, model: runs, version, told };
     } catch (error) {
       throw new Error(`${guest.name}: ${deps.whyOf.run({ input: { error, wire } })}`);
     }
@@ -440,7 +444,14 @@ const play = operation({
     try {
       const ask = 'the tool "ask" of "turnyard"';
       const words = deps.about.run({
-        input: { hosts: box.hosts, remote: box.remote, ask, beside: BESIDE, thread },
+        input: {
+          hosts: box.hosts,
+          remote: box.remote,
+          ask,
+          instructions: job.instructions,
+          beside: BESIDE,
+          thread,
+        },
       });
 
       // The program looks for our tools when its session opens, so we hear questions before that.
@@ -450,7 +461,7 @@ const play = operation({
 
       const { session: had } = thread;
       const { wire, session, model, version, told } = await deps.launch.run({
-        input: { box, guest, session: had, words, until },
+        input: { box, guest, session: had, words, model: thread.model ?? guest.model, until },
       });
       hears = wire.tell;
       const { id, known, fresh } = session;

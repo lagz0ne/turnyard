@@ -180,7 +180,7 @@ test("it says why it does not do something", async () => {
   await expect.poll(() => slack.told(root).at(-1)?.text).toContain("This task is over: stopped.");
 
   const asked = await says("home: ask How?");
-  await expect.poll(() => slack.told(asked.root).length).toBe(1);
+  await expect.poll(() => slack.told(asked.root).at(-1)?.text).toContain("How?");
   expect((await says("answer:", {}, asked.root)).text).toBe("An answer needs words.");
   await slack.write("U1", "answer: slowly", { thread: asked.root });
   await expect.poll(() => slack.told(asked.root).at(-1)?.text).toContain("slowly");

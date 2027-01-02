@@ -8,11 +8,13 @@ import { afterEach, expect, test } from "vite-plus/test";
 import { page } from "@/page";
 import { api } from "@/page/contract";
 import { blocks, groups, hand, link, pages } from "@/page/hand";
+import { rack } from "@/page/rack";
 import { WAITING } from "@/thread/numbers";
 import type { Tap } from "@/thread/said";
 
 import { makeHouse, TOKEN } from "./house";
 import { enter, makePhone, makeShelf } from "./phone";
+import { FREE } from "./rights";
 
 // The page on a phone and the server, over a real port. Only the drawing is not here.
 
@@ -304,6 +306,46 @@ test("a long thread comes in pages, and text shows while it grows", async () => 
   expect(phone.pasted).toEqual(["these"]);
 });
 
+test("the page reads a preset, and saves your changes", async () => {
+  const { line, open } = await makeBoth();
+  const { scope } = await open();
+  const all = hold(scope.resolve(page.board.presets));
+  await expect.poll(() => all()?.map(({ name }) => name)).toContain("chat");
+
+  await scope.run(rack.show, { input: { name: "chat" } });
+  const view = hold(scope.resolve(rack.view));
+  const text = view()?.text ?? "";
+  expect(text).toContain("maxTries: 5");
+
+  const save = (text: string) => scope.run(rack.save, { input: { name: "chat", text } });
+  expect(await save(text.replace("maxTries: 5\n", ""))).toEqual({
+    kind: "no",
+    why: "maxTries is missing.",
+  });
+  expect(view()?.version).toBe(1);
+  expect(await save(text.replace("maxTries: 5", "maxTries: 2"))).toMatchObject({ kind: "done" });
+  expect(view()).toMatchObject({ version: 2, text: expect.stringContaining("maxTries: 2") });
+
+  expect((await line(["preset"])).out).toContain("chat@2");
+});
+
+test("you select the preset of a project on the page, once", async () => {
+  const { line, open } = await makeBoth({ follows: "" });
+  const { scope } = await open();
+  const select = (preset: string) => scope.run(rack.select, { input: { project: "home", preset } });
+
+  expect(await select("nothing")).toMatchObject({
+    kind: "no",
+    why: expect.stringContaining('There is no preset "nothing".'),
+  });
+  expect(await select("chat")).toEqual({ kind: "done" });
+  expect(await select("mission")).toMatchObject({
+    kind: "no",
+    why: expect.stringContaining('"home" follows chat@1, and keeps it'),
+  });
+  expect((await line(["project"])).out).toContain("home  chat@1");
+});
+
 test("a page shows what the agent does now, until the line of it comes", async () => {
   const { line, open } = await makeBoth();
   const phone = await open();
@@ -317,11 +359,11 @@ test("a page shows what the agent does now, until the line of it comes", async (
 });
 
 test("steps in a row are one block, and a result that was just said shows once", async () => {
-  const { open } = await makeBoth();
+  const { line, open } = await makeBoth();
   const phone = await open();
   const thread = openThread(phone, "a");
 
-  await write(phone, "a", "wait 0.001s; wait 0.001s; say Done.; wait 0.001s; say Bye");
+  await line(["send", "a", "wait 0.001s; wait 0.001s; say Done.; wait 0.001s; say Bye"]);
   await expect.poll(() => thread.lines().at(-1)).toBe("close");
   expect(thread.lines()).toEqual(["task", "run", "2 steps", "text", "1 steps", "text", "close"]);
   expect(thread.texts()).toEqual(["Done.", "Bye"]);
@@ -348,7 +390,6 @@ test("a new thread can start with each agent that its project has an account for
   const start = {
     project: "home",
     agent: "codex",
-    way: "mission",
     check: "ls made",
   } as const;
   const got = await phone.scope.run(hand.send, { input: { for: "", start } });
@@ -356,8 +397,9 @@ test("a new thread can start with each agent that its project has an account for
   const { threads } = JSON.parse((await line(["list", "--json"])).out);
   expect(threads).toMatchObject([{ project: "home", agent: "codex", title: "hello" }]);
 
+  const thread = JSON.parse((await line(["read", threads[0].id, "--json"])).out);
+  expect(JSON.stringify(thread)).toContain("hello");
   const { out } = await line(["read", threads[0].id]);
-  expect(out).toContain('Work in the way "mission"');
   expect(out).toContain("done when this passes: ls made");
 });
 
@@ -445,7 +487,7 @@ test("a phone moves a thread to another machine, and hears why not", async () =>
 });
 
 test("a thread shows who started it, and its stop can be for its threads too", async () => {
-  const { line, open } = await makeBoth({ children: "yes" });
+  const { line, open } = await makeBoth({ preset: FREE });
   const phone = await open();
   const shop = openThread(phone, "shop");
   const child = openThread(phone, "shop.1");
@@ -475,6 +517,7 @@ test("a page reads again when words between servers got lost", async () => {
     title: "Fix it",
     project: "home",
     agent: "script",
+    role: "agent",
     state: "rests",
     at: 1,
   });

@@ -35,7 +35,9 @@ const begin = async (options: Parameters<typeof makeWorld>[0] = {}) => {
     state,
     send: (thread: string, id: string, text: string, check?: string, how?: "now") =>
       insist(({ scope, core }) =>
-        scope.run(core.send, { input: { thread, id, by: "ann", text, check, how } }),
+        scope.run(core.send, {
+          input: { thread, id, by: "ann", text, check, how },
+        }),
       ),
     tell: (thread: string, said: Said) =>
       insist(({ scope, core }) => scope.run(core.tell, { input: { thread, said } })),

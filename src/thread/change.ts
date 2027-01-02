@@ -8,6 +8,7 @@ import { limitsSlot, liveSlot, threadsSlot } from "@/stores/slots";
 
 import { decide } from "./decide";
 import { ENDS, tellAll } from "./hint";
+import { seated } from "./seats";
 import type { Effect, Input, Step, Thread } from "./shapes";
 import { atRest } from "./view";
 
@@ -109,11 +110,12 @@ const after = operation({
 export const change = operation({
   label: "harness.change",
   input: z.object({ id: z.string(), input: z.custom<Input>() }),
-  depends: { threads: threadsSlot.required, decide, after, atRest },
+  depends: { threads: threadsSlot.required, decide, after, atRest, seated },
   run: async (deps, { input: { id, input }, clock, log }): Promise<Changed> => {
-    const { threads, decide, after, atRest } = deps;
+    const { threads, decide, after, atRest, seated } = deps;
     for (;;) {
-      const thread = await threads.load(id);
+      const had = await threads.load(id);
+      const thread = had && (await seated.run({ input: { thread: had } }));
       const now = clock.currentTimeMillis();
       const said = decide.run({ input: { id, thread, input, now } });
       if (said.kind === "no") return { ...said, thread };

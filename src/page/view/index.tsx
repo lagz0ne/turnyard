@@ -8,11 +8,13 @@ import type { Scope } from "@tinkered/core";
 import { useData } from "@tinkered/react";
 
 import { groups, hand, link } from "@/page/hand";
+import { rack } from "@/page/rack";
 import { yard } from "@/page/yard";
 
 import { List, Start } from "./list";
 import { Machines } from "./machines";
 import { Logo } from "./parts";
+import { Preset, Presets } from "./presets";
 import { Thread } from "./thread";
 
 // The screens, and what each address shows.
@@ -78,4 +80,20 @@ const machines = createRoute({
   component: Machines,
 });
 
-export const screens = root.addChildren([list, thread, machines]);
+const presets = createRoute({
+  getParentRoute: () => root,
+  path: "/p",
+  component: Presets,
+});
+
+const preset = createRoute({
+  getParentRoute: () => root,
+  path: "/p/$name",
+  onEnter: ({ context, params }) => void context.scope.settle(rack.show, { input: params }),
+  component: function One() {
+    const { name } = preset.useParams();
+    return <Preset key={name} name={name} />;
+  },
+});
+
+export const screens = root.addChildren([list, thread, machines, presets, preset]);

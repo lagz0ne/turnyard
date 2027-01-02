@@ -115,21 +115,29 @@ export const checkOf = operation({
   },
 });
 
+/** What it does now, in one word. */
+const stateOf = operation({
+  label: "thread.stateOf",
+  input: z.object({ thread: z.custom<Thread>() }),
+  depends: { atRest, awaits },
+  run: ({ atRest, awaits }, { input: { thread } }): Row["state"] => {
+    if (thread.gone) return "gone";
+    if (thread.question) return "needs you";
+    if (atRest.run({ input: { thread } }) && !awaits.run({ input: { thread } })) return "rests";
+    if (thread.turn && thread.lease.host !== undefined) return "runs";
+    return thread.paused ? "stopped" : "waits";
+  },
+});
+
 /** What a list shows of the thread. */
 export const rowOf = operation({
   label: "thread.rowOf",
   input: at,
-  depends: { atRest, awaits },
-  run: ({ atRest, awaits }, { input: { thread, now } }): Row => {
-    const { id, rev, title, project, agent } = thread;
-    const row = { id, rev, title, project, agent, at: now };
-
-    if (thread.gone) return { ...row, state: "gone" };
-    if (thread.question) return { ...row, state: "needs you" };
-    const rests = atRest.run({ input: { thread } }) && !awaits.run({ input: { thread } });
-    if (rests) return { ...row, state: "rests" };
-    if (thread.turn && thread.lease.host !== undefined) return { ...row, state: "runs" };
-    return { ...row, state: thread.paused ? "stopped" : "waits" };
+  depends: { stateOf },
+  run: ({ stateOf }, { input: { thread, now } }): Row => {
+    const { id, rev, title, project, agent, role } = thread;
+    const state = stateOf.run({ input: { thread } });
+    return { id, rev, title, project, agent, role: role?.name ?? "", at: now, state };
   },
 });
 
@@ -189,6 +197,21 @@ const endOf = operation({
   },
 });
 
+/** This line ends this work. */
+const endsIt = operation({
+  label: "thread.endsIt",
+  input: z.object({
+    thread: z.custom<Thread>(),
+    order: z.custom<Order>(),
+    task: z.string(),
+  }),
+  depends: { orderOf },
+  run: ({ orderOf }, { input: { thread, order, task } }) =>
+    order.into === undefined
+      ? orderOf.run({ input: { thread, task } })?.task === order.task
+      : order.into === task,
+});
+
 /** This work with its end, when one of these lines ends it. */
 const closed = operation({
   label: "thread.closed",
@@ -197,15 +220,16 @@ const closed = operation({
     order: z.custom<Order>(),
     bodies: z.custom<readonly Body[]>(),
   }),
-  depends: { orderOf, hasMore, endOf },
-  run: ({ orderOf, hasMore, endOf }, { input: { thread, order, bodies } }): Order => {
+  depends: { endsIt, hasMore, endOf },
+  run: ({ endsIt, hasMore, endOf }, { input: { thread, order, bodies } }): Order => {
     if (order.end) return order;
 
     const close = bodies
       .filter((body) => body.kind === "close")
-      .findLast(({ task }) => orderOf.run({ input: { thread, task } })?.task === order.task);
+      .findLast(({ task }) => endsIt.run({ input: { thread, order, task } }));
     if (!close) return order;
-    if (close.end === "done" && hasMore.run({ input: { thread, order } })) return order;
+    const isWhole = order.into === undefined && close.end === "done";
+    if (isWhole && hasMore.run({ input: { thread, order } })) return order;
     return { ...order, end: endOf.run({ input: { thread, order, close } }) };
   },
 });

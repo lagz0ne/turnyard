@@ -2,7 +2,7 @@ import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { wantShare } from "./family";
-import { EFFECT, LEASE, RETRY, TRIES } from "./numbers";
+import { EFFECT, LEASE, PUSHES, RETRY } from "./numbers";
 import type {
   Body,
   Call,
@@ -57,6 +57,13 @@ const ask = operation({
   },
 });
 
+/** So many tries failed that a person must decide. With no preset, the first one is too many. */
+const tooOften = operation({
+  label: "thread.tooOften",
+  input: z.object({ thread: z.custom<Thread>(), tries: z.number() }),
+  run: (_, { input: { thread, tries } }) => tries >= (thread.role?.maxTries ?? 1),
+});
+
 /** A try failed. The next one waits, and after too many the thread asks. */
 const failed = operation({
   label: "thread.failed",
@@ -67,8 +74,9 @@ const failed = operation({
     again: z.optional(z.number()),
     asks: z.optional(z.boolean()),
   }),
-  depends: { free, ask, step },
-  run: ({ free, ask, step }, { input: { thread, now, why, again = 0, asks } }): Step => {
+  depends: { free, ask, step, tooOften },
+  run: (deps, { input: { thread, now, why, again = 0, asks } }): Step => {
+    const { free, ask, step, tooOften } = deps;
     const { turn } = thread;
     const rest = free.run({ input: { thread } });
     if (!turn) return step.run({ input: { thread: rest, now } });
@@ -76,7 +84,7 @@ const failed = operation({
     const tries = turn.tries + 1;
     const next = { ...rest, turn: { ...turn, tries } };
     const fault: Body = { kind: "fault", why, tries };
-    if (asks || tries >= TRIES) {
+    if (asks || tooOften.run({ input: { thread, tries } })) {
       return ask.run({
         input: {
           thread: next,
@@ -96,7 +104,7 @@ const failed = operation({
   },
 });
 
-/** The agent said that it is done, and the check fails. It goes on, and after too many times the thread
+/** The agent said that it is done, and it is not. It goes on, and after too many times the thread
  * asks. */
 const unproven = operation({
   label: "thread.unproven",
@@ -104,16 +112,21 @@ const unproven = operation({
     thread: z.custom<Thread>(),
     turn: z.custom<NonNullable<Thread["turn"]>>(),
     now: z.number(),
-    body: z.custom<Extract<Body, { kind: "checked" }>>(),
+    body: z.custom<Extract<Body, { kind: "checked" | "changed" }>>(),
+    /** What a person reads after too many times. */
+    why: z.string(),
   }),
-  depends: { step, free, ask },
-  run: ({ step, free, ask }, { input: { thread, turn, now, body } }): Step => {
+  depends: { step, free, ask, tooOften },
+  run: (deps, { input: { thread, turn, now, body, why } }): Step => {
+    const { step, free, ask, tooOften } = deps;
     const tries = turn.tries + 1;
     const next: Thread = {
       ...free.run({ input: { thread } }),
       turn: { ...turn, tries, check: "failed" },
     };
-    if (tries < TRIES) return step.run({ input: { thread: next, now, bodies: [body] } });
+    if (!tooOften.run({ input: { thread, tries } })) {
+      return step.run({ input: { thread: next, now, bodies: [body] } });
+    }
 
     return ask.run({
       input: {
@@ -121,7 +134,7 @@ const unproven = operation({
         now,
         question: {
           about: "tries",
-          ask: `The agent says that it is done, and its check still fails: ${body.run}`,
+          ask: why,
           choices: ["try again", "skip"],
         },
         before: body,
@@ -154,10 +167,30 @@ const checked = operation({
       const rest = { ...free.run({ input: { thread } }), turn: undefined };
       return step.run({ input: { thread: rest, now, bodies: [body, close] } });
     }
-    if (when === "after" && !passed) return unproven.run({ input: { thread, turn, now, body } });
+    if (when === "after" && !passed) {
+      const why = `The agent says that it is done, and its check still fails: ${run}`;
+      return unproven.run({ input: { thread, turn, now, body, why } });
+    }
 
     const next: Thread = { ...thread, turn: { ...turn, check: passed ? "passed" : "failed" } };
     return step.run({ input: { thread: next, now, bodies: [body] } });
+  },
+});
+
+/** Its role may not change files, and it did. So its result does not count, and it goes on. */
+const changed = operation({
+  label: "thread.changed",
+  input: z.object({ thread: z.custom<Thread>(), now: z.number(), files: z.array(z.string()) }),
+  depends: { unproven },
+  run: ({ unproven }, { input: { thread, now, files } }): Step | No => {
+    const { turn, role } = thread;
+    if (!turn || role?.files !== "read" || !files.length) {
+      return { kind: "no", why: "It may have these files." };
+    }
+
+    const body: Body = { kind: "changed", files, base: thread.base ?? "", tries: turn.tries + 1 };
+    const why = `The role "${role.name}" may not change files, and it did: ${files.join(", ")}`;
+    return unproven.run({ input: { thread, turn, now, body, why } });
   },
 });
 
@@ -222,7 +255,11 @@ export const take = operation({
         thread: {
           ...taken,
           waiting: thread.waiting.filter((each) => each !== task),
-          turn: { task, from: thread.last + there.bodies.length + 1, tries: 0 },
+          turn: {
+            task,
+            from: thread.last + there.bodies.length + 1,
+            tries: 0,
+          },
         },
         now,
         bodies: [...there.bodies, { kind: "task", task }],
@@ -276,6 +313,16 @@ export const stopped = operation({
   },
 });
 
+/** Its preset does not permit this call. */
+const lacksPush = operation({
+  label: "thread.lacksPush",
+  input: z.object({ thread: z.custom<Thread>(), name: z.string() }),
+  run: (_, { input: { thread, name } }) =>
+    PUSHES.includes(name) && !thread.role?.tools.includes("push")
+      ? 'Your preset does not give you "push".'
+      : undefined,
+});
+
 /** The agent wants a call to the outside: do it, ask first, or refuse. */
 const want = operation({
   label: "thread.want",
@@ -284,15 +331,23 @@ const want = operation({
     now: z.number(),
     call: z.custom<Extract<Word, { kind: "want" }>["call"]>(),
     rule: z.custom<Rule>(),
+    wrong: z.optional(z.string()),
   }),
-  depends: { step, ask, wantShare },
-  run: ({ step, ask, wantShare }, { input: { thread, now, call, rule } }): Step | No => {
+  depends: { step, ask, wantShare, lacksPush },
+  run: (deps, { input: { thread, now, call, rule, wrong } }): Step | No => {
+    const { step, ask, wantShare, lacksPush } = deps;
     const { turn } = thread;
     if (!turn || turn.effect) return { kind: "no", why: "One call at a time." };
-    const { share } = call;
-    if (share) return wantShare.run({ input: { thread, now, call, share, rule } });
 
     const id = `e${thread.last + 1}`;
+    const why = lacksPush.run({ input: { thread, name: call.name } }) ?? wrong;
+    if (why !== undefined) {
+      const body: Body = { kind: "outcome", effect: id, end: "refused", text: why };
+      return step.run({ input: { thread, now, bodies: [body] } });
+    }
+    const { share } = call;
+    if (share) return wantShare.run({ input: { thread, now, call, share } });
+
     switch (rule) {
       case "ask":
         return ask.run({
@@ -333,16 +388,36 @@ const want = operation({
   },
 });
 
-/** The agent takes the words of a "now" task. Someone can have dropped it: then there are none. */
+/** The work of another thread whose words came into this turn. It ends with the turn, and its giver gets
+ * the same result. Words into a task that the giver gave before are no work of their own. */
+const into = operation({
+  label: "thread.into",
+  input: z.object({ thread: z.custom<Thread>(), task: z.string() }),
+  run: (_, { input: { thread, task } }): Thread => {
+    const { orders, turn } = thread;
+    return {
+      ...thread,
+      orders: orders?.map((order) => {
+        if (order.task !== task || order.end) return order;
+        return order.steers
+          ? { ...order, end: { how: "taken", text: "" } }
+          : { ...order, into: turn?.task.id };
+      }),
+    };
+  },
+});
+
+/** The agent takes the words of an immediate task. Someone can have dropped it: then there are none. */
 const took = operation({
   label: "thread.took",
   input: z.object({ thread: z.custom<Thread>(), now: z.number(), task: z.string() }),
-  depends: { step },
-  run: ({ step }, { input: { thread, now, task: id } }): Step => {
+  depends: { step, into },
+  run: ({ step, into }, { input: { thread, now, task: id } }): Step => {
     const task = thread.waiting.find((each) => each.id === id && each.how === "now");
+    const waiting = thread.waiting.filter((each) => each !== task);
     return step.run({
       input: {
-        thread: { ...thread, waiting: thread.waiting.filter((each) => each !== task) },
+        thread: { ...into.run({ input: { thread, task: task?.id ?? "" } }), waiting },
         now,
         bodies: task ? [{ kind: "task", task }] : [],
       },
@@ -350,14 +425,24 @@ const took = operation({
   },
 });
 
-type FileWord = Extract<Word, { kind: "saved" | "unsaved" | "joined" }>;
+/** The files of another thread came in. Only a role that may not change files keeps that. */
+const came = operation({
+  label: "thread.came",
+  input: z.object({ thread: z.custom<Thread>(), save: z.string() }),
+  run: (_, { input: { thread, save } }): Thread =>
+    thread.role?.files === "read" && save
+      ? { ...thread, takes: [...new Set([...(thread.takes ?? []), save])] }
+      : thread,
+});
+
+type FileWord = Extract<Word, { kind: "saved" | "unsaved" | "joined" | "base" | "takes" }>;
 
 /** What happened to the files of the thread. */
 const files = operation({
   label: "thread.files",
   input: z.object({ thread: z.custom<Thread>(), now: z.number(), word: z.custom<FileWord>() }),
-  depends: { step },
-  run: ({ step }, { input: { thread, now, word } }): Step => {
+  depends: { step, came },
+  run: ({ step, came }, { input: { thread, now, word } }): Step => {
     switch (word.kind) {
       case "saved": {
         const next = { ...thread, saved: word.commit, unsaved: undefined };
@@ -368,11 +453,34 @@ const files = operation({
         return step.run({ input: { thread: next, now, bodies: [word], tell: false } });
       }
       case "joined": {
-        const from = thread.turn?.task.from?.thread ?? "";
-        return step.run({ input: { thread, now, bodies: [{ ...word, from }], tell: false } });
+        const { thread: from, save } = thread.turn?.task.from ?? { thread: "", save: "" };
+        const next = came.run({ input: { thread, save } });
+        return step.run({ input: { thread: next, now, bodies: [{ ...word, from }], tell: false } });
+      }
+      case "base": {
+        const { save: base } = word;
+        return step.run({ input: { thread: { ...thread, base }, now, tell: false } });
+      }
+      case "takes": {
+        const next = came.run({ input: { thread, save: word.save } });
+        return step.run({ input: { thread: next, now, bodies: [word], tell: false } });
       }
     }
   },
+});
+
+/** The thread after a turn. */
+const turned = operation({
+  label: "thread.turned",
+  input: z.object({ thread: z.custom<Thread>() }),
+  depends: { free },
+  run: ({ free }, { input: { thread } }): Thread => ({
+    ...free.run({ input: { thread } }),
+    turn: undefined,
+    // None of its own changes is in this save.
+    base: thread.role?.files === "read" ? thread.saved : undefined,
+    takes: undefined,
+  }),
 });
 
 /** The turn is done, when its check passed. A branch can start here, if the files are saved. */
@@ -383,8 +491,8 @@ const end = operation({
     now: z.number(),
     word: z.custom<Extract<Word, { kind: "end" }>>(),
   }),
-  depends: { step, free, checkOf },
-  run: ({ step, free, checkOf }, { input: { thread, now, word } }): Step | No => {
+  depends: { step, turned, checkOf },
+  run: ({ step, turned, checkOf }, { input: { thread, now, word } }): Step | No => {
     if (checkOf.run({ input: { thread } }) && thread.turn?.check !== "passed") {
       return { kind: "no", why: "Its check did not pass." };
     }
@@ -394,7 +502,7 @@ const end = operation({
     const task = turn?.task.id ?? "";
     return step.run({
       input: {
-        thread: { ...free.run({ input: { thread } }), turn: undefined },
+        thread: turned.run({ input: { thread } }),
         now,
         bodies: [{ kind: "close", task, end: "done", text: word.text, mark }],
       },
@@ -430,10 +538,10 @@ const runs = operation({
 const word = operation({
   label: "thread.word",
   input: z.object({ ...given, input: z.custom<InputOf<"write">>() }),
-  depends: { step, runs, free, ask, failed, want, took, files, checked, end },
+  depends: { step, runs, free, ask, failed, want, took, files, checked, changed, end },
   run: (deps, { input: { thread, now, input } }): Step | No => {
-    const { step, runs, free, ask, failed, want, took, files, checked, end } = deps;
-    const { word, rule, lease } = input;
+    const { step, runs, free, ask, failed, want, took, files, checked, changed, end } = deps;
+    const { word, rule, wrong, lease } = input;
     switch (word.kind) {
       case "run":
         return runs.run({ input: { thread, now, lease, word } });
@@ -450,13 +558,17 @@ const word = operation({
       case "saved":
       case "unsaved":
       case "joined":
+      case "base":
+      case "takes":
         return files.run({ input: { thread, now, word } });
+      case "changed":
+        return changed.run({ input: { thread, now, files: word.files } });
       case "checked":
         return checked.run({ input: { thread, now, word } });
       case "took":
         return took.run({ input: { thread, now, task: word.task } });
       case "want":
-        return want.run({ input: { thread, now, call: word.call, rule } });
+        return want.run({ input: { thread, now, call: word.call, rule, wrong } });
       case "ask":
         return ask.run({
           input: {

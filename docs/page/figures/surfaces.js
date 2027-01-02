@@ -7,7 +7,7 @@ const list=[
 ['Slack','Be told',"Your paired account. Others give information.","Text and up to a few buttons","Buttons in Slack",`you   @turnyard fix the slow search\nbot   I have it. Thread shop-1.\nbot   Which index?  [By name] [Both]\nyou   (tap)\nbot   Done. Branch fix-search.`],
 ['GitHub','Be told',"Who wrote the comment. Only you give a yes.","Text, one comment that we edit","Not here: a link to the page",`issue 42, label "turnyard"\n  = send({ thread: "issue-42",\n      id: "gh-issue-42", ... })\nbot   Working on it.\n      Done: pull request 57.`],
 ['Phone message','Be told',"You","One line of text","Two buttons, or open the page",`shop-1 needs you\nWhich index?\n[By name]  [Open]`],
-['Another agent','Wait, or ask',"Its own key. Its words are never your yes.","Text","Never",`tools it gets over MCP:\n  send   put work in a thread\n  read   lines after a number\n  wait   until it ends or needs you`]];
+['Another agent','Wait, or ask',"Its own key. Its words are never your yes.","Text","Never",`tools it gets over MCP:\n  delegate  give a task\n  read      lines of a thread\n  list      who does what`]];
 const $=id=>document.getElementById(id);let at=2;
 const draw=()=>{const s=list[at];$('suracts').innerHTML=list.map((x,i)=>`<button data-u="${i}" class="${i===at?'on':''}" aria-pressed="${i===at}">${x[0]}</button>`).join('');
 $('sur').innerHTML=[['Stays in touch by',s[1]],['Who speaks',s[2]],['How it shows a result',s[3]],['How you answer a question',s[4]]].map(([a,b])=>`<div><b>${a}</b><span>${b}</span></div>`).join('');

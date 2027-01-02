@@ -72,6 +72,8 @@ export type Job = {
   readonly lines: readonly Line[];
   /** What the thread had before, as text. For an agent that starts with no session to go on from. */
   readonly past: () => Promise<string>;
+  /** What its preset says to it. */
+  readonly instructions: string;
   /** When it ends, the agent stops at once. */
   readonly until: AbortSignal;
 };

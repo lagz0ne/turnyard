@@ -14,11 +14,13 @@ import { type Servers, serversShape } from "@/mediator/shapes";
 import { numbers } from "@/numbers";
 import type { Sums } from "@/numbers/shape";
 import { pauses } from "@/pauses";
+import type { Rights } from "@/presets/shapes";
 import { records } from "@/records";
 import { memory } from "@/stores/memory";
 import { harness } from "@/thread/harness";
 import type { Effect, Call, Rule, Task } from "@/thread/shapes";
 
+import { keep, makeKinds, makeRights } from "./rights";
 import { makeTracker } from "./tracker";
 import { makePapers } from "./world";
 
@@ -60,7 +62,14 @@ const begin = async ({
   servers = {},
   far = fetch,
   outside,
-}: { asks?: boolean; servers?: Servers; far?: typeof fetch; outside?: boolean } = {}) => {
+  rights = {},
+}: {
+  asks?: boolean;
+  servers?: Servers;
+  far?: typeof fetch;
+  outside?: boolean;
+  rights?: Partial<Rights>;
+} = {}) => {
   const calls: Call[] = [];
   const around = capsule({
     label: "test.around",
@@ -81,11 +90,6 @@ const begin = async ({
         run: () => [],
       }),
       joined: operation({ label: "test.joined", run: async () => [] }),
-      agents: operation({
-        label: "test.agents",
-        input: z.object({ project: z.string() }),
-        run: async () => ["claude", "codex"],
-      }),
       key: operation({
         label: "test.key",
         input: z.object({ name: z.string() }),
@@ -111,6 +115,10 @@ const begin = async ({
   const { book } = makePapers();
   const written = records({ book });
   const held = pauses({ book, live: store.live, record: written.write });
+  const kinds = makeKinds(
+    { book, live: store.live, list: store.list, record: written.write },
+    { servers },
+  );
   const core = harness({
     pauses: held.now,
     record: written.write,
@@ -125,7 +133,9 @@ const begin = async ({
     note: unnoted,
     allowed: around.allowed,
     joined: around.joined,
-    agent: "script",
+    placed: kinds.placed,
+    seat: kinds.seatOf,
+    words: kinds.wordsFor,
     rule: around.rule,
     choose: around.choose,
     server: "here",
@@ -134,7 +144,6 @@ const begin = async ({
   const wanted = wishes();
   const others = mediator({ servers, wire: far, key: around.key, used: written.use });
   const own = tools({
-    agents: around.agents,
     wish: around.wish,
     asks: wanted.asksOf,
     find: core.find,
@@ -152,6 +161,7 @@ const begin = async ({
       store,
       held,
       written,
+      kinds,
       core,
       wanted,
       others,
@@ -159,8 +169,12 @@ const begin = async ({
     ],
   }).ready;
   closers.push(() => scope.close());
+  await scope.run(kinds.begin);
+  await keep(scope, kinds);
 
-  const thread = { id: "a", project: "home", outside };
+  const all = makeRights();
+  const role = { ...all, tools: [...all.tools, ...Object.keys(servers)], ...rights };
+  const thread = { id: "a", project: "home", outside, role };
   const server = createServer((ask, answer) => {
     void scope.run(own.serve, { input: { ask, answer, thread } });
   });
@@ -178,9 +192,11 @@ const begin = async ({
     (await say({ id: 1, method, params })).json();
   const use = async (name: string, args?: unknown) =>
     (await ask("tools/call", { name, arguments: args })).result;
-  const send = (args: unknown) => ask("tools/call", { name: "send", arguments: args });
+  const send = (args: unknown) => ask("tools/call", { name: "delegate", arguments: args });
   const put = (thread: string, text: string, project?: string) =>
-    scope.run(core.send, { input: { thread, id: `${thread} 1`, by: "you", text, project } });
+    scope.run(core.send, {
+      input: { thread, id: `${thread} 1`, by: "you", text, project },
+    });
   const hears = (thread: string) => {
     const asked: unknown[] = [];
     const deaf = scope.run(wanted.listenAsk, {
@@ -197,7 +213,7 @@ const begin = async ({
   return { put, state, use, calls, url, say, ask, send, hears, act };
 };
 
-test("an agent finds the tool, with the agents that it can name", async () => {
+test("an agent finds the tool, with the roles that it can name", async () => {
   const { url, say, ask } = await begin();
   expect(await ask("initialize", { protocolVersion: "2025-06-18" })).toMatchObject({
     id: 1,
@@ -210,44 +226,58 @@ test("an agent finds the tool, with the agents that it can name", async () => {
 
   const { result } = await ask("tools/list");
   expect(result.tools).toMatchObject([
-    { name: "send" },
+    { name: "delegate" },
     { name: "list" },
     { name: "read" },
     { name: "take" },
     { name: "later" },
-    { name: "way" },
   ]);
-  expect(JSON.stringify(result)).toContain('"enum":["claude","codex"]');
+  const words = JSON.stringify(result);
+  expect(words).toContain('"enum":["agent"]');
+  expect(words).toContain("At most 8 open at once, and 40 in all");
 });
 
 test("a call reaches the thread, and a wrong one says what is wrong", async () => {
-  const { calls, send, put } = await begin();
-  expect(await send({ tasks: [{ text: "x", agent: "codex" }] })).toMatchObject({
+  const { calls, send } = await begin();
+  const task = { text: "x", role: "agent", delivery: "queued" };
+  expect(await send({ tasks: [task], back: "all" })).toMatchObject({
     result: { content: [{ type: "text", text: "Started a.1." }], isError: false },
   });
-  const share = { tasks: [{ text: "x", agent: "codex" }], back: "all" };
-  expect(calls).toEqual([{ name: "send", input: "1 task", share }]);
+  expect(calls).toEqual([
+    { name: "delegate", input: "1 task", share: { tasks: [task], back: "all" } },
+  ]);
 
-  const other = await send({ tasks: [{ text: "x", agent: "pi" }] });
-  expect(other.result).toMatchObject({
-    content: [{ text: 'There is no agent "pi" here. There is: claude, codex.' }],
-    isError: true,
-  });
-  expect((await send({ tasks: [] })).result.isError).toBe(true);
+  // It must say how the task comes, and when the results come. Nothing is filled in.
+  for (const wrong of [
+    { tasks: [task] },
+    { tasks: [{ text: "x", role: "agent" }], back: "all" },
+    { tasks: [{ ...task, agent: "codex" }], back: "all" },
+    { tasks: [], back: "all" },
+  ]) {
+    expect((await send(wrong)).result.isError, JSON.stringify(wrong)).toBe(true);
+  }
   expect(calls).toHaveLength(1);
+});
 
-  // A thread that is there keeps its agent.
+test("an agent has the tools that its preset lists, and no other ones", async () => {
+  const { put, ask, use } = await begin({ rights: { tools: ["list"], delegate: undefined } });
   await put("b", "Fix the search");
-  await put("secret", "Pay the bill", "other");
-  expect((await send({ tasks: [{ text: "x", thread: "b" }] })).result.isError).toBe(false);
-  const old = { tasks: [{ text: "x", thread: "b", agent: "script" }], back: "all" };
-  expect(calls.at(-1)).toMatchObject({ share: old });
-  const say = async (task: object) =>
-    (await send({ tasks: [{ text: "x", ...task }] })).result.content[0].text;
-  expect(await say({ thread: "secret" })).toBe('There is no thread "secret" in this project.');
-  expect(await say({ thread: "b", agent: "codex" })).toBe(
-    'The agent of "b" is script, and it stays so.',
-  );
+  const { result } = await ask("tools/list");
+  expect(nameShape.parse(result).tools.map(({ name }) => name)).toEqual(["list"]);
+
+  const task = { text: "x", role: "agent", delivery: "queued" };
+  for (const [name, args] of [
+    ["read", { thread: "b" }],
+    ["take", { thread: "b" }],
+    ["delegate", { tasks: [task], back: "all" }],
+    ["tracker__find", {}],
+  ] as const) {
+    const [server] = name.split("__");
+    expect(await use(name, args)).toEqual({
+      content: [{ type: "text", text: `Your preset does not give you "${server}".` }],
+      isError: true,
+    });
+  }
 });
 
 test("it sees the threads of its own project, and no others", async () => {
@@ -257,7 +287,10 @@ test("it sees the threads of its own project, and no others", async () => {
   await put("secret", "Pay the bill", "other");
   await expect
     .poll(async () => (await use("list", {})).content[0].text.split("\n").toSorted())
-    .toEqual(["a (you) · waits · script · Plan the shop", "b · waits · script · Fix the search"]);
+    .toEqual([
+      "a (you) · waits · agent · script · Plan the shop",
+      "b · waits · agent · script · Fix the search",
+    ]);
 
   const { content, isError } = await use("read", { thread: "b" });
   expect(isError).toBe(false);
@@ -316,7 +349,7 @@ test("a thread that everybody can read sees no other one, and asks you more", as
 
   const { result } = await ask("tools/list");
   const names = nameShape.parse(result).tools.map(({ name }) => name);
-  expect(names).toEqual(["send", "way", "tracker__find", "tracker__add"]);
+  expect(names).toEqual(["delegate", "tracker__find", "tracker__add"]);
   expect(JSON.stringify(result)).not.toContain("is there already");
   for (const name of ["list", "read", "take", "later"]) {
     expect(await use(name, { thread: "b", text: "Look again", minutes: 5 })).toEqual({
@@ -338,13 +371,14 @@ test("a thread that everybody can read sees no other one, and asks you more", as
 test("its agent hears of no other thread in our words too", async () => {
   const scope = createScope();
   closers.push(() => scope.close());
-  const words = (thread: { outside?: boolean }) =>
-    scope.run(about, {
-      input: { hosts: [], remote: false, ask: "the tool `ask`", beside: "", thread },
-    });
+  const words = (outside?: boolean) => {
+    const thread = { outside, role: makeRights() };
+    const input = { hosts: [], remote: false, ask: "the tool `ask`", beside: "", thread };
+    return scope.run(about, { input: { ...input, instructions: "" } });
+  };
 
-  expect(words({})).toContain('"list" and "read" show you the threads');
-  expect(words({ outside: true })).not.toContain('"list"');
+  expect(words()).toContain('"list" shows you the threads');
+  expect(words(true)).not.toContain('"list"');
 });
 
 test("an agent hears who wrote a task that no person sent", () => {
@@ -363,34 +397,19 @@ test("an agent hears who wrote a task that no person sent", () => {
 
 test("when you must answer first, the call stays open until its container ends", async () => {
   const { calls, say } = await begin({ asks: true });
-  const params = { name: "send", arguments: { tasks: [{ text: "x" }, { text: "y" }] } };
+  const tasks = ["x", "y"].map((text) => ({ text, role: "agent", delivery: "queued" }));
+  const params = { name: "delegate", arguments: { tasks, back: "all" } };
+
   const call = say({ id: 1, method: "tools/call", params }, AbortSignal.timeout(300));
   await expect(call).rejects.toThrow();
   expect(calls).toMatchObject([{ input: "2 tasks" }]);
-});
-
-test("an agent reads how to work in a certain way", async () => {
-  const { use } = await begin();
-  const chat = await use("way", { name: "project-chat" });
-  expect(chat).toMatchObject({
-    isError: false,
-    content: [{ text: expect.stringMatching(/NOTES.md/) }],
-  });
-  const mission = await use("way", { name: "mission" });
-  expect(mission).toMatchObject({
-    isError: false,
-    content: [{ text: expect.stringMatching(/MISSION.md/) }],
-  });
-
-  const wrong = await use("way", { name: "sprint" });
-  expect(wrong).toMatchObject({ isError: true });
 });
 
 test("only an agent with no question of its own gets a tool for it", async () => {
   const { ask, say, use, hears } = await begin();
   const names = async () =>
     (await ask("tools/list")).result.tools.map(({ name }: { name: string }) => name);
-  expect(await names()).toEqual(["send", "list", "read", "take", "later", "way"]);
+  expect(await names()).toEqual(["delegate", "list", "read", "take", "later"]);
   const none = await use("ask", { question: "Which?" });
   expect(none).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/own/) }] });
 
@@ -398,7 +417,7 @@ test("only an agent with no question of its own gets a tool for it", async () =>
   const { asked, deaf } = hears("a");
   // The run before this one ends late.
   first.deaf();
-  expect(await names()).toEqual(["send", "list", "read", "take", "later", "way", "ask"]);
+  expect(await names()).toEqual(["delegate", "list", "read", "take", "later", "ask"]);
   const gone = new AbortController();
   const waits = say(
     {
@@ -414,7 +433,7 @@ test("only an agent with no question of its own gets a tool for it", async () =>
   await expect(waits).rejects.toThrow();
 
   deaf();
-  expect(await names()).toEqual(["send", "list", "read", "take", "later", "way"]);
+  expect(await names()).toEqual(["delegate", "list", "read", "take", "later"]);
 });
 
 test("the tools of other servers are in the list, as your rules say", async () => {
@@ -449,10 +468,10 @@ test("a server that is away at the start gives no tools, and ours stay", async (
   const tracker = makeTracker();
   tracker.state.trouble = "away";
   const { ask } = await begin({ servers: tracked, far: tracker.wire });
-  expect(nameShape.parse((await ask("tools/list")).result).tools).toHaveLength(6);
+  expect(nameShape.parse((await ask("tools/list")).result).tools).toHaveLength(5);
 
   tracker.state.trouble = "none";
-  expect(nameShape.parse((await ask("tools/list")).result).tools).toHaveLength(8);
+  expect(nameShape.parse((await ask("tools/list")).result).tools).toHaveLength(7);
 });
 
 test("an answer that gets lost: the agent hears that the call may have happened", async () => {

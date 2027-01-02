@@ -1,14 +1,20 @@
 import { capsule, data, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { api, board, type Start, type ThreadView } from "@/page/contract";
+import {
+  api,
+  board,
+  type Following,
+  type PresetView,
+  type Start,
+  type ThreadView,
+} from "@/page/contract";
 import { blocks, hand, pages } from "@/page/hand";
 import { told } from "@/page/told";
 import { flat } from "@/parts";
 import { lineText } from "@/surfaces/line-text";
 import { type Tap, tapShape } from "@/thread/said";
 import type { Body } from "@/thread/shapes";
-import { type Way, wayShape } from "@/ways";
 
 // Where you are in the terminal app, and what you can do there. What you wrote and what you saw is in
 // `hand`, as on the page. The views read this and call it. They keep nothing.
@@ -27,7 +33,6 @@ const own = data<boolean>({ label: "seat.own", initial: false });
 
 /** How a new thread starts. */
 const start = data<Start | null>({ label: "seat.start", initial: null });
-const way = data<Way | null>({ label: "seat.way", initial: null });
 
 /** Why the last thing did not happen. */
 const why = data<string>({ label: "seat.why", initial: "" });
@@ -51,7 +56,7 @@ type Act =
   | { readonly kind: "edit"; readonly task: string; readonly text: string }
   | { readonly kind: "how"; readonly how: "next" | "now" }
   | { readonly kind: "start"; readonly start: Start }
-  | { readonly kind: "way"; readonly way: Way | null }
+  | { readonly kind: "follow"; readonly project: string; readonly preset: string }
   | { readonly kind: "earlier" };
 
 type Asked = NonNullable<ThreadView["question"]>;
@@ -103,13 +108,26 @@ const say = operation({
   },
 });
 
-/** What you picked for a new thread. No pick: the usual one. */
+/** What you picked for a new thread. */
 const freshOf = operation({
   label: "seat.freshOf",
-  depends: { start, starts: board.starts, way },
-  run: ({ start, starts, way }) => {
-    const one = start ?? starts.get()[0];
-    return one && { ...one, way: way ?? undefined };
+  depends: { start, starts: board.starts },
+  run: ({ start, starts }) => {
+    const { project, agent } = start ?? { project: starts.get()[0]?.project, agent: undefined };
+    return project === undefined ? undefined : { project, agent };
+  },
+});
+
+/** The same in words. `ready`: its project has a preset. */
+export const fresh = resource({
+  label: "seat.fresh",
+  config: {},
+  depends: () => ({ start, starts: board.starts, following: board.following }),
+  factory: ({ start, starts, following }) => {
+    const { project, agent } = start ?? { project: starts.get()[0]?.project, agent: "" };
+    const preset = following.get().find((one) => one.project === project)?.preset;
+    const words = [project, agent, preset ?? "no preset yet"].filter(Boolean).join(" · ");
+    return { words, ready: preset !== undefined };
   },
 });
 
@@ -120,19 +138,17 @@ const send = operation({
   depends: {
     send: hand.send,
     freshOf,
-    way: way.controller,
     why: why.controller,
     round: round.controller,
     open,
   },
-  run: async ({ send, freshOf, way, why, round, open }, { input }) => {
+  run: async ({ send, freshOf, why, round, open }, { input }) => {
     const start = input.for === "" ? freshOf.run() : undefined;
     const got = await send.settle({ input: { for: input.for, start } });
     if (got.status !== "success") return why.set(NO_ANSWER);
     if (got.value.kind === "no") return why.set(got.value.why);
 
     why.set("");
-    way.set(null);
     round.update((n) => n + 1);
     if (input.for === "" && got.value.thread) {
       await open.run({ input: { thread: got.value.thread } });
@@ -181,15 +197,27 @@ const submit = operation({
     input.to.kind === "send" ? send.run({ input: { for: input.thread } }) : reply.run({ input }),
 });
 
+/** A project follows this preset from now on. */
+const follow = operation({
+  label: "seat.follow",
+  input: z.object({ project: z.string(), preset: z.string() }),
+  depends: { select: api["preset.select"], why: why.controller },
+  run: async ({ select, why }, { input }) => {
+    const got = await select.settle({ input });
+    if (got.status !== "success") why.set(NO_ANSWER);
+    else why.set(got.value.kind === "no" ? got.value.why : "");
+  },
+});
+
 const act = operation({
   label: "seat.act",
   input: z.object({ thread: z.string(), act: z.custom<Act>() }),
   depends: {
     menu: menu.controller,
     start: start.controller,
-    way: way.controller,
     round: round.controller,
     say,
+    follow,
     open,
     change: hand.change,
     edit: hand.edit,
@@ -215,8 +243,8 @@ const act = operation({
       case "start":
         deps.start.set(act.start);
         return;
-      case "way":
-        deps.way.set(act.way);
+      case "follow":
+        await deps.follow.run({ input: { project: act.project, preset: act.preset } });
         return;
       case "earlier":
         deps.earlier.run({ input: { thread } });
@@ -267,28 +295,31 @@ const speak = operation({
   },
 });
 
-const WAYS = [
-  { name: "One task", note: "It does what you write", way: null },
-  { name: "Project chat", note: "It gives the work to other threads", way: "project-chat" },
-  { name: "Mission", note: "One goal, and a command that proves the end", way: "mission" },
-] as const satisfies readonly {
-  way: z.infer<typeof wayShape> | null;
-  name: string;
-  note: string;
-}[];
-
 /** How a new thread can start. */
 const startsOf = operation({
   label: "seat.startsOf",
-  input: z.object({ starts: z.custom<readonly Start[]>() }),
-  run: (_, { input: { starts } }): Choice[] => [
-    ...WAYS.map(({ name, note, way }) => ({ name, note, act: { kind: "way", way } as const })),
-    ...starts.map((start) => ({
-      name: `${start.project} · ${start.agent}`,
-      note: "The project and the agent",
-      act: { kind: "start", start } as const,
-    })),
-  ],
+  input: z.object({
+    starts: z.custom<readonly Start[]>(),
+    presets: z.custom<readonly PresetView[]>(),
+    following: z.custom<readonly Following[]>(),
+  }),
+  run: (_, { input: { starts, presets, following } }): Choice[] => {
+    const without = following.filter(({ preset }) => preset === undefined);
+    return [
+      ...without.flatMap(({ project }) =>
+        presets.map(({ name, roles }) => ({
+          name: `${project} follows ${name}`,
+          note: `Select it once. Its roles: ${roles.join(", ")}`,
+          act: { kind: "follow", project, preset: name } as const,
+        })),
+      ),
+      ...starts.map((start) => ({
+        name: `${start.project} · ${start.agent}`,
+        note: "The project, and this agent in place of the one of the preset",
+        act: { kind: "start", start } as const,
+      })),
+    ];
+  },
 });
 
 /** Stop, go on, and if your next words go to the agent at once. */
@@ -308,7 +339,7 @@ const runsOf = operation({
     if (state.state !== "runs") return all;
 
     const next = how === "now" ? "next" : "now";
-    const name = next === "now" ? "Tell it now" : "Tell it after this task";
+    const name = next === "now" ? "Tell it immediately" : "Tell it after this task";
     return [...all, { name, note: "Where your next words go", act: { kind: "how", how: next } }];
   },
 });
@@ -376,6 +407,8 @@ export const choices = resource({
     draft: hand.drafts.of({ for: thread }),
     pages: pages({ thread }),
     starts: board.starts,
+    presets: board.presets,
+    following: board.following,
     startsOf,
     runsOf,
     placesOf,
@@ -383,7 +416,10 @@ export const choices = resource({
   }),
   factory: (deps, { config }): readonly Choice[] => {
     const starts = deps.starts.get();
-    if (config.thread === "") return deps.startsOf.run({ input: { starts } });
+    if (config.thread === "") {
+      const following = deps.following.get();
+      return deps.startsOf.run({ input: { starts, presets: deps.presets.get(), following } });
+    }
     const fresh: Choice = {
       name: "New thread",
       note: "For other work",
@@ -456,7 +492,7 @@ export const target = resource({
     const { question, state: does } = state.get() ?? {};
     if (question) return answerOf.run({ input: { thread, question, own } });
     const now = does === "runs" && draft.get()?.how === "now";
-    return { ...send, label: now ? "Tell it now" : "The next task" };
+    return { ...send, label: now ? "Tell it immediately" : "The next task" };
   },
 });
 
@@ -504,6 +540,7 @@ const rowOf = operation({
         return { n, look: "words", text: flat.run({ input: { text: body.text } }), end: body.end };
       case "fault":
       case "unsaved":
+      case "changed":
         return { ...note, look: "bad" };
       case "checked":
         return body.passed === (body.when === "after") ? note : { ...note, look: "bad" };
@@ -516,6 +553,7 @@ const rowOf = operation({
       case "summary":
       case "saved":
       case "joined":
+      case "takes":
       case "moved":
       case "shared":
       case "back":
@@ -555,7 +593,6 @@ export const seat = capsule({
     menu,
     own,
     start,
-    way,
     why,
     round,
     open,

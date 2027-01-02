@@ -29,7 +29,9 @@ const open = async (options: Parameters<typeof makeWorld>[0] = {}) => {
   const run = {
     send: (thread: string, id: string, text: string, on?: string) => {
       const { scope, core } = world.at();
-      return scope.run(core.send, { input: { thread, id, by: "ann", text, on } });
+      return scope.run(core.send, {
+        input: { thread, id, by: "ann", text, on },
+      });
     },
     state: (thread: string) => {
       const { scope, core } = world.at();

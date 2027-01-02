@@ -136,7 +136,7 @@ test("words for the agent that works come into its turn, and stop ends it", slow
   const works = send("a", "run touch begins && sleep 2; say Bye");
   await expect.poll(() => readdir(folder("a")).catch(() => []), slow).toContain("begins");
 
-  await house.line(["send", "a", "script: write now.txt x; say Now", "--now"]);
+  await house.line(["send", "a", "script: write now.txt x; say Now", "--immediate"]);
   const { code, out } = await works;
   expect(code).toBe(0);
   expect(out).toContain("- done. Now");
@@ -154,7 +154,7 @@ test("words in its last moment are not lost", slow, async () => {
   const { model, house, send } = await begin();
   const works = send("a", "slowly Bye");
   await expect.poll(() => model.asked.length, slow).toBe(1);
-  await house.line(["send", "a", "script: say Now", "--now"]);
+  await house.line(["send", "a", "script: say Now", "--immediate"]);
 
   expect(await works).toMatchObject({ code: 0 });
   await expect.poll(() => model.heard(), slow).toContain("say Now");

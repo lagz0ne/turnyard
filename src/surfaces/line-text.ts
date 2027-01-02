@@ -124,12 +124,21 @@ export const lineText = operation({
         return body.both.length
           ? `  Both threads changed: ${body.both.join(", ")}`
           : `  From ${body.from}: ${body.files.join(", ") || "nothing new"}`;
+      case "takes":
+        return `  Takes the files of ${body.from}`;
+      case "changed":
+        return `! Its role may not change files, and it changed ${body.files.join(", ")} (try ${body.tries})`;
       case "checked":
         return checkedOf.run({ input: { body } });
       case "moved":
         return movedOf.run({ input: { body } });
       case "shared":
-        return body.threads.map(({ id, agent, text }) => `+ ${id} (${agent}) ${text}`).join("\n");
+        return body.threads
+          .map(
+            ({ id, agent, role, text }) =>
+              `+ ${id} (${role ? `${role}, ${agent}` : agent}) ${text}`,
+          )
+          .join("\n");
       case "back":
         return `  ${body.thread}: ${body.end.how}`;
       case "wanted":

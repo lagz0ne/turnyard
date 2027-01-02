@@ -132,7 +132,6 @@ export const makeShip = async (options: {
   const wanted = wishes();
   const between = hubGit({ url, git: place.git, store: place.store, project: work.find });
   const own = tools({
-    agents: line.agents,
     wish: wanted.tell,
     asks: wanted.asksOf,
     find: line.find,
@@ -196,6 +195,7 @@ export const makeShip = async (options: {
     project: work.find,
     open: ground.open,
     has: place.has,
+    store: place.store,
     once: runner.once,
   });
   const files = hub({
@@ -203,6 +203,8 @@ export const makeShip = async (options: {
     open: ground.open,
     save: safe.save,
     bring: safe.bring,
+    first: safe.first,
+    own: safe.own,
   });
   const added = copies({
     home,
@@ -241,9 +243,12 @@ export const makeShip = async (options: {
     agents: [player.work, coder.work, third.work, plain.work],
     save: files.save,
     bring: files.bring,
+    first: files.first,
+    own: files.own,
     give: added.give,
     check: inside.check,
     listen: wanted.listen,
+    words: line.words,
     next: line.next,
     wait: line.wait,
     read: line.read,

@@ -89,7 +89,7 @@ await run(async ({ env, stdout, signal }) => {
   if (!settings.success) throw new Error(`turnyard.json: ${z.prettifyError(settings.error)}`);
 
   const mine = guests({
-    all: settings.data.agents,
+    all: settings.data.agents.yours,
     own: { command: LOOP, model: loopModel },
     which: (name) => Bun.which(name, { PATH }),
   });
@@ -159,7 +159,6 @@ await run(async ({ env, stdout, signal }) => {
   const wanted = wishes();
   const between = hubGit({ url, git: place.git, store: place.store, project: work.find });
   const own = tools({
-    agents: line.agents,
     wish: wanted.tell,
     asks: wanted.asksOf,
     find: line.find,
@@ -223,6 +222,7 @@ await run(async ({ env, stdout, signal }) => {
     project: work.find,
     open: ground.open,
     has: place.has,
+    store: place.store,
     once: runner.once,
   });
   const files = hub({
@@ -230,6 +230,8 @@ await run(async ({ env, stdout, signal }) => {
     open: ground.open,
     save: safe.save,
     bring: safe.bring,
+    first: safe.first,
+    own: safe.own,
   });
   const added = copies({
     home,
@@ -277,9 +279,12 @@ await run(async ({ env, stdout, signal }) => {
     agents: [player.work, coder.work, other.work, third.work, plain.work],
     save: files.save,
     bring: files.bring,
+    first: files.first,
+    own: files.own,
     give: added.give,
     check: inside.check,
     listen: wanted.listen,
+    words: line.words,
     next: line.next,
     wait: line.wait,
     read: line.read,

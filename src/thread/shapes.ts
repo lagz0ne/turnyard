@@ -1,5 +1,7 @@
 import { z } from "zod/mini";
 
+import { deliveryShape, rightsShape, type Seat } from "@/presets/shapes";
+
 // A thread, its lines, and what can be said to it. The stores keep these as JSON, so each one is
 // a shape that is checked when it comes back.
 
@@ -31,7 +33,7 @@ export const taskShape = z.object({
   id: z.string().check(z.minLength(1)),
   by: z.string(),
   text: z.string().check(z.minLength(1)),
-  /** `now`: for the agent that works. `next`: at the end of the list. */
+  /** `now`: immediate, for the agent that works. `next`: queued, at the end of the list. */
   how: z.enum(["next", "now"]),
   /** When it was sent. */
   at: z.number(),
@@ -72,12 +74,17 @@ export const shareShape = z.object({
   tasks: z
     .array(
       z.object({
-        /** All that the new thread hears. */
+        /** All that the other thread hears. */
         text: z.string().check(z.minLength(1)),
-        /** None: the same agent. */
-        agent: z.optional(z.string()),
+        /** Who does it, by the preset. */
+        role: z.string(),
         /** A thread that is there already. None: a new one. */
         thread: z.optional(z.string()),
+        delivery: deliveryShape,
+        /** The server fills this in: what that thread is for this one. */
+        kinds: z.optional(z.array(z.enum(["new", "own", "giver", "any"]))),
+        /** The server fills this in. */
+        agent: z.optional(z.string()),
         /** The command that proves it. */
         check: z.optional(z.string().check(z.minLength(1))),
       }),
@@ -91,7 +98,8 @@ export type Share = z.infer<typeof shareShape>;
 
 /** How the work ended that another thread gave. */
 const endShape = z.object({
-  how: z.enum(["done", "stopped", "skipped", "dropped", "failed"]),
+  /** taken: the words went into a task that this thread gave before, whose result comes. */
+  how: z.enum(["done", "stopped", "skipped", "dropped", "failed", "taken"]),
   text: z.string(),
   /** Its files when the work came, and at the end. */
   from: z.optional(z.string()),
@@ -104,8 +112,13 @@ const childShape = z.object({
   /** The name of its thread. */
   id: z.string(),
   agent: z.string(),
+  role: z.optional(z.string()),
   text: z.string(),
   check: z.optional(z.string()),
+  /** It goes to the agent at its next step. */
+  immediate: z.optional(z.boolean()),
+  /** It goes into a task that is open there, and that this thread gave. So it is no task more. */
+  steers: z.optional(z.boolean()),
   /** It was there before this work. */
   old: z.optional(z.boolean()),
   /** It has the work. */
@@ -145,6 +158,9 @@ const orderShape = z.object({
   save: z.optional(z.string()),
   /** This thread was there before. */
   old: z.optional(z.boolean()),
+  steers: z.optional(z.boolean()),
+  /** Its words came into this task, which was at work. They end together. */
+  into: z.optional(z.string()),
   /** How it ended. The other thread hears it, once. */
   end: z.optional(endShape),
   /** The other thread heard it. */
@@ -171,6 +187,8 @@ const callShape = z.object({
   data: z.optional(z.string()),
   /** It starts threads. Nobody makes this call: the thread writes it down, and that is enough. */
   share: z.optional(shareShape),
+  /** The agent takes the files of another thread itself. The thread only writes that down. */
+  take: z.optional(z.object({ from: z.string(), save: z.string() })),
 });
 
 export type Call = z.infer<typeof callShape>;
@@ -338,6 +356,16 @@ export const bodyShape = z.discriminatedUnion("kind", [
   /** The save failed. The files are only in their folder. */
   z.object({ kind: z.literal("unsaved"), why: z.string() }),
   z.object({ kind: z.literal("joined"), from: z.string(), ...joinedShape.shape }),
+  /** The agent takes the files of another thread. */
+  z.object({ kind: z.literal("takes"), from: z.string(), save: z.string() }),
+  /** Its role may not change files, and these are changed. So its result does not count. */
+  z.object({
+    kind: z.literal("changed"),
+    files: z.array(z.string()),
+    /** The save that has them as they were. */
+    base: z.string(),
+    tries: z.number(),
+  }),
   /** The host ran the check of the task. */
   z.object({
     kind: z.literal("checked"),
@@ -349,7 +377,14 @@ export const bodyShape = z.discriminatedUnion("kind", [
   /** This thread started other ones. */
   z.object({
     kind: z.literal("shared"),
-    threads: z.array(z.object({ id: z.string(), agent: z.string(), text: z.string() })),
+    threads: z.array(
+      z.object({
+        id: z.string(),
+        agent: z.string(),
+        role: z.optional(z.string()),
+        text: z.string(),
+      }),
+    ),
   }),
   /** The work of one of them ended. */
   z.object({ kind: z.literal("back"), thread: z.string(), end: endShape }),
@@ -393,6 +428,15 @@ export const threadShape = z.object({
     /** How many things this lease wrote. */
     wrote: z.number(),
   }),
+  /** What its preset permits. A thread from before presets has none, until its next step. */
+  role: z.optional(rightsShape),
+  /** None: the one that its agent takes by itself. */
+  model: z.optional(z.string()),
+  /** When its role may not change files: the save before its work, and the saves that came in since. */
+  base: z.optional(z.string()),
+  takes: z.optional(z.array(z.string())),
+  /** The messages that it gave to each role since a person wrote here. */
+  given: z.optional(z.record(z.string(), z.number())),
   /** The agent's own session. The next run goes on with it. */
   session: z.optional(z.string()),
   /** The account that you chose for it. None: the project decides. */
@@ -410,7 +454,7 @@ export const threadShape = z.object({
   /** Words of strangers come in, and everybody can read its answers, as with a GitHub issue. So its
    * agent sees no other thread. */
   outside: z.optional(z.boolean()),
-  /** The text of ours that says how its agent works. The queue only keeps the name. */
+  /** From before presets: the name of the text that said how its agent works. */
   way: z.optional(z.string()),
   /** The work that other threads gave it: all that is open, and the last ones that ended. */
   orders: z.optional(z.array(orderShape)),
@@ -469,6 +513,11 @@ export const wordShape = z.discriminatedUnion("kind", [
   /** The save failed. The files are only in their folder. */
   z.object({ kind: z.literal("unsaved"), why: z.string() }),
   z.object({ kind: z.literal("joined"), ...joinedShape.shape }),
+  /** So were its files before the task. */
+  z.object({ kind: z.literal("base"), save: z.string() }),
+  z.object({ kind: z.literal("takes"), from: z.string(), save: z.string() }),
+  /** Its role may not change files, and these are changed. No agent works now. */
+  z.object({ kind: z.literal("changed"), files: z.array(z.string()) }),
   /** No agent works while the check runs. */
   z.object({ kind: z.literal("checked"), ...checkedShape.shape }),
   /** The agent wants a call to the outside. */
@@ -501,6 +550,9 @@ export type Input =
       /** For a thread that is new. */
       readonly project: string;
       readonly agent: string;
+      readonly model?: string | undefined;
+      /** What its preset permits. */
+      readonly role?: Seat["role"] | undefined;
       readonly origin?: Origin | undefined;
       /** Another thread gives this work. */
       readonly order?: Order | undefined;
@@ -510,8 +562,6 @@ export type Input =
       readonly home?: string | undefined;
       /** From now on, strangers can write in this thread, and read its answers. */
       readonly outside?: boolean | undefined;
-      /** From now on, its agent works in this way. */
-      readonly way?: string | undefined;
     }
   | {
       readonly kind: "answer";
@@ -544,6 +594,8 @@ export type Input =
       readonly word: Word;
       /** For a `want`. */
       readonly rule: Rule;
+      /** Why this want cannot be, as the server sees it. */
+      readonly wrong?: string | undefined;
     }
   | { readonly kind: "stopped"; readonly lease: number; readonly saved?: Saved | undefined }
   // The server.

@@ -11,6 +11,7 @@ import { seal } from "@/seal";
 import { begin as beginClaude, closeAll, closers, type Options, slow } from "./coder";
 import { makeCodexModel } from "./codex-model";
 import { makeHouse } from "./house";
+import { TEAM } from "./rights";
 import { makeTracker } from "./tracker";
 
 // The MCP servers of other people, for the agents of a project.
@@ -24,6 +25,9 @@ const servers = {
     tools: { find: "yes", add: "ask" },
   },
 };
+
+/** The role names the server. */
+const preset = TEAM.replace("push]", "push, tracker]");
 
 const beginCodex = async (options: Options) => {
   const model = makeCodexModel();
@@ -50,7 +54,7 @@ describe.each([
 ] as const)("%s", (_, begin) => {
   test("it uses another server, and you say yes where you want to", slow, async () => {
     const tracker = makeTracker({ key: "tracker-key" });
-    const { model, house, send, answer } = await begin({ servers, far: tracker.wire });
+    const { model, house, send, answer } = await begin({ servers, preset, far: tracker.wire });
     await signIn(house.home, "tracker-key");
 
     const script = 'use tracker__find; use tracker__add {"title":"No tests"}; say All good';
@@ -73,7 +77,7 @@ describe.each([
 
 test("you say no: nothing happens there", slow, async () => {
   const tracker = makeTracker();
-  const { house, send, answer } = await beginClaude({ servers, far: tracker.wire });
+  const { house, send, answer } = await beginClaude({ servers, preset, far: tracker.wire });
   await send("a", 'use tracker__add {"title":"x"}; say Fine');
 
   expect((await answer("a", "no")).out).toContain("- done. Fine");

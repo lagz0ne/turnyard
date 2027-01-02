@@ -188,10 +188,13 @@ const list = resource({
     db.run(`CREATE TABLE IF NOT EXISTS list (id TEXT PRIMARY KEY, rev INTEGER NOT NULL,
       title TEXT NOT NULL, project TEXT NOT NULL, agent TEXT NOT NULL, state TEXT NOT NULL,
       at INTEGER NOT NULL)`);
-    const put = db.query(`INSERT INTO list VALUES
-      ($id, $rev, $title, $project, $agent, $state, $at) ON CONFLICT DO UPDATE SET
-      rev = $rev, title = $title, project = $project, agent = $agent, state = $state, at = $at
-      WHERE rev <= $rev`);
+    // A file from before presets has no such column.
+    const had = db.query("SELECT 1 FROM pragma_table_info('list') WHERE name = 'role'").get();
+    if (!had) db.run("ALTER TABLE list ADD COLUMN role TEXT NOT NULL DEFAULT ''");
+    const put = db.query(`INSERT INTO list (id, rev, title, project, agent, role, state, at) VALUES
+      ($id, $rev, $title, $project, $agent, $role, $state, $at) ON CONFLICT DO UPDATE SET
+      rev = $rev, title = $title, project = $project, agent = $agent, role = $role,
+      state = $state, at = $at WHERE rev <= $rev`);
     const find = db.query(`SELECT * FROM list WHERE ($project IS NULL OR project = $project)
       AND ($id IS NULL OR id = $id) AND state <> 'gone' ORDER BY at DESC`);
     const gone = db.query("SELECT * FROM list WHERE state = 'gone'");
@@ -219,7 +222,7 @@ const everything = operation({
   depends: { db, threads, queue, timers, list },
   run: function* ({ db }): Generator<Load, void> {
     const shows =
-      "json_object('id', id, 'rev', rev, 'title', title, 'project', project, 'agent', agent, 'state', state, 'at', at)";
+      "json_object('id', id, 'rev', rev, 'title', title, 'project', project, 'agent', agent, 'role', role, 'state', state, 'at', at)";
     const reads = [
       ["threads", "SELECT * FROM threads"],
       ["lines", "SELECT * FROM lines"],

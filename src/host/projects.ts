@@ -2,7 +2,7 @@ import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { serversShape } from "@/mediator/shapes";
-import { HERE } from "@/thread/numbers";
+import { HERE, PUSHES } from "@/thread/numbers";
 import type { Rule } from "@/thread/shapes";
 
 import { guestsShape } from "./guests";
@@ -25,10 +25,12 @@ const fields = z.strictObject({
   ),
   /** The addresses that a container can reach, over HTTPS. Another port needs its number. */
   hosts: z._default(z.array(z.string()), ["registry.npmjs.org"]),
+  /** It was here until 0.37. */
+  children: z.optional(
+    z.never({ error: 'Take "children" out. The preset says it now: `approval` in `delegate`.' }),
+  ),
   /** What happens when an agent runs `git push`. */
   push: z._default(z.enum(["ask", "yes", "no"]), "ask"),
-  /** What happens when an agent wants to give work to new threads. */
-  children: z._default(z.enum(["ask", "yes", "no"]), "ask"),
   /** What each new thread starts with. The host runs it once, and all threads share the result. It
    * runs again when one of these files is another one in the newest commit. */
   base: z.optional(z.strictObject({ run: z.string(), files: z.array(z.string()) })),
@@ -52,7 +54,7 @@ export const settingsShape = z.strictObject({
   /** The limits of an account on this machine, or at the gate that has its key. */
   accounts: z._default(z.record(z.string(), accountShape), {}),
   /** The agents that you bring to this machine. */
-  agents: z._default(guestsShape, {}),
+  agents: z._default(guestsShape, { yours: {}, named: {} }),
   /** The MCP servers of other people. Only the server reads this. */
   servers: z._default(serversShape, {}),
   /** The addresses that hear about threads, such as "https://ci.example.com". */
@@ -100,9 +102,6 @@ const find = operation({
   },
 });
 
-/** A push of a real agent, and the one of the script. */
-const pushes = ["git push", "push"];
-
 /** The rule of a project for a call to the outside. */
 const rule = operation({
   label: "projects.rule",
@@ -111,8 +110,7 @@ const rule = operation({
   run: ({ now: { all } }, { input: { project, call } }): Rule => {
     const own = Object.hasOwn(all, project) ? all[project] : undefined;
     if (!own) return "ask";
-    if (call === "send") return own.children;
-    return pushes.includes(call) ? own.push : "ask";
+    return PUSHES.includes(call) ? own.push : "ask";
   },
 });
 

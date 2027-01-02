@@ -217,12 +217,15 @@ const openSession = operation({
       approvalPolicy: "never",
       sandbox: "danger-full-access",
       developerInstructions: words,
+      ...(thread.model ? { model: thread.model } : {}),
     };
     const input = { wire, box, thread, common };
     const old = (await deps.resume.run({ input })) ?? (await deps.fork.run({ input }));
     if (old) return old;
 
-    const answer = await wire.call("thread/start", { ...common, dynamicTools: [ask] });
+    // Its preset says if it may ask the person.
+    const dynamicTools = thread.role?.tools.includes("ask") ? [ask] : [];
+    const answer = await wire.call("thread/start", { ...common, dynamicTools });
     const result = deps.resultOf.run({ input: { answer, wire } });
     return deps.readSession.run({ input: { result, fresh: true } });
   },
@@ -392,6 +395,7 @@ const play = operation({
           hosts: box.hosts,
           remote: box.remote,
           ask: "the tool `ask`",
+          instructions: input.instructions,
           beside: BESIDE,
           thread,
         },

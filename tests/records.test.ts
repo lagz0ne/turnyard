@@ -18,10 +18,11 @@ const open = async (options: Parameters<typeof makeHouse>[0] = {}) => {
   return house;
 };
 
+/** Without the presets: each house has one from its start. */
 const read = async ({ line }: House, kind: string) => {
   const { out } = await line(["records", "--json"]);
   const { records } = z.object({ records: z.array(recordShape) }).parse(JSON.parse(out));
-  return records.filter((one) => one.kind === kind);
+  return records.filter((one) => one.kind === kind && !/^(preset|project) /.test(one.what));
 };
 
 test("an answer about a push is written down, and the words of a question are not", async () => {
@@ -43,7 +44,7 @@ test("an answer about a push is written down, and the words of a question are no
 });
 
 test("the use of a key counts up, also when it was refused", { timeout: 20_000 }, async () => {
-  const house = await open();
+  const house = await open({ preset: "" });
   const { line, url } = house;
   expect((await line(["records"])).out).toBe("Nothing is written down yet.\n");
   const { key } = z
@@ -57,12 +58,13 @@ test("the use of a key counts up, also when it was refused", { timeout: 20_000 }
   expect((await ask("/records")).status).toBe(403);
 
   const by = 'the key "ci"';
-  await expect
-    .poll(() => read(house, "key"), { timeout: 15_000 })
-    .toMatchObject([
-      { what: "refused: own", by, times: 1 },
-      { what: "read", by, times: 2 },
-    ]);
+  // Both can have the same time, so their order is not fixed.
+  const used = async () =>
+    (await read(house, "key")).toSorted((a, b) => b.what.localeCompare(a.what));
+  await expect.poll(used, { timeout: 15_000 }).toMatchObject([
+    { what: "refused: own", by, times: 1 },
+    { what: "read", by, times: 2 },
+  ]);
   await line(["keys", "--remove", "ci"]);
   expect((await read(house, "rule")).map(({ what }) => what)).toEqual([
     'The key of "ci" ended',

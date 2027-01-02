@@ -68,6 +68,7 @@ try {
   let a = await start(first, "serve");
   let b = await start(second, "serve");
   const you = { TURNYARD_HOME: one, TURNYARD_URL: url };
+  await call(you, "project", "home", "--preset", "chat");
   const { out } = await call(you, "hosts", "--add", "desk");
   const code = /turnyard join \S+ (\S+)/.exec(out)?.[1] ?? "";
   const desk = { TURNYARD_HOME: far };

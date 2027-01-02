@@ -14,16 +14,7 @@ import type { Later, Line, Thread } from "@/thread/shapes";
 import { homeOf } from "@/thread/view";
 
 import { callBase, doneSlot, findSlot as packSlot, readSlot as pieceSlot, writeSlot } from "./base";
-import {
-  asks,
-  BEFORE,
-  type Call,
-  LONG,
-  nextAnswer,
-  oldWords,
-  VERSION,
-  VERSION_HEADER,
-} from "./contract";
+import { asks, type Call, LONG, VERSION, VERSION_HEADER } from "./contract";
 
 // The server's side of the link. Each call names its machine by its key, and never in words. A
 // machine reaches only the projects that name it, and writes only to the threads that it has.
@@ -90,7 +81,7 @@ const findSlot = tag<Op<Promise<readonly Row[]>, { project?: string | undefined 
   label: "link.find",
 });
 
-const agentsSlot = tag<Op<Promise<string[]>, { project: string }>>({ label: "link.agents" });
+const wordsSlot = tag<Op<Promise<string>, { thread: string }>>({ label: "link.words" });
 
 const goneSlot = tag<Op<Promise<Gone>, void>>({ label: "link.gone" });
 
@@ -279,14 +270,14 @@ const find = operation({
   },
 });
 
-const agents = operation({
-  label: "link.callAgents",
+const words = operation({
+  label: "link.callWords",
   input: asked,
-  depends: { maySee, agents: agentsSlot.required },
-  run: async ({ maySee, agents }, { input: { host, body } }) => {
-    const { project } = asks.agents.parse(body);
-    const may = maySee.run({ input: { host, project } });
-    return Response.json({ agents: may ? await agents.run({ input: { project } }) : [] });
+  depends: { seen, words: wordsSlot.required },
+  run: async ({ seen, words }, { input: { host, body } }) => {
+    const { thread } = asks.words.parse(body);
+    const there = await seen.run({ input: { host, thread } });
+    return Response.json({ text: there ? await words.run({ input: { thread } }) : "" });
   },
 });
 
@@ -351,7 +342,7 @@ const calls: Readonly<Record<Call, Op<Promise<Response>, Asked>>> = {
   pressed,
   state,
   find,
-  agents,
+  words,
   offer,
   gone,
   later,
@@ -385,45 +376,7 @@ const callOne = operation({
   },
 });
 
-/** The words of a machine of the version before, as this version says them. */
-const newWords = operation({
-  label: "link.newWords",
-  input: z.object({ name: z.string(), body: z.unknown() }),
-  run: (_, { input: { name, body } }) => {
-    const old = oldWords.safeParse(body).data;
-    if (name === "next") {
-      return { name, body: { ...z.looseObject({}).safeParse(body).data, takes: 1 } };
-    }
-    if (name === "grow" && old) return { name, body: { all: [old] } };
-    if (name === "now" && old) {
-      return { name: "grow", body: { all: [{ thread: old.thread, text: "", now: old.text }] } };
-    }
-    return { name, body };
-  },
-});
-
-/** A call of a machine of the version before. So the servers can be new first, and its agents go on. */
-const callOld = operation({
-  label: "link.callOld",
-  input: z.object({
-    host: z.string(),
-    name: z.string(),
-    body: z.unknown(),
-    until: z.instanceof(AbortSignal),
-  }),
-  depends: { newWords, callOne },
-  run: async ({ newWords, callOne }, { input }) => {
-    const answer = await callOne.run({ input: { ...input, ...newWords.run({ input }) } });
-    if (input.name !== "next" || !answer.ok) return answer;
-
-    const got = nextAnswer.parse(await answer.json());
-    if (got.kind === "settings") return Response.json(got);
-    const [thread] = got.threads;
-    return Response.json(thread ? { kind: "thread", thread } : { kind: "none" });
-  },
-});
-
-/** A call with its words, from a machine of this version or of the one before. */
+/** A call with its words. */
 const callWith = operation({
   label: "link.callWith",
   input: z.object({
@@ -432,13 +385,12 @@ const callWith = operation({
     request: z.instanceof(Request),
     closing: z.instanceof(AbortSignal),
   }),
-  depends: { callOne, callOld },
-  run: async ({ callOne, callOld }, { input: { host, name, request, closing } }) => {
+  depends: { callOne },
+  run: async ({ callOne }, { input: { host, name, request, closing } }) => {
     // No JSON at all is a wrong word too.
     const body: unknown = await request.json().catch(() => undefined);
     const until = AbortSignal.any([request.signal, closing, AbortSignal.timeout(LONG)]);
-    const isOld = request.headers.get(VERSION_HEADER) === BEFORE;
-    return (isOld ? callOld : callOne).run({ input: { host, name, body, until } });
+    return callOne.run({ input: { host, name, body, until } });
   },
 });
 
@@ -446,8 +398,7 @@ const callWith = operation({
 const talks = operation({
   label: "link.talks",
   input: z.object({ name: z.string(), version: z.nullable(z.string()) }),
-  run: (_, { input: { name, version } }) =>
-    name === "git" || version === VERSION || version === BEFORE,
+  run: (_, { input: { name, version } }) => name === "git" || version === VERSION,
 });
 
 /** The answer to a machine that speaks another version. The server says to you when one is too old. */
@@ -456,7 +407,7 @@ const refuse = operation({
   input: z.object({ host: z.optional(z.string()), version: z.nullable(z.string()) }),
   depends: { old: oldSlot.required, no },
   run: async ({ old, no }, { input: { host, version } }) => {
-    const isOld = Number(version) < Number(BEFORE);
+    const isOld = Number(version) < Number(VERSION);
     if (isOld && host !== undefined) await old.run({ input: { host } });
     const why = isOld
       ? "Turnyard on this machine is too old for its server. Update it here."
@@ -546,7 +497,8 @@ export const linkServer = capsule({
     pressed: pressedSlot.required,
     state: stateSlot.required,
     find: findSlot.required,
-    agents: agentsSlot.required,
+    /** What the preset of a thread says to its agent. */
+    words: wordsSlot.required,
     /** The tools of other servers. */
     offer: offerSlot.required,
     gone: goneSlot.required,

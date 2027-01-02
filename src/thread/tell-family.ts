@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 import { threadsSlot } from "@/stores/slots";
 
 import { change } from "./change";
+import { seatSlot } from "./seats";
 import type { Child, Group, InputOf, Thread } from "./shapes";
 import { ordersOf } from "./view";
 
@@ -25,8 +26,13 @@ const give = operation({
     child: z.custom<Child>(),
     now: z.number(),
   }),
-  run: (_, { input: { thread, group, child, now } }): Letter => {
-    const { id, text, agent, old, check } = child;
+  depends: { seat: seatSlot.required },
+  run: async ({ seat }, { input: { thread, group, child, now } }): Promise<Letter> => {
+    const { role: pin } = thread;
+    // Its place is in the same version as the one of its giver.
+    const got = pin && (await seat.run({ input: { pin, role: child.role } }));
+
+    const { id, text, agent, old, check, immediate, steers } = child;
     const task = `${thread.id} ${group.id}`;
     const { depth = 1, save } = group;
     return {
@@ -37,7 +43,7 @@ const give = operation({
           id: task,
           by: thread.id,
           text,
-          how: "next",
+          how: immediate ? "now" : "next",
           at: now,
           other: true,
           check: check === undefined ? undefined : { run: check },
@@ -45,10 +51,12 @@ const give = operation({
         had: false,
         project: thread.project,
         agent,
+        model: got?.model,
+        role: got?.role,
         // Another agent cannot use it.
         account: agent === thread.agent ? thread.account : undefined,
         outside: thread.outside,
-        order: { thread: thread.id, task, depth, save, old },
+        order: { thread: thread.id, task, depth, save, old, steers },
       },
     };
   },
@@ -59,15 +67,17 @@ export const lettersOf = operation({
   label: "family.lettersOf",
   input: z.object({ thread: z.custom<Thread>(), now: z.number() }),
   depends: { give, ordersOf },
-  run: ({ give, ordersOf }, { input: { thread, now } }): Letter[] => {
+  run: async ({ give, ordersOf }, { input: { thread, now } }): Promise<Letter[]> => {
     const { id, groups = [] } = thread;
     const open = groups.flatMap((group) =>
       group.children.filter((child) => !child.end).map((child) => ({ group, child })),
     );
 
-    const gives = open
-      .filter(({ child }) => !child.made)
-      .map(({ group, child }) => give.run({ input: { thread, group, child, now } }));
+    const gives = await Promise.all(
+      open
+        .filter(({ child }) => !child.made)
+        .map(({ group, child }) => give.run({ input: { thread, group, child, now } })),
+    );
     const recalls = open
       .filter(({ child }) => child.recalled)
       .map(({ group, child }): Letter => {
@@ -115,7 +125,7 @@ export const tellFamily = operation({
     const { threads, lettersOf, heardOf, change } = deps;
     const now = clock.currentTimeMillis();
 
-    for (const letter of lettersOf.run({ input: { thread, now } })) {
+    for (const letter of await lettersOf.run({ input: { thread, now } })) {
       const { to, input } = letter;
       const had = input.kind === "send" && (await threads.has({ id: to, task: input.task.id }));
       const said = await change.run({

@@ -3,8 +3,10 @@ import { capsule, createScope } from "@tinkered/core";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { decide } from "@/thread/decide";
-import { EFFECT, LEASE, RETRY, TRIES, WAITING } from "@/thread/numbers";
-import type { Input, Rule, Task, Thread, Word } from "@/thread/shapes";
+import { EFFECT, LEASE, RETRY, WAITING } from "@/thread/numbers";
+import type { Input, InputOf, Rule, Task, Thread, Word } from "@/thread/shapes";
+
+import { makeRights } from "./rights";
 
 // The rules of one thread, one by one. `model/rules.ts` runs the same operation in each order.
 
@@ -17,7 +19,7 @@ afterEach(async () => {
 const rules = capsule({ label: "test.rules", exports: { decide } });
 
 /** One thread, with a time that the test moves. */
-const makeThread = async () => {
+const makeThread = async (more: Partial<InputOf<"send">> = {}) => {
   const own = rules();
   const scope = await createScope({
     capsules: [exits({ file: process.env.TINKER_EXITS }), own],
@@ -32,13 +34,15 @@ const makeThread = async () => {
     if (said.kind === "step") thread = said.thread;
     return said;
   };
-  const send = (id: string, more: Partial<Task> = {}, had = false) =>
+  const send = (id: string, task: Partial<Task> = {}, had = false) =>
     say({
       kind: "send",
-      task: { id, by: "ann", text: `do ${id}`, how: "next", at: now, ...more },
+      task: { id, by: "ann", text: `do ${id}`, how: "next", at: now, ...task },
       had,
       project: "home",
       agent: "script",
+      role: makeRights(),
+      ...more,
     });
   const write = (word: Word, rule: Rule = "yes") => {
     wrote += 1;
@@ -196,7 +200,7 @@ test("a turn that fails waits longer each time, and then it asks", async () => {
   const { send, take, write, wait, answer, state } = await makeThread();
   send("t1");
 
-  for (let tries = 1; tries < TRIES; tries += 1) {
+  for (let tries = 1; tries < 5; tries += 1) {
     take();
     write({ kind: "fault", why: "No model." });
     expect(take().kind).toBe("no");
@@ -205,7 +209,7 @@ test("a turn that fails waits longer each time, and then it asks", async () => {
 
   take();
   expect(write({ kind: "fault", why: "No model." })).toMatchObject({
-    lines: [{ body: { kind: "fault", tries: TRIES } }, { body: { kind: "question" } }],
+    lines: [{ body: { kind: "fault", tries: 5 } }, { body: { kind: "question" } }],
   });
   expect(answer("later")).toMatchObject({ kind: "no", why: "Pick one of: try again, skip" });
   expect(answer("1").kind).toBe("step");
@@ -246,6 +250,17 @@ test("a push is written down first, and it is never repeated without a yes", asy
   expect(answer("run it again")).toMatchObject({ act: { id: "e5" } });
   expect(say({ kind: "outcome", effect: "e2", end: "done", text: "" }).kind).toBe("same");
   expect(say({ kind: "outcome", effect: "e5", end: "done", text: "" }).kind).toBe("step");
+});
+
+test("a role that may write has no changes to answer for", async () => {
+  const { send, take, write } = await makeThread();
+  send("t1");
+  take();
+
+  expect(write({ kind: "changed", files: ["a.txt"] })).toEqual({
+    kind: "no",
+    why: "It may have these files.",
+  });
 });
 
 test("your rule can refuse a push, or ask you", async () => {
@@ -394,8 +409,13 @@ test("a thread stays while the one that gave it work waits for the result", asyn
 });
 
 const give = (back: "all" | "each" | "no"): Word => {
-  const tasks = [{ text: "x" }, { text: "y" }];
-  return { kind: "want", call: { name: "send", input: "2 tasks", share: { tasks, back } } };
+  const tasks = ["x", "y"].map((text) => ({
+    text,
+    role: "agent",
+    delivery: "queued" as const,
+    kinds: ["new" as const],
+  }));
+  return { kind: "want", call: { name: "delegate", input: "2 tasks", share: { tasks, back } } };
 };
 
 const ended = (child: string, task = "a e2") =>

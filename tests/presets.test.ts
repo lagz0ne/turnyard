@@ -1,0 +1,339 @@
+import { readFile } from "node:fs/promises";
+
+import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
+import { afterEach, describe, expect, test } from "vite-plus/test";
+
+import { records } from "@/records";
+import { memory } from "@/stores/memory";
+import type { Row } from "@/stores/slots";
+
+import { ALONE, makeKinds } from "./rights";
+import { makePapers } from "./world";
+
+// The presets: what is refused at save, what a new thread gets, and that a version never changes.
+
+const closers: (() => Promise<unknown>)[] = [];
+
+afterEach(async () => {
+  for (const close of closers.splice(0)) await close();
+});
+
+const NAMED = {
+  strong: { agent: "claude", model: "claude-opus-5-6" },
+  second: { agent: "codex" },
+  fast: { agent: "claude", model: "claude-haiku-5-5" },
+};
+
+/** One server with these papers. Two of them can have the same ones. */
+const makeServer = async (papers = makePapers(), servers = {}, old: readonly Row[] = []) => {
+  const store = memory();
+  const written = records({ book: papers.book });
+  const around = { book: papers.book, live: store.live, list: store.list, record: written.write };
+  const kinds = makeKinds(around, { guests: NAMED, servers });
+
+  const scope = await createScope({
+    capsules: [exits({ file: process.env.TINKER_EXITS }), store, written, kinds],
+  }).ready;
+  closers.push(() => scope.close());
+  const list = await scope.resolve(store.list);
+  for (const row of old) await list.put(row);
+  await scope.run(kinds.begin);
+  return {
+    papers,
+    save: (text: string) => scope.run(kinds.save, { input: { text, by: "ann" } }),
+    list: () => scope.run(kinds.list),
+    show: (name: string) => scope.run(kinds.show, { input: { name } }),
+    words: (preset: string, version: number, name: string) =>
+      scope.run(kinds.wordsFor, { input: { preset, version, name } }),
+    select: (preset: string, project = "home") =>
+      scope.run(kinds.select, { input: { project, preset, by: "ann" } }),
+    follows: async () =>
+      (await scope.run(kinds.following)).flatMap(({ project, pin }) =>
+        pin ? [`${project} ${pin.preset}@${pin.version}`] : [],
+      ),
+    place: (more: { role?: string; agent?: string } = {}, project = "home") =>
+      scope.run(kinds.placed, { input: { project, ...more } }),
+    seat: (preset: string, version: number, role?: string) =>
+      scope.run(kinds.seatOf, { input: { pin: { preset, version }, role } }),
+  };
+};
+
+/** Two roles, with each field. */
+const PAIR = `name: pair
+start: lead
+maxTries: 4
+maxDepth: 2
+roles:
+  lead:
+    agent: strong
+    files: read
+    tools: [ask, list, read, take]
+    delegate:
+      worker:
+        threads: [new, own]
+        delivery: [queued, immediate]
+        approval: none
+        maxParallel: 1
+        maxTotal: 8
+    instructions: Lead.
+  worker:
+    agent: fast
+    files: write
+    tools: [read, push]
+    delegate:
+      lead:
+        threads: [giver]
+        delivery: [immediate]
+        approval: required
+        maxParallel: 1
+        maxTotal: 5
+    instructions: Work.
+`;
+
+test("a new Turnyard has three presets, and you select one for each project", async () => {
+  const { list, place, select, follows, show } = await makeServer();
+  expect(await list()).toEqual([
+    { name: "chat", version: 1, start: "agent", roles: ["agent"] },
+    { name: "project-chat", version: 1, start: "coordinator", roles: ["coordinator", "worker"] },
+    { name: "mission", version: 1, start: "lead", roles: ["lead", "doer"] },
+  ]);
+
+  const no = await place();
+  expect(no.kind === "no" && no.why).toBe(
+    'The project "home" has no preset yet, so nothing starts there. Select one on the page "Presets", or with: turnyard project home --preset <name>. There is: chat, project-chat, mission.',
+  );
+  expect(await select("chat")).toMatchObject({ kind: "kept", pin: { version: 1 }, isNew: true });
+  expect(await follows()).toEqual(["home chat@1"]);
+  expect(await place()).toMatchObject({
+    kind: "seat",
+    agent: "script",
+    role: { preset: "chat", version: 1, name: "agent", files: "write", maxTries: 5 },
+  });
+  expect(await place({}, "shop")).toMatchObject({ kind: "no" });
+  expect(await show("none")).toBeUndefined();
+  expect(await show("chat@2")).toBeUndefined();
+});
+
+test("with threads from before presets, one more says what they can do", async () => {
+  const row: Row = {
+    id: "old",
+    rev: 1,
+    title: "Old",
+    project: "home",
+    agent: "script",
+    role: "",
+    state: "rests",
+    at: 0,
+  };
+  const { list, seat } = await makeServer(makePapers(), {}, [row]);
+  expect((await list()).map(({ name }) => name)).toContain("before-presets");
+  expect((await seat("before-presets", 1))?.role).toMatchObject({
+    maxDepth: 3,
+    delegate: { agent: { threads: ["new", "any"], approval: "required", maxParallel: 8 } },
+  });
+});
+
+test("a preset is complete: each right and each number is in the thread", async () => {
+  const { save, seat, words } = await makeServer();
+  expect(await save(PAIR)).toEqual({
+    kind: "kept",
+    pin: { preset: "pair", version: 1 },
+    isNew: true,
+  });
+
+  expect(await seat("pair", 1)).toEqual({
+    agent: "claude",
+    model: "claude-opus-5-6",
+    role: {
+      preset: "pair",
+      version: 1,
+      name: "lead",
+      files: "read",
+      tools: ["ask", "list", "read", "take"],
+      maxTries: 4,
+      maxDepth: 2,
+      delegate: {
+        worker: {
+          threads: ["new", "own"],
+          delivery: ["queued", "immediate"],
+          approval: "none",
+          maxParallel: 1,
+          maxTotal: 8,
+        },
+      },
+    },
+  });
+  expect(await seat("pair", 1, "worker")).toMatchObject({ model: "claude-haiku-5-5" });
+  expect(await seat("pair", 1, "boss")).toBeUndefined();
+  expect(await words("pair", 1, "worker")).toBe("Work.");
+});
+
+test.each([
+  ["maxTries: 4\n", "", "maxTries is missing."],
+  ["maxDepth: 2\n", "", "maxDepth is missing."],
+  ["        maxTotal: 8\n", "", "roles.lead.delegate.worker.maxTotal is missing."],
+  ["    files: read\n", "", "roles.lead.files is missing."],
+  ["        approval: none\n", "", "roles.lead.delegate.worker.approval is missing."],
+  ["maxTotal: 8", "maxTotal: 0", "roles.lead.delegate.worker.maxTotal"],
+  ["maxTotal: 8", "maxTotal: 8\n        backup: x", 'there is no field "backup"'],
+  ["maxParallel: 1\n        maxTotal: 8", "maxParallel: 9\n        maxTotal: 8", "is less than"],
+  ["start: lead", "start: boss", 'There is no role "boss".'],
+  ["start: lead", "start: worker", 'Nothing starts the role "lead".'],
+  ["tools: [read, push]", "tools: [read, fly]", 'there is no "fly"'],
+  ["agent: fast", "agent: pi", 'there is no agent "pi" in turnyard.json'],
+  ["threads: [new, own]", "threads: [own]", 'Nothing starts the role "worker".'],
+  ["threads: [new, own]", "threads: [new]", '"immediate" has no effect'],
+  ["threads: [new, own]", "threads: [new, giver]", ""],
+  ["maxDepth: 2", "maxDepth: 1", "roles.worker delegates at depth 1, and maxDepth is 1."],
+  ["name: pair", "name: Pair Work", "name"],
+  ["roles:", "roles: [", ""],
+] as const)("%j as %j is refused", async (old, next, why) => {
+  const { save, list } = await makeServer();
+  const text = PAIR.replace(old, next);
+  expect(text).not.toBe(PAIR);
+
+  const got = await save(text);
+  // This one is right: each of the two gives work to the other one.
+  if (next.includes("giver")) return expect(got.kind).toBe("kept");
+  expect(got).toMatchObject({ kind: "no" });
+  expect(got.kind === "no" && got.why.join("\n")).toContain(why);
+  expect(await list()).toHaveLength(3);
+});
+
+describe("defaults", () => {
+  const SHORT = `name: pair
+start: a
+maxTries: 1
+maxDepth: 2
+defaults:
+  role: { agent: script, files: read, tools: [read] }
+  delegate: { threads: [new], delivery: [queued], approval: none, maxParallel: 2, maxTotal: 2 }
+roles:
+  a:
+    instructions: A.
+    delegate:
+      b: { maxTotal: 9 }
+      c: {}
+  b:
+    tools: [take]
+    instructions: B.
+  c:
+    instructions: C.
+`;
+
+  test("an own value takes the place of the default as a whole", async () => {
+    const { save, seat } = await makeServer();
+    expect((await save(SHORT)).kind).toBe("kept");
+    const b = { threads: ["new"], delivery: ["queued"], approval: "none" };
+    expect((await seat("pair", 1))?.role).toMatchObject({
+      files: "read",
+      tools: ["read"],
+      delegate: { b: { ...b, maxParallel: 2, maxTotal: 9 } },
+    });
+    // The lists do not come together.
+    expect((await seat("pair", 1, "b"))?.role.tools).toEqual(["take"]);
+  });
+
+  test.each([
+    ["tools: [read] }", "tools: [read], delegate: {} }", "delegate"],
+    ["maxTries: 1", "maxTries: 9", ""],
+    [", maxTotal: 2 }", " }", "roles.a.delegate.c.maxTotal is missing."],
+    [", maxParallel: 2", "", "roles.a.delegate.b.maxParallel is missing."],
+  ] as const)("%j as %j", async (old, next, why) => {
+    const { save } = await makeServer();
+    const got = await save(SHORT.replace(old, next));
+    if (!why) return expect(got.kind).toBe("kept");
+    expect(got.kind === "no" && got.why.join("\n")).toContain(why);
+  });
+
+  test("a default that nothing uses is a mistake", async () => {
+    const { save } = await makeServer();
+    const both = SHORT.replace("  a:\n", "  a:\n    tools: [list]\n").replace(
+      "  c:\n",
+      "  c:\n    tools: []\n",
+    );
+    expect(await save(both)).toEqual({ kind: "no", why: ["Nothing uses defaults.role.tools."] });
+  });
+});
+
+test("a version never changes, and a project keeps the one that you selected", async () => {
+  const { save, select, place, show } = await makeServer();
+  await save(ALONE);
+  // The same text is the same version.
+  expect(await save(ALONE)).toMatchObject({ pin: { version: 1 }, isNew: false });
+  const more = ALONE.replace("maxTries: 5", "maxTries: 2");
+  expect(await save(more)).toMatchObject({ pin: { version: 2 }, isNew: true });
+
+  expect((await show("team@1"))?.text).toBe(ALONE);
+  expect(await show("team")).toEqual({ preset: "team", version: 2, text: more });
+  await select("team@1");
+  await select("team", "shop");
+  expect(await place()).toMatchObject({ role: { version: 1, maxTries: 5 } });
+  expect(await place({}, "shop")).toMatchObject({ role: { version: 2, maxTries: 2 } });
+
+  // The same one again is no change. Another one is a migration, also a newer version.
+  expect(await select("team@1")).toMatchObject({ kind: "kept", isNew: false });
+  expect(await select("team")).toEqual({
+    kind: "no",
+    why: [expect.stringMatching(/^"home" follows team@1, and keeps it.*migration/)],
+  });
+  expect(await select("team@3", "other")).toMatchObject({ kind: "no" });
+  expect(await select("team", "nowhere")).toMatchObject({ kind: "no" });
+  expect(await place()).toMatchObject({ role: { version: 1 } });
+});
+
+test("you can take another role or another agent than the preset says", async () => {
+  const { save, select, place } = await makeServer();
+  await save(PAIR);
+  await select("pair");
+
+  expect(await place({ role: "worker", agent: "second" })).toEqual({
+    kind: "seat",
+    agent: "codex",
+    role: expect.objectContaining({ name: "worker", files: "write" }),
+  });
+  expect(await place({ role: "boss" })).toMatchObject({ kind: "no" });
+
+  // Only a machine can know this one.
+  expect(await place({ agent: "pi" })).toMatchObject({ kind: "seat", agent: "pi" });
+});
+
+test("two servers that save at the same time take two numbers", async () => {
+  const papers = makePapers();
+  const [one, two] = [await makeServer(papers), await makeServer(papers)];
+  const got = await Promise.all([one.save(ALONE), two.save(ALONE.replace("5", "2"))]);
+  expect(
+    got.flatMap((kept) => (kept.kind === "kept" ? [kept.pin.version] : [])).toSorted(),
+  ).toEqual([1, 2]);
+
+  const latest = await two.show("team");
+  expect(latest?.version).toBe(2);
+  expect(await one.show("team")).toEqual(latest);
+});
+
+test("two servers that select at the same time: the first one counts on both", async () => {
+  const papers = makePapers();
+  const [one, two] = [await makeServer(papers), await makeServer(papers)];
+  const got = await Promise.all([one.select("chat"), two.select("mission")]);
+
+  expect(got.map(({ kind }) => kind).toSorted()).toEqual(["kept", "no"]);
+  expect(await one.follows()).toHaveLength(1);
+  expect(await two.follows()).toEqual(await one.follows());
+});
+
+test.each(["mission", "omp", "pi-subagents"])("the example %s is complete", async (name) => {
+  const { save, seat } = await makeServer();
+  const text = await readFile(`docs/presets/${name}.yaml`, "utf8");
+  const got = await save(text);
+  expect(got.kind === "no" ? got.why : []).toEqual([]);
+
+  const pin = got.kind === "kept" ? got.pin : { preset: "", version: 0 };
+  expect((await seat(pin.preset, pin.version))?.role.maxTries).toBeGreaterThan(0);
+});
+
+test("the tools of a server count by its name", async () => {
+  const { save, show } = await makeServer(makePapers(), { tracker: {} });
+  expect((await show("chat"))?.text).toContain("push, tracker]");
+  expect((await save(ALONE.replace("push]", "tracker]"))).kind).toBe("kept");
+});

@@ -9,6 +9,7 @@ import type { Line } from "@/thread/shapes";
 //
 //   say Hello; ask Which one? | red | blue; push main; wait 3s; fail; say Bye
 //   give say One | @b say Two
+//   give #worker say One | !@b say Two     (a role of its preset; "!": immediate)
 //   tick 5s       (writes the time, five times in a second)
 
 const pace = tag<number>({ label: "script.pace", default: 0 });
@@ -59,7 +60,12 @@ const doneBefore = operation({
 /** One step of the script, as the host hears it. */
 const act = operation({
   label: "script.act",
-  input: z.object({ act: z.custom<Act>(), until: z.instanceof(AbortSignal) }),
+  input: z.object({
+    act: z.custom<Act>(),
+    until: z.instanceof(AbortSignal),
+    /** Who gets its work, when the script does not say it. */
+    to: z.string(),
+  }),
   depends: { pace },
   run: async function* ({ pace }, { input, clock }): AsyncGenerator<Said, void, Heard> {
     const { verb, rest } = input.act;
@@ -83,11 +89,12 @@ const act = operation({
         break;
       case "give": {
         const tasks = rest.split("|").map((part) => {
-          const [, thread, text = ""] = /^(?:@(\S+) )?(.*)$/.exec(part.trim()) ?? [];
-          return { text, thread };
+          const words = /^(?:#(\S+) )?(?:(!)?@(\S+) )?(.*)$/.exec(part.trim()) ?? [];
+          const [, role = input.to, now, thread, text = ""] = words;
+          return { text, role, thread, delivery: now ? "immediate" : "queued" } as const;
         });
         const share = { tasks, back: "all" } as const;
-        yield { kind: "want", call: { name: "send", input: `${tasks.length} tasks`, share } };
+        yield { kind: "want", call: { name: "delegate", input: `${tasks.length} tasks`, share } };
         break;
       }
       case "wait":
@@ -127,10 +134,11 @@ const play = operation({
     const more = first.words.flatMap((task) => steps.run({ input: { text: task.text } }));
     all.push(...more);
 
+    const [to = ""] = Object.keys(thread.role?.delegate ?? {});
     for (let at = count; at < all.length; at += 1) {
       const one = all[at];
       if (!one) break;
-      const talk = act.run({ input: { act: one, until } });
+      const talk = act.run({ input: { act: one, until, to } });
       let step = await talk.next();
       while (!step.done) {
         const { words } = yield step.value;
