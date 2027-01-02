@@ -8,7 +8,7 @@ import { afterEach, expect, test } from "vite-plus/test";
 import { page } from "@/page";
 import { api } from "@/page/contract";
 import { blocks, groups, hand, link, pages } from "@/page/hand";
-import { rack } from "@/page/rack";
+import { endedBy, moved, rack } from "@/page/rack";
 import { WAITING } from "@/thread/numbers";
 import type { Tap } from "@/thread/said";
 
@@ -346,6 +346,32 @@ test("you select the preset of a project on the page, once", async () => {
   expect((await line(["project"])).out).toContain("home  chat@1");
 });
 
+test("you move a project to another preset on the page, and its threads end there", async () => {
+  const { line, open } = await makeBoth({ follows: "chat" });
+  const phone = await open();
+  const { scope } = phone;
+  await line(["send", "a", "say Hello", "--wait"]);
+  const over = hold(scope.resolve(endedBy({ thread: "a" })));
+  const all = hold(scope.resolve(moved({})));
+  const thread = openThread(phone, "a");
+  await expect.poll(thread.texts).toEqual(["Hello"]);
+  expect(over()).toBeUndefined();
+
+  const plan = (preset: string) => scope.run(rack.plan, { input: { project: "home", preset } });
+  const migrate = (from: string) =>
+    scope.run(rack.migrate, { input: { project: "home", preset: "mission@1", from } });
+  expect(await plan("nothing")).toMatchObject({ kind: "no" });
+  expect(await plan("mission@1")).toMatchObject({ plan: { from: "chat@1", ends: 1, open: [] } });
+  expect(await migrate("chat@9")).toMatchObject({
+    kind: "no",
+    why: expect.stringContaining("Look at a new plan."),
+  });
+  expect(await migrate("chat@1")).toEqual({ kind: "done" });
+
+  await expect.poll(over).toBe("mission@1");
+  expect(all()).toMatchObject({ home: { preset: "mission@1", epoch: 1 } });
+});
+
 test("a page shows what the agent does now, until the line of it comes", async () => {
   const { line, open } = await makeBoth();
   const phone = await open();
@@ -518,6 +544,7 @@ test("a page reads again when words between servers got lost", async () => {
     project: "home",
     agent: "script",
     role: "agent",
+    epoch: 0,
     state: "rests",
     at: 1,
   });

@@ -135,6 +135,7 @@ const begin = async ({
     joined: around.joined,
     placed: kinds.placed,
     seat: kinds.seatOf,
+    ended: kinds.ended,
     words: kinds.wordsFor,
     rule: around.rule,
     choose: around.choose,

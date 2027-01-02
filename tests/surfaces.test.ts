@@ -113,6 +113,45 @@ test("a project follows one preset: with none nothing starts, and you select it 
   expect((await line(["project", "home"])).code).toBe(2);
 });
 
+test("a project moves to another preset, with a plan first", async () => {
+  const { ask, line } = await house({ follows: "chat" });
+  await line(["send", "a", "say Hello", "--wait"]);
+  await line(["send", "b", "ask Which? | red", "--wait"]);
+  const move = (...flags: string[]) =>
+    line(["project", "home", "--preset", "project-chat", ...flags]);
+
+  const open = await move("--plan");
+  expect(open.out).toBe(
+    "home: from chat@1 to project-chat@1. These must be over first:\n  b  needs you  ask Which? | red\n",
+  );
+  expect(await move("--migrate")).toMatchObject({
+    code: 1,
+    note: expect.stringContaining("These threads are not over yet:\nb: needs you"),
+  });
+
+  await line(["answer", "b", "1", "--wait"]);
+  const plan = await move("--plan");
+  expect(plan.out).toContain("home: from chat@1 to project-chat@1. 2 threads will end.");
+  expect(plan.out).toContain("turnyard project home --preset project-chat@1 --migrate");
+  expect(await move("--migrate")).toEqual({
+    code: 0,
+    note: "",
+    out: "home moved from chat@1 to project-chat@1. 2 threads ended.\n",
+  });
+  expect((await line(["records"])).out).toContain("project home moved from chat@1 to");
+
+  const late = await line(["send", "a", "say More"]);
+  expect(late).toMatchObject({ code: 1, note: expect.stringContaining('"a" ended when "home"') });
+  // You can go on from it in a new one, which has the new preset.
+  expect((await line(["branch", "a", "a2", "say More", "--wait"])).code).toBe(0);
+  expect((await line(["list", "--json"])).out).toMatch(/"id":"a2"[^}]*"role":"coordinator"/);
+
+  expect((await ask("GET", "/projects/home/migration")).status).toBe(400);
+  expect((await ask("POST", "/projects/home/migration", "{}")).status).toBe(400);
+  const one = await line(["project", "home", "--preset", "chat", "--migrate", "--json"]);
+  expect(JSON.parse(one.out)).toMatchObject({ to: "chat@1", ends: 1 });
+});
+
 test("a task is done only when its check passes", async () => {
   const { line, ask } = await house();
   const sent = await line(["send", "a", "say Hello", "--check", "ls made", "--wait"]);

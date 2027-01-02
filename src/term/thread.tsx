@@ -161,6 +161,8 @@ function Menu({ thread }: { thread: string }) {
   return (
     <box border borderColor={ink.text} title=" What to do " flexShrink={0}>
       <select
+        // Other things to do start at the first one again.
+        key={all[0]?.name}
         {...picks}
         focused
         height={Math.min(all.length * 2, 12)}

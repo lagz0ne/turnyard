@@ -188,6 +188,7 @@ describe.each(backends)("%s", (_, fresh) => {
       project: "p",
       agent: "s",
       role: "",
+      epoch: 0,
       state: "rests",
     } as const;
     await list.put({ ...row, at: 1 });
@@ -307,6 +308,7 @@ describe.each(backends)("%s", (_, fresh) => {
       rev,
       title: `rev ${rev}`,
       role: "",
+      epoch: 0,
       project,
       agent: "script",
       state: "waits",
@@ -463,6 +465,7 @@ test("a copy brings the file and the papers into Postgres, once", async () => {
     rev: 2,
     title: odd,
     role: "agent",
+    epoch: 0,
     project: "shop",
     agent: "script",
     state: "needs you",

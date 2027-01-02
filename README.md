@@ -348,9 +348,22 @@ turnyard project shop \
   --preset project-chat
 ```
 
-- **A project has one preset, and keeps it.** Until you select one, nothing starts there. Its threads and their work belong to the roles, so a change is a migration of the whole project. That is not there yet.
+- **A project has one preset, and keeps it.** Until you select one, nothing starts there. Its threads and their work belong to the roles, so a change is a move of the whole project.
 - **A saved version never changes.** When you save a newer one, your projects stay on theirs.
 - On the page, this is under "Presets".
+
+To move a project to another preset, look at the plan first:
+
+```sh
+turnyard project shop \
+  --preset team --plan
+turnyard project shop \
+  --preset team --migrate
+```
+
+- **Its threads end.** You can read them, and nobody can write there. New threads have the new preset.
+- **Nothing may be open.** The plan names each thread that still works, waits or asks you something.
+- **To go on with an old thread,** branch it. The new one has its files, and the new preset. For a GitHub issue, open a new issue.
 
 Your own preset starts from a copy of another one:
 

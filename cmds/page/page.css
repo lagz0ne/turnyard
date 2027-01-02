@@ -554,6 +554,25 @@ main {
   padding-bottom: 6px;
   color: var(--mute);
 }
+.yard details > p,
+.yard details li,
+.ended {
+  font-size: 13px;
+  line-height: 20px;
+}
+.yard details > p {
+  margin: 8px 0;
+}
+.yard details ul {
+  margin: 0 0 8px;
+  padding-left: 18px;
+}
+.ended {
+  margin: 0;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--mute);
+}
 .yard .code {
   width: 100%;
   border: 1px solid var(--line);

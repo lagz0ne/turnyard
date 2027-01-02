@@ -2,27 +2,15 @@ import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { recordSlot } from "@/records/shape";
-import { changePaper } from "@/stores/book";
 import { bookSlot, listSlot, liveSlot } from "@/stores/slots";
-import { tellAll } from "@/thread/hint";
 
 import { check, parse, yamlTag } from "./form";
+import { ended, migrate, planned } from "./migration";
+import { changeIndex, followed, type Index, index, lastOf, named, pinOf, projects } from "./papers";
 import { type Pin, pinShape, type Preset, type Rights, type Seat } from "./shapes";
 import { startersOf } from "./starters";
 
-// The presets of all servers. Each version is a paper of its own, and it never changes. One more paper has
-// the last version of each one, and the one version that each project follows.
-
-const indexShape = z.object({
-  /** The starters came already. So one that you take away stays away. */
-  begun: z.optional(z.boolean()),
-  /** The last version of each one. */
-  last: z.record(z.string(), z.int()),
-  /** The version that a project follows, by the name of the project. A person selected it, once. */
-  follows: z.optional(z.record(z.string(), pinShape)),
-});
-
-type Index = z.infer<typeof indexShape>;
+// The presets of all servers. Each version is a paper of its own, and it never changes.
 
 const paperShape = z.object({ text: z.string(), by: z.string(), at: z.number() });
 
@@ -37,36 +25,8 @@ const agents = tag<readonly string[]>({ label: "presets.agents" });
 /** The servers of other people, by their names. */
 const servers = tag<readonly string[]>({ label: "presets.servers" });
 
-/** The projects of `turnyard.json`. */
-const projects = tag<readonly string[]>({ label: "presets.projects" });
-
 /** The agent of the presets that come with Turnyard. */
 const usual = tag<string>({ label: "presets.usual" });
-
-const indexOf = operation({
-  label: "presets.indexOf",
-  input: z.object({ text: z.optional(z.string()) }),
-  run: (_, { input: { text } }): Index =>
-    text === undefined ? { last: {} } : indexShape.parse(JSON.parse(text)),
-});
-
-const index = operation({
-  label: "presets.index",
-  depends: { book: bookSlot.required, indexOf },
-  run: async ({ book, indexOf }) => indexOf.run({ input: { text: await book.read("presets") } }),
-});
-
-/** Changes the paper with the last versions. Each page hears of it. */
-const changeIndex = operation({
-  label: "presets.changeIndex",
-  input: z.object({ change: z.custom<(had: Index) => Index>() }),
-  depends: { changePaper, indexOf, tellAll },
-  run: async ({ changePaper, indexOf, tellAll }, { input: { change } }) => {
-    const next = (text?: string) => JSON.stringify(change(indexOf.run({ input: { text } })));
-    await changePaper.run({ input: { name: "presets", change: next } });
-    await tellAll.run({ input: { kind: "presets" } });
-  },
-});
 
 const textOf = operation({
   label: "presets.textOf",
@@ -98,30 +58,6 @@ const load = operation({
     known.set(name, got.preset);
     return got.preset;
   },
-});
-
-const NAMED = /^([a-z][a-z0-9-]*)(?:@(\d+))?$/;
-
-/** "mission" is its last version, and "mission@2" the second one. None: it is not there. */
-const pinOf = operation({
-  label: "presets.pinOf",
-  input: z.object({ name: z.string() }),
-  depends: { index },
-  run: async ({ index }, { input: { name } }): Promise<Pin | undefined> => {
-    const [, preset = "", given] = name.match(NAMED) ?? [];
-    const { last } = await index.run();
-    const newest = new Map(Object.entries(last)).get(preset) ?? 0;
-
-    const version = Number(given ?? newest);
-    return version >= 1 && version <= newest ? { preset, version } : undefined;
-  },
-});
-
-/** All names, for a person. */
-const lastOf = operation({
-  label: "presets.lastOf",
-  depends: { index },
-  run: async ({ index }) => Object.keys((await index.run()).last).join(", "),
 });
 
 export type Kept =
@@ -256,8 +192,18 @@ const seatOf = operation({
     if (!one) return undefined;
 
     const { files, tools, delegate, agent } = one;
-    const { preset, version } = pin;
-    const rights: Rights = { preset, version, name, files, tools, delegate, maxTries, maxDepth };
+    const { preset, version, epoch } = pin;
+    const rights: Rights = {
+      preset,
+      version,
+      epoch,
+      name,
+      files,
+      tools,
+      delegate,
+      maxTries,
+      maxDepth,
+    };
     return { role: rights, ...agentOf.run({ input: { name: agent } }) };
   },
 });
@@ -269,22 +215,6 @@ const wordsFor = operation({
   depends: { load },
   run: async ({ load }, { input }) =>
     (await load.run({ input })).roles[input.name]?.instructions ?? "",
-});
-
-/** What a project follows. None: nobody selected it yet. */
-const followed = operation({
-  label: "presets.followed",
-  input: z.object({ project: z.string() }),
-  depends: { index },
-  run: async ({ index }, { input: { project } }) =>
-    new Map(Object.entries((await index.run()).follows ?? {})).get(project),
-});
-
-/** With no settings, there is one project: a thread is in it when nobody names another one. */
-const named = operation({
-  label: "presets.named",
-  depends: { projects: projects.required },
-  run: ({ projects }) => (projects.length ? projects : ["home"]),
 });
 
 /** Each project, and what it follows. */
@@ -309,10 +239,11 @@ const notNew = operation({
   run: (_, { input: { project, had, pin } }) =>
     had.preset === pin.preset && had.version === pin.version
       ? undefined
-      : `"${project}" follows ${had.preset}@${had.version}, and keeps it: its threads and their work belong to these roles. A change is a migration of the whole project, and Turnyard has none yet.`,
+      : `"${project}" follows ${had.preset}@${had.version}, and keeps it: its threads and their work belong to these roles. A change is a migration of the whole project. See its plan first, on the page "Presets" or with: turnyard project ${project} --preset ${pin.preset}@${pin.version} --plan`,
 });
 
-/** A person selects what a project follows. That happens once, because all its work belongs to it. */
+/** A person selects what a project follows. That happens once, because all its work belongs to it. Another
+ * one is a migration. */
 const select = operation({
   label: "presets.select",
   input: z.object({ project: z.string(), preset: z.string(), by: z.string() }),
@@ -438,5 +369,18 @@ export const presets = capsule({
     projects: projects.required,
     usual: usual.required,
   },
-  exports: { begin, save, list, show, select, following, placed, seatOf, wordsFor },
+  exports: {
+    begin,
+    save,
+    list,
+    show,
+    select,
+    following,
+    planned,
+    migrate,
+    ended,
+    placed,
+    seatOf,
+    wordsFor,
+  },
 });

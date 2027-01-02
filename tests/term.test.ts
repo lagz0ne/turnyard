@@ -147,6 +147,40 @@ const choose = async (at: Awaited<ReturnType<typeof makeScreen>>, name: string) 
   await press("RETURN");
 };
 
+test("you move a project to another preset, with a plan first", async () => {
+  const { open, line } = await begin({ follows: "chat" });
+  await line(["send", "a", "ask Which? | red", "--wait"]);
+  const screen = await open({ width: 120 });
+  const { sees, press } = screen;
+  await sees(/needs you · Which/);
+  await press("ARROW_UP");
+  await press("RETURN");
+  await sees(/home · chat@1/);
+
+  // A thread that is open stops it.
+  await choose(screen, "Move home to another");
+  await sees(/home to project-chat@1/);
+  await press("RETURN");
+  await sees(/Open a [^]+It must be over first: needs you, ask Which\?/);
+  await press("ESCAPE");
+  await sees(/What do you want done/);
+  await line(["answer", "a", "1", "--wait"]);
+
+  await choose(screen, "Move home to another");
+  await sees(/home to project-chat@1/);
+  await press("RETURN");
+  await sees(/Move home from chat@1 to project-chat@1[^]+Threads that end: 1/);
+  await press("RETURN");
+  await sees(/home · project-chat@1/);
+
+  await press("ESCAPE");
+  await sees(/^(?![^]*What do you want done)/);
+  await press("ARROW_DOWN");
+  await press("RETURN");
+  await sees(/ended when home moved to project-chat@1/);
+  await sees(/^(?![^]*The next task)/);
+});
+
 test("the tasks that wait: change one, move it up, drop it, then stop", async () => {
   const { line, open, said } = await begin();
   await line(["send", "a", "say One; wait 60s"]);

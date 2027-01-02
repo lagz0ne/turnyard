@@ -9,6 +9,7 @@ import { z } from "zod/mini";
 import { alarmShape } from "@/alarms/shape";
 import { sumsShape } from "@/numbers/shape";
 import { upTo } from "@/numbers/sums";
+import { planShape } from "@/presets/shapes";
 import { recordShape } from "@/records/shape";
 import { rowShape } from "@/stores/slots";
 import { factShape } from "@/thread/crew";
@@ -77,6 +78,8 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
   turnyard project                     which preset does each project follow?
   turnyard project <name> --preset <name>
                                        select it, once: with none, nothing starts there
+      --plan       another one is a migration: what does it do?
+      --migrate    do it: the threads of the project end, and new ones follow the new preset
   turnyard pause                       no new work starts; what works now goes to its end
       --on <machine>  --account <account>  only the new work there, or with this account
   turnyard resume                      new work starts again, with the same flags
@@ -1202,15 +1205,66 @@ const selectPreset = operation({
   },
 });
 
+/** A plan in words. */
+const planText = operation({
+  label: "cli.planText",
+  input: z.object({ plan: planShape, isDone: z.boolean() }),
+  run: (_, { input: { plan, isDone } }): string => {
+    const { project, from, to, ends, open } = plan;
+    if (open.length) {
+      const all = open.map(({ id, title, state }) => `  ${id}  ${state}  ${title}`);
+      return [`${project}: from ${from} to ${to}. These must be over first:`, ...all].join("\n");
+    }
+
+    const threads = ends === 1 ? "1 thread" : `${ends} threads`;
+    return isDone
+      ? `${project} moved from ${from} to ${to}. ${threads} ended.`
+      : `${project}: from ${from} to ${to}. ${threads} will end. You can read them, and branch them to go on.\nTo do it: turnyard project ${project} --preset ${to} --migrate`;
+  },
+});
+
+/** Shows the plan of a migration, and does it when you say so. */
+const migrateProject = operation({
+  label: "cli.migrateProject",
+  input: z.object({ words, preset: z.string() }),
+  depends: { call, pathOf, by, planText, print },
+  run: async (deps, { input: { words, preset } }) => {
+    const { call, pathOf, by, planText, print } = deps;
+    const path = pathOf.run({ input: { parts: ["projects", words.args[0] ?? "", "migration"] } });
+    const asks = { path: `${path}?preset=${encodeURIComponent(preset)}` };
+    let plan = planShape.parse(await (await call.run({ input: asks })).json());
+
+    const isDone = words.flags.migrate === true;
+    if (isDone) {
+      const body = { preset: plan.to, from: plan.from, by };
+      const sent = { method: "POST", path, body };
+      plan = planShape.parse(await (await call.run({ input: sent })).json());
+    }
+
+    const said = planText.run({ input: { plan, isDone } });
+    print.run({ input: { text: words.flags.json ? JSON.stringify(plan) : said } });
+    return 0;
+  },
+});
+
 const project = operation({
   label: "cli.project",
   input: words,
-  depends: { note: stderr.required, list: listProjects, select: selectPreset },
-  run: async ({ note, list, select }, { input }): Promise<number> => {
-    const { preset } = z.object({ preset: flag }).parse(input.flags);
+  depends: {
+    note: stderr.required,
+    list: listProjects,
+    select: selectPreset,
+    migrate: migrateProject,
+  },
+  run: async ({ note, list, select, migrate }, { input }): Promise<number> => {
+    const { preset, ...flags } = z
+      .object({ preset: flag, plan: z.optional(z.boolean()), migrate: z.optional(z.boolean()) })
+      .parse(input.flags);
     const isNamed = input.args.length > 0;
     if (!isNamed && preset === undefined) return list.run({ input });
     if (isNamed && preset !== undefined) {
+      const isMove = flags.plan ?? flags.migrate ?? false;
+      if (isMove) return migrate.run({ input: { words: input, preset } });
       return select.run({ input: { words: input, preset } });
     }
 
@@ -1477,7 +1531,7 @@ const commands = {
   },
   read: { least: 1, options: { after: text, follow: yes, json } },
   preset: { least: 0, options: { json } },
-  project: { least: 0, options: { preset: text, json } },
+  project: { least: 0, options: { preset: text, plan: yes, migrate: yes, json } },
   pause: { least: 0, options: { on: text, account: text, json } },
   resume: { least: 0, options: { on: text, account: text, json } },
   stop: { least: 1, options: { all: yes, json } },

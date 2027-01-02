@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 
 import { board, proofShape, type RowView } from "@/page/contract";
 import { groups, hand } from "@/page/hand";
+import { moved } from "@/page/rack";
 import { told } from "@/page/told";
 
 import { Files, Go, Logo, Time, When, Why, Write } from "./parts";
@@ -13,12 +14,14 @@ import { Files, Go, Logo, Time, When, Why, Write } from "./parts";
 const names: Readonly<Record<string, string>> = { claude: "Claude Code", codex: "Codex" };
 
 function Row({ row }: { row: RowView }) {
+  const isOver = (useData(moved)?.[row.project]?.epoch ?? 0) > row.epoch;
+  const note = [row.id, names[row.agent] ?? row.agent, ...(isOver ? ["ended"] : [])].join(" · ");
   return (
     <li>
       <Link to="/t/$thread" params={{ thread: row.id }}>
         <b>{row.title}</b>
         <Time at={row.at} />
-        <small>{row.ask ?? `${row.id} · ${names[row.agent] ?? row.agent}`}</small>
+        <small>{row.ask ?? note}</small>
       </Link>
     </li>
   );

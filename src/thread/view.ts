@@ -137,7 +137,8 @@ export const rowOf = operation({
   run: ({ stateOf }, { input: { thread, now } }): Row => {
     const { id, rev, title, project, agent, role } = thread;
     const state = stateOf.run({ input: { thread } });
-    return { id, rev, title, project, agent, role: role?.name ?? "", at: now, state };
+    const { name = "", epoch = 0 } = role ?? {};
+    return { id, rev, title, project, agent, role: name, epoch, at: now, state };
   },
 });
 

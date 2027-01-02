@@ -88,6 +88,7 @@ const makeCore = async () => {
     joined: operation({ label: "test.joined", run: async () => ["ship"] }),
     placed: kinds.placed,
     seat: kinds.seatOf,
+    ended: kinds.ended,
     words: kinds.wordsFor,
     rule: operation({
       label: "test.rule",

@@ -4,10 +4,82 @@ import { ArrowLeft } from "lucide-react";
 
 import { board, type Following } from "@/page/contract";
 import { rack } from "@/page/rack";
+import type { Plan } from "@/presets/shapes";
 
 import { Why } from "./parts";
 
 // The presets: how agents work, and what they may do. All of it stands in the text.
+
+/** What a migration does, and the button that does it. */
+function Steps({ plan }: { plan: Plan }) {
+  const { project, from, to, ends, open } = plan;
+  const migrate = useRun(rack.migrate);
+  if (open.length) {
+    return (
+      <>
+        <p>These threads must be over first:</p>
+        <ul>
+          {open.map(({ id, title, state }) => (
+            <li key={id}>
+              <Link to="/t/$thread" params={{ thread: id }}>
+                {title}
+              </Link>{" "}
+              {state}
+            </li>
+          ))}
+        </ul>
+      </>
+    );
+  }
+  return (
+    <>
+      <p>
+        {project} moves from {from} to {to}. {ends === 1 ? "1 thread ends" : `${ends} threads end`}:
+        you can read them, and nobody can write there. New threads follow {to}.
+      </p>
+      <button
+        type="button"
+        disabled={migrate.isPending}
+        onClick={() => migrate.run({ input: { project, from, preset: to } })}
+      >
+        Move {project} to {to}
+      </button>
+      <Why said={migrate.data} error={migrate.error} />
+    </>
+  );
+}
+
+/** Another preset for the whole project. You see first what it does. */
+function Migration({ project, preset }: { project: string; preset: string }) {
+  const all = useData(board.presets) ?? [];
+  const plan = useRun(rack.plan);
+  const others = all.map(({ name, version }) => `${name}@${version}`);
+  return (
+    <details>
+      <summary>Move it to another preset</summary>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          const picked = String(new FormData(event.currentTarget).get("preset") ?? "");
+          plan.run({ input: { project, preset: picked } });
+        }}
+      >
+        <div className="switch">
+          <select name="preset" required aria-label={`New preset for ${project}`}>
+            {others
+              .filter((name) => name !== preset)
+              .map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+          </select>
+          <button disabled={plan.isPending}>Show the plan</button>
+        </div>
+      </form>
+      <Why said={plan.data?.kind === "no" ? plan.data : undefined} error={plan.error} />
+      {plan.data?.kind === "plan" ? <Steps key={plan.data.plan.to} plan={plan.data.plan} /> : null}
+    </details>
+  );
+}
 
 /** What a project follows. You select it once. */
 function Project({ project, preset }: Following) {
@@ -38,10 +110,13 @@ function Project({ project, preset }: Following) {
           <Why said={select.data} error={select.error} />
         </form>
       ) : (
-        <div className="switch">
-          <b>{project}</b>
-          <span>follows {preset}</span>
-        </div>
+        <>
+          <div className="switch">
+            <b>{project}</b>
+            <span>follows {preset}</span>
+          </div>
+          <Migration key={preset} project={project} preset={preset} />
+        </>
       )}
     </section>
   );
@@ -61,8 +136,8 @@ export function Presets() {
       <main className="yard">
         <p>
           A preset says how agents work and what they may do. Each project follows one version of
-          one preset. With none, nothing starts there. You select it once, because all the work of
-          the project belongs to it.
+          one preset. With none, nothing starts there. All its work belongs to this version, so
+          another one is a move of the whole project.
         </p>
         <h2>Projects</h2>
         {following.map((one) => (

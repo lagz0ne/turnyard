@@ -117,6 +117,31 @@ test("a new thread has the role and the agent that the preset names", async () =
   });
 });
 
+test("a thread ends when its project moves to another preset", async () => {
+  const { world, send, rest, refused, state } = await makeTeam();
+  await send("a", "a1", "give say one");
+  expect(await rest()).toBe(true);
+
+  const { scope, kinds } = world.at();
+  const text = teamOf({}).replace("maxTries: 2", "maxTries: 3");
+  await scope.run(kinds.save, { input: { text, by: "ann" } });
+  const move = { project: "home", preset: "team", from: "team@1", by: "ann" };
+  expect(await scope.run(kinds.migrate, { input: move })).toMatchObject({ kind: "done" });
+
+  expect(await send("a", "a2", "say more")).toMatchObject({
+    kind: "no",
+    why: expect.stringMatching(/^"a" ended when "home" moved to team@2\. Start a new thread/),
+  });
+  // The same message again is not a new one.
+  expect(await send("a", "a1", "give say one")).toMatchObject({ kind: "same" });
+
+  await send("b", "b1", "give @a.1 say two; give say three");
+  expect(await rest()).toBe(true);
+  expect(await refused("b")).toEqual(['"a.1" ended, because the project moved to another preset.']);
+  expect(await state("b.1")).toMatchObject({ role: { version: 2, epoch: 1, maxTries: 3 } });
+  expect((await state("a.1"))?.waiting).toEqual([]);
+});
+
 test("maxTotal counts all messages to a role, until a person writes again", async () => {
   const { send, rest, refused, state } = await makeTeam({ maxTotal: 2 });
   await send("a", "a1", "give say one; wait 9s; give say two; wait 9s; give say three");

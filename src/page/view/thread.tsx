@@ -4,6 +4,7 @@ import { ArrowLeft, ChevronRight, CircleQuestionMark, Ellipsis, Square } from "l
 
 import { api, board, type ThreadView } from "@/page/contract";
 import { groups, growing, hand, pages } from "@/page/hand";
+import { endedBy } from "@/page/rack";
 
 import { DrawnWords } from "./drawn";
 import { Lines, ToThread } from "./line";
@@ -407,14 +408,29 @@ function Side({ state }: { state: ThreadView }) {
   );
 }
 
+/** Its project moved to another preset, so nobody writes here. */
+function Ended({ state: { id, project }, to }: { state: ThreadView; to: string }) {
+  return (
+    <p className="ended">
+      This thread ended when {project} moved to {to}. <Link to="/">Start a new one</Link>, or keep
+      its files and what it knows: <code>turnyard branch {id} &lt;new&gt; &lt;words&gt;</code>
+    </p>
+  );
+}
+
 /** What you can do in this thread. */
 function Hands({ state }: { state: ThreadView }) {
   const { id, question, waiting } = state;
+  const to = useData(endedBy({ thread: id }));
   return (
     <>
       {question ? <Ask key={question.id} thread={id} question={question} /> : null}
       {waiting.length ? <Waiting thread={id} tasks={waiting} /> : null}
-      {question ? null : <More state={state} />}
+      {question ? null : to === undefined ? (
+        <More state={state} />
+      ) : (
+        <Ended state={state} to={to} />
+      )}
     </>
   );
 }

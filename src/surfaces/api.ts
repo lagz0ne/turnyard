@@ -6,6 +6,7 @@ import type { Alarm } from "@/alarms/shape";
 import { DAYS, type Sums } from "@/numbers/shape";
 import { type Paused, pausedShape } from "@/pauses";
 import type { Following, Kept, Shown } from "@/presets";
+import type { Migrated, Planned } from "@/presets/migration";
 import { type Recorded, usedSlot } from "@/records/shape";
 import type { Row } from "@/stores/slots";
 import type { Phone } from "@/surfaces/phones";
@@ -127,6 +128,14 @@ const selectPresetSlot = tag<Op<Promise<Kept>, { project: string; preset: string
 });
 
 const followingSlot = tag<Op<Promise<readonly Following[]>, void>>({ label: "api.following" });
+
+const plannedSlot = tag<Op<Promise<Planned>, { project: string; preset: string }>>({
+  label: "api.planned",
+});
+
+const migrateSlot = tag<
+  Op<Promise<Migrated>, { project: string; preset: string; from: string; by: string }>
+>({ label: "api.migrate" });
 
 type Want = z.infer<typeof wantShape>;
 
@@ -718,6 +727,42 @@ const selectPreset = operation({
   },
 });
 
+/** What a migration to this preset does. It changes nothing. */
+const planMigration = operation({
+  label: "api.planMigration",
+  input: asked,
+  depends: { planned: plannedSlot.required, no },
+  run: async ({ planned, no }, { input: { at, url } }) => {
+    const { project = "" } = at;
+    const preset = url.searchParams.get("preset") ?? "";
+    const got = await planned.run({ input: { project, preset } });
+    if (got.kind === "no") return no.run({ input: { status: 400, why: got.why.join("\n") } });
+    return Response.json(got.plan);
+  },
+});
+
+const migrate = operation({
+  label: "api.migrateOne",
+  input: asked,
+  depends: { migrate: migrateSlot.required, no },
+  run: async ({ migrate, no }, { input: { at, body } }) => {
+    const { project = "" } = at;
+    const shape = z.object({
+      preset: z.string(),
+      from: z.string(),
+      by: z._default(z.string(), "api"),
+    });
+    const given = shape.safeParse(body);
+    if (!given.success) {
+      return no.run({ input: { status: 400, why: z.prettifyError(given.error) } });
+    }
+
+    const got = await migrate.run({ input: { project, ...given.data } });
+    if (got.kind === "no") return no.run({ input: { status: 409, why: got.why.join("\n") } });
+    return Response.json(got.plan);
+  },
+});
+
 type Route = Op<Response | Promise<Response>, Asked>;
 
 const routes: readonly (readonly [need: Need, method: string, path: string, op: Route])[] = [
@@ -748,6 +793,8 @@ const routes: readonly (readonly [need: Need, method: string, path: string, op: 
   ["own", "POST", "/presets", savePreset],
   ["read", "GET", "/projects", projects],
   ["own", "POST", "/projects/:project/preset", selectPreset],
+  ["own", "GET", "/projects/:project/migration", planMigration],
+  ["own", "POST", "/projects/:project/migration", migrate],
   ["own", "GET", "/phones", phones],
   ["own", "POST", "/phones", invite],
   ["own", "DELETE", "/phones/:phone", forget],
@@ -850,6 +897,8 @@ export const api = capsule({
     savePreset: savePresetSlot.required,
     selectPreset: selectPresetSlot.required,
     following: followingSlot.required,
+    planned: plannedSlot.required,
+    migrate: migrateSlot.required,
     press: pressSlot.required,
     addHost: addHostSlot.required,
     removeHost: removeHostSlot.required,

@@ -62,7 +62,11 @@ const version = operation({
     const [first = 0, second = 0] = said.split(".").map(Number);
     if (first === 0 && second < 11) throw new Error(`It needs 0.11 or newer. This is ${said}.`);
 
-    const args = ["--unshare-all", "--unshare-user", "--disable-userns", "--ro-bind", "/", "/"];
+    // Only the folders of programs. With the whole disk, a container of Docker that ends at the same moment breaks it.
+    const binds = ["/usr", "/bin", "/lib", "/lib64", "/nix"].flatMap((path) => {
+      return ["--ro-bind-try", path, path];
+    });
+    const args = ["--unshare-all", "--unshare-user", "--disable-userns", ...binds];
     await promisify(execFile)(bwrap, [...args, "true"]).catch((error: unknown) => {
       const { data } = z.object({ stderr: z.string() }).safeParse(error);
       throw new Error(`Linux does not let it work here. ${data?.stderr ?? ""}`.trim());

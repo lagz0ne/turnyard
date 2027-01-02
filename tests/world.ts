@@ -489,6 +489,7 @@ export const makeWorld = async (
       joined,
       placed: kinds.placed,
       seat: kinds.seatOf,
+      ended: kinds.ended,
       words: kinds.wordsFor,
       rule: ruled,
       choose,
@@ -515,7 +516,7 @@ export const makeWorld = async (
       // The stories with a cut reach nothing new. There are 1,700, so nobody records them.
       capsules: cut ? parts : [exits({ file: process.env.TINKER_EXITS }), ...parts],
     }).ready;
-    return { life, scope, core, held, through };
+    return { life, scope, core, held, through, kinds };
   };
 
   let now = await start();

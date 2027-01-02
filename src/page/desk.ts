@@ -13,6 +13,7 @@ import type { Alarm } from "@/alarms/shape";
 import { piecesOf, taskOf } from "@/parts";
 import type { Paused } from "@/pauses";
 import type { Following, Kept, Shown } from "@/presets";
+import type { Migrated, Planned } from "@/presets/migration";
 import type { Live, Row } from "@/stores/slots";
 import type { Mailbox } from "@/surfaces/mailbox";
 import type { Changed } from "@/thread/change";
@@ -133,6 +134,14 @@ const selectPresetSlot = tag<Op<Promise<Kept>, { project: string; preset: string
 
 const followingSlot = tag<Op<Promise<readonly Following[]>, void>>({ label: "desk.following" });
 
+const plannedSlot = tag<Op<Promise<Planned>, { project: string; preset: string }>>({
+  label: "desk.planned",
+});
+
+const migrateSlot = tag<
+  Op<Promise<Migrated>, { project: string; preset: string; from: string; by: string }>
+>({ label: "desk.migrate" });
+
 const alarmsSlot = tag<Op<Promise<readonly Alarm[]>, void>>({ label: "desk.alarms" });
 
 const withIssues = tag<boolean>({ label: "desk.issues" });
@@ -250,6 +259,7 @@ const loadThreads = operation({
     const { rev, title, project, agent, account, waiting, question, last, turn } = thread;
     const more = {
       state: row.run({ input: { thread, now } }).state,
+      epoch: thread.role?.epoch ?? 0,
       task: turn?.task.id,
       place: goesTo.run({ input: { thread } }),
       parent: thread.parent?.thread,
@@ -384,6 +394,7 @@ const seePresets = operation({
       (await projects.run()).map(({ project, pin }) => ({
         project,
         preset: pin && `${pin.preset}@${pin.version}`,
+        epoch: pin?.epoch ?? 0,
       })),
     );
   },
@@ -412,6 +423,26 @@ const selectPreset = operation({
   depends: { select: selectPresetSlot.required, viewer: viewer.required },
   run: async ({ select, viewer }, { input: { project, preset } }): Promise<Said> => {
     const got = await select.run({ input: { project, preset, by: viewer.name } });
+    return got.kind === "no" ? { kind: "no", why: got.why.join("\n") } : { kind: "done" };
+  },
+});
+
+const planMigration = operation({
+  label: "desk.planMigration",
+  input: api["preset.plan"].input,
+  depends: { planned: plannedSlot.required },
+  run: async ({ planned }, { input }) => {
+    const got = await planned.run({ input });
+    return got.kind === "no" ? { kind: "no" as const, why: got.why.join("\n") } : got;
+  },
+});
+
+const migrateProject = operation({
+  label: "desk.migrateProject",
+  input: api["preset.migrate"].input,
+  depends: { migrate: migrateSlot.required, viewer: viewer.required },
+  run: async ({ migrate, viewer }, { input }): Promise<Said> => {
+    const got = await migrate.run({ input: { ...input, by: viewer.name } });
     return got.kind === "no" ? { kind: "no", why: got.why.join("\n") } : { kind: "done" };
   },
 });
@@ -572,6 +603,8 @@ export const desk = capsule({
     savePreset: savePresetSlot.required,
     selectPreset: selectPresetSlot.required,
     following: followingSlot.required,
+    planned: plannedSlot.required,
+    migrate: migrateSlot.required,
     issues: withIssues.required,
     chats: withChats.required,
     alarms: alarmsSlot.required,
@@ -595,6 +628,8 @@ export const desk = capsule({
     showPreset,
     savePreset,
     selectPreset,
+    planMigration,
+    migrateProject,
   },
   hooks: {
     async start({ next, load, run, config }) {

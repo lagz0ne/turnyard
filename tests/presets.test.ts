@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 
 import { exits } from "@tinkered/cli/test";
-import { createScope } from "@tinkered/core";
+import { createScope, resource } from "@tinkered/core";
 import { afterEach, describe, expect, test } from "vite-plus/test";
 
 import { records } from "@/records";
@@ -24,6 +24,8 @@ const NAMED = {
   second: { agent: "codex" },
   fast: { agent: "claude", model: "claude-haiku-5-5" },
 };
+
+const ROW = { rev: 1, title: "Old", agent: "script", role: "agent", at: 1 };
 
 /** One server with these papers. Two of them can have the same ones. */
 const makeServer = async (papers = makePapers(), servers = {}, old: readonly Row[] = []) => {
@@ -54,6 +56,14 @@ const makeServer = async (papers = makePapers(), servers = {}, old: readonly Row
       ),
     place: (more: { role?: string; agent?: string } = {}, project = "home") =>
       scope.run(kinds.placed, { input: { project, ...more } }),
+    /** A thread of this project that started now, or so many migrations ago. */
+    row: (id: string, state: Row["state"] = "rests", epoch = 0, project = "home") =>
+      list.put({ ...ROW, id, state, epoch, project }),
+    plan: (preset: string, project = "home") =>
+      scope.run(kinds.planned, { input: { project, preset } }),
+    migrate: (preset: string, from: string) =>
+      scope.run(kinds.migrate, { input: { project: "home", preset, from, by: "ann" } }),
+    ended: (epoch: number) => scope.run(kinds.ended, { input: { project: "home", epoch } }),
     seat: (preset: string, version: number, role?: string) =>
       scope.run(kinds.seatOf, { input: { pin: { preset, version }, role } }),
   };
@@ -123,6 +133,7 @@ test("with threads from before presets, one more says what they can do", async (
     project: "home",
     agent: "script",
     role: "",
+    epoch: 0,
     state: "rests",
     at: 0,
   };
@@ -276,7 +287,11 @@ test("a version never changes, and a project keeps the one that you selected", a
   expect(await select("team@1")).toMatchObject({ kind: "kept", isNew: false });
   expect(await select("team")).toEqual({
     kind: "no",
-    why: [expect.stringMatching(/^"home" follows team@1, and keeps it.*migration/)],
+    why: [
+      expect.stringMatching(
+        /^"home" follows team@1, and keeps it.*migration.*--preset team@2 --plan$/,
+      ),
+    ],
   });
   expect(await select("team@3", "other")).toMatchObject({ kind: "no" });
   expect(await select("team", "nowhere")).toMatchObject({ kind: "no" });
@@ -320,6 +335,120 @@ test("two servers that select at the same time: the first one counts on both", a
   expect(got.map(({ kind }) => kind).toSorted()).toEqual(["kept", "no"]);
   expect(await one.follows()).toHaveLength(1);
   expect(await two.follows()).toEqual(await one.follows());
+});
+
+test("a project moves to another preset as a whole, and its threads end", async () => {
+  const { select, plan, migrate, ended, place, row, follows } = await makeServer();
+  await select("chat");
+  await row("a");
+  await row("b");
+  await row("c", "rests", 0, "shop");
+
+  expect(await plan("mission")).toEqual({
+    kind: "plan",
+    plan: { project: "home", from: "chat@1", to: "mission@1", ends: 2, open: [] },
+  });
+  expect(await follows()).toEqual(["home chat@1"]);
+  expect(await ended(0)).toBeUndefined();
+
+  expect(await migrate("mission", "chat@1")).toMatchObject({ kind: "done", plan: { ends: 2 } });
+  expect(await follows()).toEqual(["home mission@1"]);
+  expect(await ended(0)).toBe("mission@1");
+  expect(await place()).toMatchObject({ role: { preset: "mission", epoch: 1 } });
+
+  // Back again is one more move. The first threads stay ended, and count no more.
+  await row("d", "rests", 1);
+  expect(await migrate("chat", "mission@1")).toMatchObject({ kind: "done", plan: { ends: 1 } });
+  expect(await ended(1)).toBe("chat@1");
+  expect(await ended(0)).toBe("chat@1");
+  expect(await ended(2)).toBeUndefined();
+});
+
+test.each(["before", "after"])(
+  "a stop %s the write leaves the project on one preset",
+  async (when) => {
+    const papers = makePapers();
+    const { select, migrate, follows } = await makeServer(papers);
+    await select("chat");
+
+    // The answer of the store gets lost.
+    let isCut = true;
+    const book = resource({
+      label: "test.cutBook",
+      depends: { book: papers.book },
+      factory: ({ book }) => ({
+        read: book.read,
+        write: async (paper: Parameters<typeof book.write>[0]) => {
+          if (!isCut || paper.name !== "presets") return book.write(paper);
+          isCut = false;
+          if (when === "after") await book.write(paper);
+          throw new Error("cut");
+        },
+      }),
+    });
+    const cut = await makeServer({ all: papers.all, book });
+    await expect(cut.migrate("mission", "chat@1")).rejects.toThrow("cut");
+
+    // You say it again on another server.
+    const again = await migrate("mission", "chat@1");
+    const was = when === "after" ? '"home" follows mission@1 already.' : undefined;
+    expect(again).toMatchObject(was ? { kind: "no", why: [was] } : { kind: "done" });
+    expect(await follows()).toEqual(["home mission@1"]);
+  },
+);
+
+test("a project does not move while a thread is open", async () => {
+  const { select, plan, migrate, row, follows } = await makeServer();
+  await select("chat");
+  await row("a");
+  await row("b", "needs you");
+  await row("c", "waits");
+
+  expect(await plan("mission")).toMatchObject({
+    plan: {
+      ends: 3,
+      open: expect.arrayContaining([{ id: "b", title: "Old", state: "needs you" }]),
+    },
+  });
+  expect(await migrate("mission", "chat@1")).toEqual({
+    kind: "no",
+    why: expect.arrayContaining(["These threads are not over yet:", "b: needs you", "c: waits"]),
+  });
+  expect(await follows()).toEqual(["home chat@1"]);
+});
+
+test("a move says why not", async () => {
+  const { select, plan, migrate } = await makeServer();
+  const none = 'There is no project "home" that follows a preset.';
+  expect(await plan("chat")).toEqual({ kind: "no", why: [none] });
+
+  await select("chat");
+  const same = '"home" follows chat@1 already.';
+  expect(await plan("chat")).toEqual({ kind: "no", why: [same] });
+  expect(await plan("nothing")).toMatchObject({
+    why: [expect.stringContaining('There is no preset "nothing". There is: chat,')],
+  });
+  expect(await migrate("nothing", "chat@1")).toMatchObject({ kind: "no" });
+
+  // The plan was for another one.
+  expect(await migrate("mission", "chat@2")).toEqual({
+    kind: "no",
+    why: ['"home" does not follow chat@2 any more. Look at a new plan.'],
+  });
+});
+
+test("two servers that move a project at the same time: the first one counts on both", async () => {
+  const papers = makePapers();
+  const [one, two] = [await makeServer(papers), await makeServer(papers)];
+  await one.select("chat");
+  const got = await Promise.all([
+    one.migrate("mission", "chat@1"),
+    two.migrate("project-chat", "chat@1"),
+  ]);
+
+  expect(got.map(({ kind }) => kind).toSorted()).toEqual(["done", "no"]);
+  expect(await two.follows()).toEqual(await one.follows());
+  expect(await one.ended(1)).toBeUndefined();
 });
 
 test.each(["mission", "omp", "pi-subagents"])("the example %s is complete", async (name) => {

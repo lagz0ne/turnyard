@@ -143,6 +143,22 @@ const presets = async (page: Page, press: (name: string) => Promise<void>) => {
   // The project keeps its version.
   await page.getByLabel("All presets").click();
   await mine.getByText("follows team@1").waitFor();
+
+  // Nothing is in it yet, so it can move, and back.
+  const moves = async (preset: string) => {
+    await mine.getByText("Move it to another preset").click();
+    await page.getByLabel("New preset for home").selectOption(preset);
+    await press("Show the plan");
+    await mine.getByText("moves from").waitFor();
+    await look(page, "presets-plan");
+
+    await press(`Move home to ${preset}`);
+    await mine.getByText(`follows ${preset}`).waitFor();
+  };
+  await moves("mission@1");
+  must((await call("project")).includes("home  mission@1"), "the project moved");
+  await call("project", "home", "--preset", "team@1", "--migrate");
+  await mine.getByText("follows team@1").waitFor();
   await page.getByLabel("All threads").click();
 };
 

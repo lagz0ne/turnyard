@@ -407,6 +407,7 @@ drop  ({ thread, task })
 // what an agent may do: section 10
 preset({ save })  // the next version
 select({ project, preset }) // once
+migrate({ project, preset, from })
 ```
 
 ```text
@@ -622,6 +623,8 @@ type Step =
 - **What the preset does not say is not permitted.** Each limit is a number in it. Turnyard adds no right and no number of its own.
 - **A project follows one preset version, and you select it once.** With none, nothing starts in the project.
 - **A newer version changes nothing there.** A change is a migration of the whole project, because its threads and their work belong to the roles.
+- **You see the plan first:** how many threads end, and what must be over before. Then the project moves in one step.
+- **An ended thread stays,** and you can read it. Nobody gives it work. To go on, branch it: the new thread has its files, and the new preset.
 - **You can do all, in each thread.** The limits are for agents. Only you can say yes.
 
 <details><summary>Exact: the preset</summary>
@@ -672,7 +675,10 @@ roles:
 - **Refused when you save,** with the name of the field: a missing or unknown field, an unknown role, tool or agent; a role that nothing starts; a default that nothing uses; a way deeper than `maxDepth`; `giver` for a role that gives no work to this one; `immediate` with only new threads; `maxTotal` below `maxParallel`.
 - **A saved version never changes.** Saving makes the next one: `team@2`.
 - **Selecting** is one step in the book. Two people at the same time: the first one counts, and the other hears it. The records say who did it.
-- A thread keeps the version of its project, and its role. Its children and its branches have the same version.
+- A thread keeps its role, and the version that its project had when it started. Its children have the same version. A branch has the one that the project follows now.
+- **A migration** is one step in the book too. It counts how many times the project moved, and each thread has the count of its start. A lower count means: it ended. So a project can move back to an old version, and the old threads stay ended.
+- It goes only from the version in the plan, and only when each thread of the project rests. A task that comes at the same moment goes to its end, with the old version.
+- A thread of an issue or of Slack ends too. The next comment there hears it.
 - **The same for each preset:** only a person approves. Each text says who wrote it. Each task that was given has one result, and it goes to the giver. A machine with no free place only makes work wait.
 - A project can be stricter with `push`: `ask`, `yes` or `no`. A thread with the mark `outside` stays stricter too.
 - Three presets come with Turnyard: `chat`, `project-chat` and `mission`. You can change them, as your own.
@@ -1081,11 +1087,11 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | 6. Many servers | Lose a server or a database, and no task. |
 | 7. The first size | Run 1,000 turns at once. |
 | 8. Presets | Say in one file which roles a project has, and what each one may do. |
-| 9. Migration | Move a project to another preset. |
+| 9. Migration (built) | Move a project to another preset. |
 | 10. Memory | Let a project remember, beyond one thread. |
 | 11. Topics | Let several agents and people talk about one subject. The topics are the to-do list too. |
 
-Steps 1 to 8 are built.
+Steps 1 to 9 are built.
 
 **A step is done when its tests pass, not when it works once.** The tests stop each part at each point, and look if a task got lost.
 
@@ -1101,7 +1107,7 @@ Steps 1 to 8 are built.
 | 6 | Postgres, NATS, object store, three zones, a collector, updates with no stop. | A server, a copy and the main database go away, and no task is lost. |
 | 7 | The gate alone, limits for each account, load. | 1,000 turns and 5,000 pages for one hour, with one zone gone. |
 | 8 | The form, the check when you save, versions in the book, one selection for each project, roles, rights and limits in `delegate`, immediate words from an agent. | A limit of the preset holds with each cut, and no right exists that no preset names. |
-| 9 | A file that gives each role in use its place in the new preset. Without a place, nothing moves. | A stop in the middle leaves the project on one preset. |
+| 9 | A plan first, with what ends and what is still open. Then one step for the whole project. | A stop in the middle leaves the project on one preset. |
 | 10 | Instructions of a project. Memory banks in the preset, each with a scope, a time and a limit; `remember` and `recall` for a role. Only a person can forget. | A new thread knows what an old one learned. |
 | 11 | Topics in the preset: who may open one, who wakes, what it needs first, and when it is done. | Two agents end a topic without a person, or stop at a limit. |
 

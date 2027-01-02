@@ -71,9 +71,28 @@ export const writtenShape = z.looseObject({
 export type Written = z.infer<typeof writtenShape>;
 
 /** One version of a preset, as in `mission@3`. */
-export const pinShape = z.object({ preset: z.string(), version: z.int() });
+export const pinShape = z.object({
+  preset: z.string(),
+  version: z.int(),
+  /** How many times the project moved to another preset before. So a thread knows if it ended. */
+  epoch: z.optional(z.int()),
+});
 
 export type Pin = z.infer<typeof pinShape>;
+
+/** What a migration of a project does, before it does it. */
+export const planShape = z.object({
+  project: z.string(),
+  /** Such as "chat@1". */
+  from: z.string(),
+  to: z.string(),
+  /** So many threads end. */
+  ends: z.number(),
+  /** These stop it. Each one must be over first. */
+  open: z.array(z.object({ id: z.string(), title: z.string(), state: z.string() })),
+});
+
+export type Plan = z.infer<typeof planShape>;
 
 /** What a thread keeps of its role: all rights and limits, and no long text. A saved version never
  * changes, so this is always the same. */

@@ -26,6 +26,11 @@ export const seatSlot = tag<
   Operation.Handle<Promise<Seat | undefined>, { pin: Pin; role?: string | undefined }>
 >({ label: "harness.seat" });
 
+/** The preset that a project moved to after a thread started. None: the thread goes on. */
+export const endedSlot = tag<
+  Operation.Handle<Promise<string | undefined>, { project: string; epoch: number }>
+>({ label: "harness.ended" });
+
 /** What the agent of a role reads. */
 export const wordsSlot = tag<Operation.Handle<Promise<string>, Pin & { name: string }>>({
   label: "harness.presetWords",
@@ -75,13 +80,28 @@ const fillYoung = operation({
   },
 });
 
+/** Why work cannot go from one to the other: each role belongs to one preset of the project. */
+const notMate = operation({
+  label: "harness.notMate",
+  input: z.object({ other: z.custom<Thread>(), pin: z.custom<Pin>(), role: z.string() }),
+  run: (_, { input: { other, pin, role } }) => {
+    const { name, preset, epoch = 0 } = other.role ?? {};
+    if (epoch !== (pin.epoch ?? 0)) {
+      return `"${other.id}" ended, because the project moved to another preset.`;
+    }
+    return preset === pin.preset && name === role
+      ? undefined
+      : `The role of "${other.id}" is "${name}" of the preset "${preset}".`;
+  },
+});
+
 /** A task for a thread that is there. */
 const fillOld = operation({
   label: "harness.fillOld",
   input: z.object({ thread: z.custom<Thread>(), pin: z.custom<Pin>(), gift: z.custom<Gift>() }),
-  depends: { threads: threadsSlot.required, seated, kindsOf, fillYoung },
+  depends: { threads: threadsSlot.required, seated, notMate, kindsOf, fillYoung },
   run: async (deps, { input: { thread, pin, gift } }): Promise<Filled> => {
-    const { threads, seated, kindsOf, fillYoung } = deps;
+    const { threads, seated, notMate, kindsOf, fillYoung } = deps;
     const had = await threads.load(gift.thread ?? "");
     if (!had) return fillYoung.run({ input: { thread, gift } });
     if (had.gone || had.project !== thread.project) {
@@ -89,10 +109,8 @@ const fillOld = operation({
     }
 
     const other = await seated.run({ input: { thread: had } });
-    const { name, preset } = other.role ?? {};
-    if (preset !== pin.preset || name !== gift.role) {
-      return { wrong: `The role of "${other.id}" is "${name}" of the preset "${preset}".` };
-    }
+    const wrong = notMate.run({ input: { other, pin, role: gift.role } });
+    if (wrong !== undefined) return { wrong };
     const kinds = kindsOf.run({ input: { thread, other } });
     return { gift: { ...gift, agent: other.agent, kinds } };
   },

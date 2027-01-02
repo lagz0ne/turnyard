@@ -10,8 +10,10 @@ import {
   type ThreadView,
 } from "@/page/contract";
 import { blocks, hand, pages } from "@/page/hand";
+import { endedBy } from "@/page/rack";
 import { told } from "@/page/told";
 import { flat } from "@/parts";
+import type { Plan } from "@/presets/shapes";
 import { lineText } from "@/surfaces/line-text";
 import { type Tap, tapShape } from "@/thread/said";
 import type { Body } from "@/thread/shapes";
@@ -30,6 +32,12 @@ const menu = data<boolean>({ label: "seat.menu", initial: false });
 
 /** You answer in your own words, and not with a choice. */
 const own = data<boolean>({ label: "seat.own", initial: false });
+
+/** The project that you want to move to another preset, and the plan for it. */
+const moving = data<{ readonly project: string; readonly plan?: Plan } | null>({
+  label: "seat.moving",
+  initial: null,
+});
 
 /** How a new thread starts. */
 const start = data<Start | null>({ label: "seat.start", initial: null });
@@ -50,6 +58,13 @@ export type Target = {
   readonly id: string;
 };
 
+/** You take a project, then a preset, and then you say yes to the plan. */
+type Step = {
+  readonly project: string;
+  readonly preset?: string;
+  readonly from?: string;
+};
+
 type Act =
   | { readonly kind: "tap"; readonly tap: Tap }
   | { readonly kind: "open"; readonly thread: string }
@@ -57,6 +72,7 @@ type Act =
   | { readonly kind: "how"; readonly how: "next" | "now" }
   | { readonly kind: "start"; readonly start: Start }
   | { readonly kind: "follow"; readonly project: string; readonly preset: string }
+  | { readonly kind: "migrate"; readonly step: Step }
   | { readonly kind: "earlier" };
 
 type Asked = NonNullable<ThreadView["question"]>;
@@ -209,6 +225,36 @@ const follow = operation({
   },
 });
 
+/** One step of the move of a project. The menu stays open for the next one. */
+const migrate = operation({
+  label: "seat.migrate",
+  input: z.custom<Step>(),
+  depends: {
+    moving: moving.controller,
+    menu: menu.controller,
+    why: why.controller,
+    plan: api["preset.plan"],
+    call: api["preset.migrate"],
+  },
+  run: async ({ moving, menu, why, plan, call }, { input: { project, preset, from } }) => {
+    why.set("");
+    if (preset === undefined) {
+      moving.set({ project });
+      return menu.set(true);
+    }
+
+    const got =
+      from === undefined
+        ? await plan.settle({ input: { project, preset } })
+        : await call.settle({ input: { project, preset, from } });
+    if (got.status !== "success") return why.set(NO_ANSWER);
+    if (got.value.kind === "no") return why.set(got.value.why);
+    if (got.value.kind === "done") return moving.set(null);
+    moving.set({ project, plan: got.value.plan });
+    menu.set(true);
+  },
+});
+
 const act = operation({
   label: "seat.act",
   input: z.object({ thread: z.string(), act: z.custom<Act>() }),
@@ -218,6 +264,7 @@ const act = operation({
     round: round.controller,
     say,
     follow,
+    migrate,
     open,
     change: hand.change,
     edit: hand.edit,
@@ -245,6 +292,9 @@ const act = operation({
         return;
       case "follow":
         await deps.follow.run({ input: { project: act.project, preset: act.preset } });
+        return;
+      case "migrate":
+        await deps.migrate.run({ input: act.step });
         return;
       case "earlier":
         deps.earlier.run({ input: { thread } });
@@ -275,8 +325,11 @@ const back = operation({
 
 const toggle = operation({
   label: "seat.toggle",
-  depends: { menu: menu.controller },
-  run: ({ menu }) => menu.update((open) => !open),
+  depends: { menu: menu.controller, moving: moving.controller },
+  run: ({ menu, moving }) => {
+    moving.set(null);
+    menu.update((open) => !open);
+  },
 });
 
 const mark = operation({
@@ -292,6 +345,46 @@ const speak = operation({
   run: ({ own, round }) => {
     own.set(true);
     round.update((n) => n + 1);
+  },
+});
+
+/** The next step of a move: which preset, or your yes to the plan. */
+const stepsOf = operation({
+  label: "seat.stepsOf",
+  input: z.object({
+    moving: z.object({ project: z.string(), plan: z.optional(z.custom<Plan>()) }),
+    presets: z.custom<readonly PresetView[]>(),
+    following: z.custom<readonly Following[]>(),
+  }),
+  run: (_, { input: { moving, presets, following } }): Choice[] => {
+    const { project, plan } = moving;
+    if (!plan) {
+      const now = following.find((one) => one.project === project)?.preset;
+      return presets
+        .map(({ name, version }) => `${name}@${version}`)
+        .filter((preset) => preset !== now)
+        .map((preset) => ({
+          name: `${project} to ${preset}`,
+          note: "See the plan",
+          act: { kind: "migrate", step: { project, preset } },
+        }));
+    }
+
+    const { from, to, ends, open } = plan;
+    if (open.length) {
+      return open.map(({ id, title, state }) => ({
+        name: `Open ${id}`,
+        note: `It must be over first: ${state}, ${title}`,
+        act: { kind: "open", thread: id },
+      }));
+    }
+    return [
+      {
+        name: `Move ${project} from ${from} to ${to}`,
+        note: `Threads that end: ${ends}. You can still read them`,
+        act: { kind: "migrate", step: { project, preset: to, from } },
+      },
+    ];
   },
 });
 
@@ -318,6 +411,17 @@ const startsOf = operation({
         note: "The project, and this agent in place of the one of the preset",
         act: { kind: "start", start } as const,
       })),
+      ...following.flatMap(({ project, preset }) =>
+        preset === undefined
+          ? []
+          : [
+              {
+                name: `Move ${project} to another preset`,
+                note: `It follows ${preset}. You see a plan first`,
+                act: { kind: "migrate", step: { project } } as const,
+              },
+            ],
+      ),
     ];
   },
 });
@@ -409,7 +513,9 @@ export const choices = resource({
     starts: board.starts,
     presets: board.presets,
     following: board.following,
+    moving,
     startsOf,
+    stepsOf,
     runsOf,
     placesOf,
     waitingOf,
@@ -418,7 +524,10 @@ export const choices = resource({
     const starts = deps.starts.get();
     if (config.thread === "") {
       const following = deps.following.get();
-      return deps.startsOf.run({ input: { starts, presets: deps.presets.get(), following } });
+      const presets = deps.presets.get();
+      const { moving } = deps;
+      if (moving) return deps.stepsOf.run({ input: { moving, presets, following } });
+      return deps.startsOf.run({ input: { starts, presets, following } });
     }
     const fresh: Choice = {
       name: "New thread",
@@ -466,7 +575,18 @@ const answerOf = operation({
   },
 });
 
-/** What the box is for now. None: only a choice counts. */
+/** Your next words. A thread that ended takes none. */
+const nextOf = operation({
+  label: "seat.nextOf",
+  input: z.object({ thread: z.string(), isNow: z.boolean(), ended: z.optional(z.string()) }),
+  run: (_, { input: { thread, isNow, ended } }) => {
+    if (ended !== undefined) return undefined;
+    const label = isNow ? "Tell it immediately" : "The next task";
+    return { for: thread, kind: "send", id: "", label } as const;
+  },
+});
+
+/** What the box is for now. None: only a choice counts, or the thread ended. */
 export const target = resource({
   label: "seat.target",
   config: { thread: thread.required },
@@ -476,13 +596,16 @@ export const target = resource({
     editing: hand.editing,
     own,
     answerOf,
+    nextOf,
+    ended: endedBy({ thread }),
   }),
   factory: (
-    { state, draft, editing, own, answerOf },
+    { state, draft, editing, own, answerOf, nextOf, ended },
     { config: { thread } },
   ): Target | undefined => {
-    const send = { for: thread, kind: "send", id: "" } as const;
-    if (thread === "") return { ...send, label: "What do you want done?" };
+    if (thread === "") {
+      return { for: thread, kind: "send", id: "", label: "What do you want done?" };
+    }
 
     const task = editing.get();
     if (task !== null) {
@@ -491,8 +614,8 @@ export const target = resource({
 
     const { question, state: does } = state.get() ?? {};
     if (question) return answerOf.run({ input: { thread, question, own } });
-    const now = does === "runs" && draft.get()?.how === "now";
-    return { ...send, label: now ? "Tell it immediately" : "The next task" };
+    const isNow = does === "runs" && draft.get()?.how === "now";
+    return nextOf.run({ input: { thread, isNow, ended: ended.get() } });
   },
 });
 
@@ -500,14 +623,19 @@ export const target = resource({
 export const head = resource({
   label: "seat.head",
   config: { thread: thread.required },
-  depends: ({ thread }) => ({ state: board.threads.of({ id: thread }) }),
-  factory: ({ state }, { config: { thread } }) => {
+  depends: ({ thread }) => ({
+    state: board.threads.of({ id: thread }),
+    ended: endedBy({ thread }),
+  }),
+  factory: ({ state, ended }, { config: { thread } }) => {
     const now = state.get();
     if (!now) return { title: thread || "New thread", note: "" };
 
     const { title, agent, account, place, parent, waiting } = now;
     const waits = waiting.length ? `${waiting.length} wait: ${waiting[0]?.text}` : undefined;
-    const parts = [now.state, agent, account, place, parent && `for ${parent}`, waits];
+    const to = ended.get();
+    const over = to && `ended when ${now.project} moved to ${to}`;
+    const parts = [now.state, over, agent, account, place, parent && `for ${parent}`, waits];
     return { title, note: parts.filter(Boolean).join(" · ") };
   },
 });

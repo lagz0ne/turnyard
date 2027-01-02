@@ -3,6 +3,7 @@ import { z } from "zod/mini";
 
 import type { Alarm } from "@/alarms/shape";
 import { pausedShape } from "@/pauses";
+import { planShape } from "@/presets/shapes";
 import { rowShape } from "@/stores/slots";
 import { mailboxShape } from "@/surfaces/mailbox";
 import { factShape } from "@/thread/crew";
@@ -35,6 +36,8 @@ export const threadView = z.object({
   rev: z.number(),
   title: z.string(),
   project: z.string(),
+  /** How many times its project had moved to another preset when it started. */
+  epoch: z.number(),
   agent: z.string(),
   /** The account that you chose. None: the first one of its project. */
   account: z.optional(z.string()),
@@ -113,7 +116,12 @@ export type PresetView = z.infer<typeof presetView>;
 export const presets = data<readonly PresetView[]>({ label: "page.presets", initial: [] });
 
 /** A project, and the preset that it follows, such as "chat@1". None: you did not select it yet. */
-export type Following = { readonly project: string; readonly preset?: string | undefined };
+export type Following = {
+  readonly project: string;
+  readonly preset?: string | undefined;
+  /** How many times it moved to another preset. A thread from before the last time ended. */
+  readonly epoch: number;
+};
 
 export const following = data<readonly Following[]>({ label: "page.following", initial: [] });
 
@@ -228,6 +236,19 @@ export const api = rpc({
   /** What a project follows from now on. That happens once. */
   "preset.select": {
     input: z.object({ project: z.string(), preset: z.string() }),
+    output: said,
+  },
+  /** What a migration of a project to this preset does. */
+  "preset.plan": {
+    input: z.object({ project: z.string(), preset: z.string() }),
+    output: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("plan"), plan: planShape }),
+      z.object({ kind: z.literal("no"), why: z.string() }),
+    ]),
+  },
+  /** Does it. `from` and `preset` are those of the plan. */
+  "preset.migrate": {
+    input: z.object({ project: z.string(), preset: z.string(), from: z.string() }),
     output: said,
   },
   /** You are on this page, so your phone need not ring. `gone`: you put it away. */

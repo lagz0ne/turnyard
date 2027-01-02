@@ -28,7 +28,7 @@ import { machines, press, pressed } from "./looks";
 import { LEASE, REPAIR, SAVED, TAKES } from "./numbers";
 import { relayRound } from "./relay";
 import { saidShape } from "./said";
-import { filled, placedSlot, seatSlot, seated, wordsSlot } from "./seats";
+import { endedSlot, filled, placedSlot, seatSlot, seated, wordsSlot } from "./seats";
 import {
   type Body,
   copiesShape,
@@ -241,11 +241,18 @@ const fromOf = operation({
   },
 });
 
-/** A thread that is there keeps its role. */
+/** A thread that is there keeps its role. It ended when its project moved to another preset. */
 const keptStart = operation({
   label: "harness.keptStart",
   input: z.object({ task: newTask, had: z.custom<Thread>() }),
-  run: (_, { input: { task, had } }): Start | No => {
+  depends: { ended: endedSlot.required },
+  run: async ({ ended }, { input: { task, had } }): Promise<Start | No> => {
+    const { project, role } = had;
+    const now = await ended.run({ input: { project, epoch: role?.epoch ?? 0 } });
+    if (now !== undefined) {
+      const why = `"${had.id}" ended when "${project}" moved to ${now}. Start a new thread. To keep its files and what it knows: turnyard branch ${had.id} <new> <words>`;
+      return { kind: "no", why };
+    }
     if (task.role !== undefined) {
       const why = `"${had.id}" has its role, and keeps it. Start a new thread for another one.`;
       return { kind: "no", why };
@@ -887,6 +894,7 @@ export const harness = capsule({
     /** What the presets say about a thread. */
     placed: placedSlot.required,
     seat: seatSlot.required,
+    ended: endedSlot.required,
     words: wordsSlot.required,
     rule: ruleSlot.required,
     /** Can a thread have this account on the machine of the server? */
