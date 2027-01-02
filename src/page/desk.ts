@@ -13,7 +13,9 @@ import type { Alarm } from "@/alarms/shape";
 import { piecesOf, taskOf } from "@/parts";
 import type { Paused } from "@/pauses";
 import type { Following, Kept, Shown } from "@/presets";
+import type { Instructed, Instructions } from "@/presets/instructions";
 import type { Migrated, Planned } from "@/presets/migration";
+import type { MemoryShown, Moves } from "@/presets/shapes";
 import type { Live, Row } from "@/stores/slots";
 import type { Mailbox } from "@/surfaces/mailbox";
 import type { Changed } from "@/thread/change";
@@ -36,6 +38,7 @@ import {
   pickId,
   following,
   presets,
+  type ProjectView,
   type RowView,
   type Said,
   type Start,
@@ -134,13 +137,32 @@ const selectPresetSlot = tag<Op<Promise<Kept>, { project: string; preset: string
 
 const followingSlot = tag<Op<Promise<readonly Following[]>, void>>({ label: "desk.following" });
 
-const plannedSlot = tag<Op<Promise<Planned>, { project: string; preset: string }>>({
-  label: "desk.planned",
-});
+const plannedSlot = tag<
+  Op<Promise<Planned>, { project: string; preset: string; moves?: Moves | undefined }>
+>({ label: "desk.planned" });
 
 const migrateSlot = tag<
-  Op<Promise<Migrated>, { project: string; preset: string; from: string; by: string }>
+  Op<
+    Promise<Migrated>,
+    { project: string; preset: string; from: string; by: string; moves?: Moves | undefined }
+  >
 >({ label: "desk.migrate" });
+
+const memoriesSlot = tag<Op<Promise<readonly MemoryShown[]>, { project: string }>>({
+  label: "desk.memories",
+});
+
+const dropMemorySlot = tag<Op<Promise<boolean>, { project: string; id: number; by: string }>>({
+  label: "desk.dropMemory",
+});
+
+const instructionsSlot = tag<Op<Promise<Instructions | undefined>, { project: string }>>({
+  label: "desk.instructions",
+});
+
+const instructSlot = tag<Op<Promise<Instructed>, { project: string; text: string; by: string }>>({
+  label: "desk.instruct",
+});
 
 const alarmsSlot = tag<Op<Promise<readonly Alarm[]>, void>>({ label: "desk.alarms" });
 
@@ -447,6 +469,36 @@ const migrateProject = operation({
   },
 });
 
+const showProject = operation({
+  label: "desk.showProject",
+  input: api["project.show"].input,
+  depends: { memories: memoriesSlot.required, instructions: instructionsSlot.required },
+  run: async ({ memories, instructions }, { input }): Promise<ProjectView> => {
+    const had = (await instructions.run({ input })) ?? { version: 0, text: "" };
+    return { ...input, ...had, memories: await memories.run({ input }) };
+  },
+});
+
+const instructAgents = operation({
+  label: "desk.instructAgents",
+  input: api["project.instruct"].input,
+  depends: { instruct: instructSlot.required, viewer: viewer.required },
+  run: async ({ instruct, viewer }, { input }): Promise<Said> => {
+    const got = await instruct.run({ input: { ...input, by: viewer.name } });
+    return got.kind === "no" ? { kind: "no", why: got.why } : { kind: "done" };
+  },
+});
+
+const forgetMemory = operation({
+  label: "desk.forgetMemory",
+  input: api["project.forget"].input,
+  depends: { drop: dropMemorySlot.required, viewer: viewer.required },
+  run: async ({ drop, viewer }, { input }): Promise<Said> => {
+    const isGone = await drop.run({ input: { ...input, by: viewer.name } });
+    return isGone ? { kind: "done" } : { kind: "no", why: `There is no memory ${input.id}.` };
+  },
+});
+
 /** The machines and the accounts, with what you paused. */
 const seeYard = operation({
   label: "desk.seeYard",
@@ -605,6 +657,10 @@ export const desk = capsule({
     following: followingSlot.required,
     planned: plannedSlot.required,
     migrate: migrateSlot.required,
+    memories: memoriesSlot.required,
+    dropMemory: dropMemorySlot.required,
+    instructions: instructionsSlot.required,
+    instruct: instructSlot.required,
     issues: withIssues.required,
     chats: withChats.required,
     alarms: alarmsSlot.required,
@@ -630,6 +686,9 @@ export const desk = capsule({
     selectPreset,
     planMigration,
     migrateProject,
+    showProject,
+    instructAgents,
+    forgetMemory,
   },
   hooks: {
     async start({ next, load, run, config }) {

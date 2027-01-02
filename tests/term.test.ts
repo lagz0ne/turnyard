@@ -4,6 +4,7 @@ import { seat } from "@/term/seat";
 import { lineShape } from "@/thread/shapes";
 
 import { makeHouse } from "./house";
+import { CREW } from "./rights";
 import { makeScreen } from "./screen";
 
 // The terminal app and the server, over a real port.
@@ -179,6 +180,22 @@ test("you move a project to another preset, with a plan first", async () => {
   await press("RETURN");
   await sees(/ended when home moved to project-chat@1/);
   await sees(/^(?![^]*The next task)/);
+});
+
+test("memories with no place in the new preset stop the move, and it says what to do", async () => {
+  const { open, line } = await begin({ preset: CREW, follows: "crew" });
+  await line(["send", "a", "keep lessons Tests need Docker.", "--wait"]);
+  const screen = await open({ width: 140 });
+  await screen.sees(/New thread/);
+  await screen.press("ARROW_UP");
+  await screen.press("RETURN");
+  await screen.sees(/home · crew@1/);
+
+  await choose(screen, "Move home to another");
+  await screen.sees(/home to chat@1/);
+  await screen.press("RETURN");
+  await screen.sees(/Memories need a place: lessons/);
+  await screen.sees(/turnyard project home --preset chat@1 --plan/);
 });
 
 test("the tasks that wait: change one, move it up, drop it, then stop", async () => {

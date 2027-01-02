@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { begin, closeAll, git, makeRepo, slow } from "./coder";
+import { CREW } from "./rights";
 
 // What the model gets, and what it costs: skills, the cache, a long context, a lost session.
 
@@ -35,19 +36,56 @@ test("the text of its role is in the system prompt of each session", slow, async
   const heard = () => allOf(model.asked.at(-1)?.system);
 
   expect(await house.line(["send", "a", "script: say One", "--wait"])).toMatchObject({ code: 0 });
-  expect(heard()).toContain("You are the project chat.");
+  expect(heard()).toContain("You are the coordinator of this project.");
+  // Claude Code has a memory of its own, which no other thread could read.
+  expect(heard()).not.toContain("persistent file-based memory");
   await rm(join(house.home, "agents/a/.claude/projects"), { recursive: true });
   expect(await send("a", "say Two")).toMatchObject({ code: 0 });
   expect(model.heard()).toContain("your session is lost");
-  expect(heard()).toContain("You are the project chat.");
+  expect(heard()).toContain("You are the coordinator of this project.");
 
   // A branch has the same role, and a thread with another role knows nothing of it.
   const made = await house.line(["branch", "a", "b", "script: say Three", "--wait"]);
   expect(made.code).toBe(0);
-  expect(heard()).toContain("You are the project chat.");
+  expect(heard()).toContain("You are the coordinator of this project.");
   await house.line(["send", "c", "say Four", "--role", "worker", "--wait"]);
-  expect(heard()).not.toContain("You are the project chat.");
+  expect(heard()).not.toContain("You are the coordinator of this project.");
 });
+
+test(
+  "a later agent starts with the memory of its project, and with what you wrote",
+  slow,
+  async () => {
+    const { model, house, send } = await begin({ preset: CREW, follows: "crew" });
+    const first = () => allOf(model.asked.at(-1)?.messages);
+    const file = join(house.home, "told.md");
+    await writeFile(file, "Use bun.");
+    await house.line(["project", "home", "--instructions", file]);
+
+    const fact = { bank: "lessons", text: "Tests need Docker", supersedes: [] };
+    const one = await send("a", `use remember ${JSON.stringify(fact)}; say One`);
+    expect(one).toMatchObject({ code: 0 });
+    expect(allOf(model.asked[0]?.messages)).not.toContain("The memory of this project");
+    expect(allOf(model.asked[0]?.system)).toContain("Use bun.");
+
+    await send("b", "say Two");
+    expect(first()).toContain("1 · lessons · ");
+    expect(first()).toContain("Tests need Docker");
+
+    // The same session does not read it again, and keeps your words.
+    await writeFile(file, "Use pnpm.");
+    await house.line(["project", "home", "--instructions", file]);
+    await send("b", "say Three");
+    expect(first().split("The memory of this project")).toHaveLength(2);
+    expect(allOf(model.asked.at(-1)?.system)).toContain("Use bun.");
+
+    // A branch has the new ones, so it starts a new session, with the past as text.
+    await house.line(["branch", "b", "c", "script: say Four", "--wait"]);
+    expect(allOf(model.asked.at(-1)?.system)).toContain("Use pnpm.");
+    expect(first()).toContain("your session is lost");
+    expect(first()).toContain("Tests need Docker");
+  },
+);
 
 test("a run shows its tokens, with those of its helpers", slow, async () => {
   const { send } = await begin();

@@ -5,7 +5,7 @@ import { z } from "zod/mini";
 
 import type { Line } from "@/thread/shapes";
 
-import { memoryOf, newsOf, noteOf } from "./words";
+import { newsOf, noteOf } from "./words";
 
 // What an agent did not hear yet. Each word has an id that goes into its session, so that a program
 // that starts again hears it once.
@@ -67,10 +67,10 @@ export const missed = operation({
     lines: z.custom<readonly Line[]>(),
     /** The ids of what its session has already. */
     known: z.custom<ReadonlySet<string>>(),
-    /** What the thread had before, for a session that knows nothing of it. */
+    /** What a session that knows nothing reads first. */
     past: z.string(),
   }),
-  depends: { wordsIn, memoryOf, newsOf },
+  depends: { wordsIn, newsOf },
   run: (deps, { input: { thread, lines, known, past }, random }): Words => {
     const all = deps.wordsIn.run({ input: { thread, lines } });
     const words = new Map(all.filter(([id]) => !known.has(id)));
@@ -84,7 +84,7 @@ export const missed = operation({
       return new Map([[random.uuid(), `${stopped} Look at what is done, and go on.`]]);
     }
 
-    if (past) words.set(first[0], `${deps.memoryOf.run({ input: { past } })}${first[1]}`);
+    words.set(first[0], `${past}${first[1]}`);
     return words;
   },
 });

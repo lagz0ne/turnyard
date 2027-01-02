@@ -370,7 +370,17 @@ const stepsOf = operation({
         }));
     }
 
-    const { from, to, ends, open } = plan;
+    const { from, to, ends, open, memory } = plan;
+    const homeless = memory.filter((one) => one.to === undefined).map((one) => one.from);
+    if (homeless.length) {
+      return [
+        {
+          name: `Memories need a place: ${homeless.join(", ")}`,
+          note: `Give them one on the page, or with: turnyard project ${project} --preset ${to} --plan`,
+          act: { kind: "migrate", step: { project, preset: to } },
+        },
+      ];
+    }
     if (open.length) {
       return open.map(({ id, title, state }) => ({
         name: `Open ${id}`,

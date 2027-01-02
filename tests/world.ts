@@ -10,6 +10,7 @@ import { wishes } from "@/host/wishes";
 import { numbers } from "@/numbers";
 import type { Sums } from "@/numbers/shape";
 import { type Paused, pauses } from "@/pauses";
+import type { Recall } from "@/presets/shapes";
 import { records } from "@/records";
 import { restore } from "@/restore";
 import { lastRestore } from "@/restore/last";
@@ -324,6 +325,11 @@ export const makeWorld = async (
       input: z.object({ thread: z.string() }),
       run: (_, { input }) => wire(({ scope, core }) => scope.run(core.words, { input })),
     });
+    const recall = operation({
+      label: "far.recall",
+      input: z.custom<{ thread: string; ask: Recall }>(),
+      run: (_, { input }) => wire(({ scope, core }) => scope.run(core.recall, { input })),
+    });
     const live = operation({
       label: "far.live",
       input: z.custom<OpInput<"grow">>(),
@@ -337,6 +343,7 @@ export const makeWorld = async (
       places,
       ...made,
       words,
+      recall,
       next,
       wait,
       read,
@@ -491,6 +498,7 @@ export const makeWorld = async (
       seat: kinds.seatOf,
       ended: kinds.ended,
       words: kinds.wordsFor,
+      memory: kinds.recall,
       rule: ruled,
       choose,
       server: "here",
@@ -502,6 +510,7 @@ export const makeWorld = async (
       places,
       ...made,
       words: core.words,
+      recall: core.recall,
       next: core.next,
       wait: core.wait,
       read: core.read,

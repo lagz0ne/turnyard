@@ -90,6 +90,7 @@ const makeCore = async () => {
     seat: kinds.seatOf,
     ended: kinds.ended,
     words: kinds.wordsFor,
+    memory: kinds.recall,
     rule: operation({
       label: "test.rule",
       input: z.custom<{ project: string; call: string }>(),

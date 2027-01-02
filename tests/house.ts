@@ -53,6 +53,7 @@ import { days } from "@/numbers/days";
 import { page } from "@/page";
 import { desk } from "@/page/desk";
 import { pauses } from "@/pauses";
+import type { Recall } from "@/presets/shapes";
 import { records } from "@/records";
 import { acts } from "@/restore/acts";
 import { lastRestore } from "@/restore/last";
@@ -386,7 +387,6 @@ export const makeHouse = async (
     notes,
   } = await makeStores(options.home, options.among);
   const outside = push({ file: join(home, "pushes.jsonl") });
-  const player = script({ pace: options.pace ?? 0 });
   const mine = makeGuests(options.guests, options.loop);
   const work = projects({ all: { home: projectOf(options) } });
   /** The machine of the server has the name "box" here. */
@@ -484,6 +484,7 @@ export const makeHouse = async (
     seat: kinds.seatOf,
     ended: kinds.ended,
     words: kinds.wordsFor,
+    memory: kinds.recall,
     rule: work.rule,
     choose: payer.choose,
     pauses: held.now,
@@ -492,6 +493,7 @@ export const makeHouse = async (
     server: name,
     count: counts.count,
   });
+  const player = script({ pace: options.pace ?? 0, recall: core.recall });
   const own = tools({
     wish: wanted.tell,
     asks: wanted.asksOf,
@@ -500,6 +502,7 @@ export const makeHouse = async (
     read: core.read,
     offer: others.offer,
     later: core.later,
+    recall: core.recall,
     talk: shared.talk,
     use: others.use,
   });
@@ -610,6 +613,7 @@ export const makeHouse = async (
     check: inside.check,
     listen: wanted.listen,
     words: core.words,
+    recall: core.recall,
     next: core.next,
     wait: core.wait,
     read: core.read,
@@ -716,6 +720,10 @@ export const makeHouse = async (
     following: kinds.following,
     planned: kinds.planned,
     migrate: kinds.migrate,
+    memories: kinds.memories,
+    dropMemory: kinds.forget,
+    instructions: kinds.instructions,
+    instruct: kinds.instruct,
     alarms: wrong.all,
     machines: core.machines,
     press: core.press,
@@ -748,6 +756,9 @@ export const makeHouse = async (
         "preset.select": table.selectPreset,
         "preset.plan": table.planMigration,
         "preset.migrate": table.migrateProject,
+        "project.show": table.showProject,
+        "project.instruct": table.instructAgents,
+        "project.forget": table.forgetMemory,
         "phone.here": ringer.here,
         "phone.key": ringer.key,
         "phone.want": table.want,
@@ -813,6 +824,10 @@ export const makeHouse = async (
     following: kinds.following,
     planned: kinds.planned,
     migrate: kinds.migrate,
+    memories: kinds.memories,
+    dropMemory: kinds.forget,
+    instructions: kinds.instructions,
+    instruct: kinds.instruct,
     addHost: crew.invite,
     removeHost: crew.remove,
     invite: doors.invite,
@@ -857,6 +872,7 @@ export const makeHouse = async (
     gone: core.gone,
     offer: others.offer,
     later: core.later,
+    recall: core.recall,
     use: others.use,
     git: gitDoor.serve,
     findPack: shed.find,
@@ -1051,6 +1067,10 @@ export const makeHouse = async (
     home,
     /** The files of deleted threads go now. */
     clear: () => scope.run(cleaner.round),
+    /** What an agent does with the tools `remember` and `recall`. */
+    recall: (thread: string, ask: Recall) => scope.run(core.recall, { input: { thread, ask } }),
+    /** One more preset. */
+    preset: (text: string) => scope.run(kinds.save, { input: { text, by: "you" } }),
     pack: () => scope.run(packing.round),
     /** All rows of the trace files. */
     traces: async () => {

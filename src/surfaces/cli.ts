@@ -9,7 +9,7 @@ import { z } from "zod/mini";
 import { alarmShape } from "@/alarms/shape";
 import { sumsShape } from "@/numbers/shape";
 import { upTo } from "@/numbers/sums";
-import { planShape } from "@/presets/shapes";
+import { ARCHIVE, memoryShown, planShape } from "@/presets/shapes";
 import { recordShape } from "@/records/shape";
 import { rowShape } from "@/stores/slots";
 import { factShape } from "@/thread/crew";
@@ -76,10 +76,14 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
   turnyard preset show <name>          its text; "mission@2" is its second version
   turnyard preset save <file>          the text of this file is its next version
   turnyard project                     which preset does each project follow?
+  turnyard project <name>              what did agents keep there, and what did you write for them?
+      --instructions <file>  each thread that starts from now on reads this text first
+      --forget <id>          the words of this memory go, for good
   turnyard project <name> --preset <name>
                                        select it, once: with none, nothing starts there
       --plan       another one is a migration: what does it do?
       --migrate    do it: the threads of the project end, and new ones follow the new preset
+      --move <place>=<place>,...  where memories go that have no place there, or "archive"
   turnyard pause                       no new work starts; what works now goes to its end
       --on <machine>  --account <account>  only the new work there, or with this account
   turnyard resume                      new work starts again, with the same flags
@@ -1205,11 +1209,47 @@ const selectPreset = operation({
   },
 });
 
+/** Where the memories go, in words. */
+const memoryText = operation({
+  label: "cli.memoryText",
+  input: planShape,
+  run: (_, { input: { memory, places, look } }) => {
+    const lines = memory.map(({ from, count, to }) => {
+      if (to === undefined) return `  ${from}  ${count}  needs a place`;
+      return `  ${from}  ${count}  ${to === from ? "stays" : `goes to ${to}`}`;
+    });
+    const isHomeless = memory.some(({ to }) => to === undefined);
+    return [
+      ...(lines.length ? ["Memories:", ...lines] : []),
+      ...(isHomeless ? [`Places: ${[...places, ARCHIVE].join(", ")}`] : []),
+      ...(look.length ? ["These name a role that is gone. They stay:"] : []),
+      ...look.map(({ id, text }) => `  ${id}  ${text.split("\n")[0]}`),
+    ];
+  },
+});
+
+/** The command that does what the plan says. Or the one that gives each memory a place first. */
+const nextCommand = operation({
+  label: "cli.nextCommand",
+  input: planShape,
+  run: (_, { input: { project, to: preset, memory } }) => {
+    const moves = memory
+      .filter(({ from, to }) => to !== from)
+      .map(({ from, to = "<place>" }) => `${from}=${to}`);
+    const isHomeless = memory.some(({ to }) => to === undefined);
+    const move = moves.length ? ` --move ${moves.join(",")}` : "";
+    return isHomeless
+      ? `Give each memory a place: turnyard project ${project} --preset ${preset}${move} --plan`
+      : `To do it: turnyard project ${project} --preset ${preset}${move} --migrate`;
+  },
+});
+
 /** A plan in words. */
 const planText = operation({
   label: "cli.planText",
   input: z.object({ plan: planShape, isDone: z.boolean() }),
-  run: (_, { input: { plan, isDone } }): string => {
+  depends: { memoryText, nextCommand },
+  run: ({ memoryText, nextCommand }, { input: { plan, isDone } }): string => {
     const { project, from, to, ends, open } = plan;
     if (open.length) {
       const all = open.map(({ id, title, state }) => `  ${id}  ${state}  ${title}`);
@@ -1217,9 +1257,12 @@ const planText = operation({
     }
 
     const threads = ends === 1 ? "1 thread" : `${ends} threads`;
-    return isDone
-      ? `${project} moved from ${from} to ${to}. ${threads} ended.`
-      : `${project}: from ${from} to ${to}. ${threads} will end. You can read them, and branch them to go on.\nTo do it: turnyard project ${project} --preset ${to} --migrate`;
+    if (isDone) return `${project} moved from ${from} to ${to}. ${threads} ended.`;
+    return [
+      `${project}: from ${from} to ${to}. ${threads} will end. You can read them, and branch them to go on.`,
+      ...memoryText.run({ input: plan }),
+      nextCommand.run({ input: plan }),
+    ].join("\n");
   },
 });
 
@@ -1231,12 +1274,19 @@ const migrateProject = operation({
   run: async (deps, { input: { words, preset } }) => {
     const { call, pathOf, by, planText, print } = deps;
     const path = pathOf.run({ input: { parts: ["projects", words.args[0] ?? "", "migration"] } });
-    const asks = { path: `${path}?preset=${encodeURIComponent(preset)}` };
+    const { move = "" } = z.object({ move: flag }).parse(words.flags);
+    const ask = new URLSearchParams({ preset });
+    for (const one of move.split(",").filter(Boolean)) ask.append("move", one);
+    const asks = { path: `${path}?${ask}` };
     let plan = planShape.parse(await (await call.run({ input: asks })).json());
 
     const isDone = words.flags.migrate === true;
     if (isDone) {
-      const body = { preset: plan.to, from: plan.from, by };
+      // The plan says each place, also those that you named.
+      const moves = Object.fromEntries(
+        plan.memory.flatMap(({ from, to }) => (to === undefined ? [] : [[from, to]])),
+      );
+      const body = { preset: plan.to, from: plan.from, moves, by };
       const sent = { method: "POST", path, body };
       plan = planShape.parse(await (await call.run({ input: sent })).json());
     }
@@ -1247,26 +1297,116 @@ const migrateProject = operation({
   },
 });
 
-const project = operation({
-  label: "cli.project",
+const memoriesShape = z.object({ memories: z.array(memoryShown) });
+
+const instructionsShape = z.object({ version: z.number(), text: z.string() });
+
+/** What agents keep for a project, and what you wrote for them. */
+const showProject = operation({
+  label: "cli.showProject",
+  input: words,
+  depends: { call, pathOf, print },
+  run: async ({ call, pathOf, print }, { input: { args, flags } }) => {
+    const [project = ""] = args;
+    const read = async (what: string) => {
+      const path = pathOf.run({ input: { parts: ["projects", project, what] } });
+      return (await call.run({ input: { path } })).json();
+    };
+    const instructions = instructionsShape.parse(await read("instructions"));
+    const { memories } = memoriesShape.parse(await read("memory"));
+
+    const { version, text } = instructions;
+    const kept = memories.map(
+      ({ id, place, state, text, thread }) =>
+        `  ${id}  ${place}  ${state}  from ${thread}\n      ${text.replaceAll("\n", "\n      ")}`,
+    );
+    const lines = [
+      text ? `Instructions, version ${version}:` : "You wrote no instructions yet.",
+      ...(text ? [`  ${text.trimEnd().replaceAll("\n", "\n  ")}`] : []),
+      kept.length ? "Memories:" : "Agents kept nothing yet.",
+      ...kept,
+    ];
+    const all = JSON.stringify({ project, instructions, memories });
+    print.run({ input: { text: flags.json ? all : lines.join("\n") } });
+    return 0;
+  },
+});
+
+/** You write the instructions of a project new. */
+const instructAgents = operation({
+  label: "cli.instructAgents",
+  input: z.object({ words, file: z.string() }),
+  depends: { call, pathOf, by, print },
+  run: async ({ call, pathOf, by, print }, { input: { words, file } }) => {
+    const text = await readFile(file, "utf8").catch(() => undefined);
+    if (text === undefined) throw new Refused(`There is no file "${file}".`);
+
+    const [project = ""] = words.args;
+    const path = pathOf.run({ input: { parts: ["projects", project, "instructions"] } });
+    const sent = { method: "PUT", path, body: { text, by } };
+    const got = z
+      .object({ version: z.number(), isNew: z.boolean() })
+      .parse(await (await call.run({ input: sent })).json());
+
+    const said = got.isNew ? "Saved" : "It is there already";
+    const line = `${said}: version ${got.version}. Each thread of ${project} that starts from now on reads it.`;
+    print.run({ input: { text: words.flags.json ? JSON.stringify(got) : line } });
+    return 0;
+  },
+});
+
+/** The words of a memory go. */
+const forgetMemory = operation({
+  label: "cli.forgetMemory",
+  input: z.object({ words, id: z.string() }),
+  depends: { call, pathOf, by, print },
+  run: async ({ call, pathOf, by, print }, { input: { words, id } }) => {
+    const [project = ""] = words.args;
+    const path = pathOf.run({ input: { parts: ["projects", project, "memory", id] } });
+    const asks = { method: "DELETE", path: `${path}?${new URLSearchParams({ by })}` };
+    await call.run({ input: asks });
+
+    const line = `The words of memory ${id} are gone.`;
+    print.run({ input: { text: words.flags.json ? "{}" : line } });
+    return 0;
+  },
+});
+
+const projectFlags = z.object({ preset: flag, instructions: flag, forget: flag });
+
+/** What you do with one project. */
+const oneProject = operation({
+  label: "cli.oneProject",
   input: words,
   depends: {
-    note: stderr.required,
-    list: listProjects,
+    show: showProject,
+    instruct: instructAgents,
+    forget: forgetMemory,
     select: selectPreset,
     migrate: migrateProject,
   },
-  run: async ({ note, list, select, migrate }, { input }): Promise<number> => {
-    const { preset, ...flags } = z
-      .object({ preset: flag, plan: z.optional(z.boolean()), migrate: z.optional(z.boolean()) })
-      .parse(input.flags);
-    const isNamed = input.args.length > 0;
-    if (!isNamed && preset === undefined) return list.run({ input });
-    if (isNamed && preset !== undefined) {
-      const isMove = flags.plan ?? flags.migrate ?? false;
-      if (isMove) return migrate.run({ input: { words: input, preset } });
-      return select.run({ input: { words: input, preset } });
+  run: ({ show, instruct, forget, select, migrate }, { input }): Promise<number> => {
+    const { preset, instructions, forget: id } = projectFlags.parse(input.flags);
+    const isMove = [input.flags.plan, input.flags.migrate].includes(true);
+
+    if (instructions !== undefined) {
+      return instruct.run({ input: { words: input, file: instructions } });
     }
+    if (id !== undefined) return forget.run({ input: { words: input, id } });
+    if (preset === undefined) return show.run({ input });
+    if (isMove) return migrate.run({ input: { words: input, preset } });
+    return select.run({ input: { words: input, preset } });
+  },
+});
+
+const project = operation({
+  label: "cli.project",
+  input: words,
+  depends: { note: stderr.required, list: listProjects, one: oneProject },
+  run: async ({ note, list, one }, { input }): Promise<number> => {
+    if (input.args.length) return one.run({ input });
+    const isMore = Object.values(projectFlags.parse(input.flags)).some(Boolean);
+    if (!isMore) return list.run({ input });
 
     note.write(help);
     return 2;
@@ -1531,7 +1671,18 @@ const commands = {
   },
   read: { least: 1, options: { after: text, follow: yes, json } },
   preset: { least: 0, options: { json } },
-  project: { least: 0, options: { preset: text, plan: yes, migrate: yes, json } },
+  project: {
+    least: 0,
+    options: {
+      preset: text,
+      plan: yes,
+      migrate: yes,
+      move: text,
+      instructions: text,
+      forget: text,
+      json,
+    },
+  },
   pause: { least: 0, options: { on: text, account: text, json } },
   resume: { least: 0, options: { on: text, account: text, json } },
   stop: { least: 1, options: { all: yes, json } },

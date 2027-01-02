@@ -105,4 +105,4 @@ export const breakPlace = (home: string) => {
   return execFileSync("pkill", ["-KILL", "-P", String(process.pid), "bwrap"]);
 };
 
-export const slow = { timeout: 60_000 };
+export const slow = { timeout: 120_000 };

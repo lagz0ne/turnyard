@@ -133,7 +133,6 @@ await run(async ({ env, stdout, signal }) => {
     },
   });
   const outside = push({ file: join(home, "pushes.jsonl") });
-  const player = script({ pace: 40 });
   const wrote = await readFile(join(home, "turnyard.json"), "utf8").catch(() => '{"projects":{}}');
   const settings = settingsShape.safeParse(JSON.parse(wrote));
   if (!settings.success) throw new Error(`turnyard.json: ${z.prettifyError(settings.error)}`);
@@ -251,6 +250,7 @@ await run(async ({ env, stdout, signal }) => {
     seat: kinds.seatOf,
     ended: kinds.ended,
     words: kinds.wordsFor,
+    memory: kinds.recall,
     rule: work.rule,
     choose: payer.choose,
     pauses: held.now,
@@ -259,6 +259,7 @@ await run(async ({ env, stdout, signal }) => {
     server: name,
     count: counts.count,
   });
+  const player = script({ pace: 40, recall: core.recall });
   const own = tools({
     wish: wanted.tell,
     asks: wanted.asksOf,
@@ -267,6 +268,7 @@ await run(async ({ env, stdout, signal }) => {
     read: core.read,
     offer: others.offer,
     later: core.later,
+    recall: core.recall,
     talk: shared.talk,
     use: others.use,
   });
@@ -376,6 +378,7 @@ await run(async ({ env, stdout, signal }) => {
     check: inside.check,
     listen: wanted.listen,
     words: core.words,
+    recall: core.recall,
     next: core.next,
     wait: core.wait,
     read: core.read,
@@ -506,6 +509,10 @@ await run(async ({ env, stdout, signal }) => {
     following: kinds.following,
     planned: kinds.planned,
     migrate: kinds.migrate,
+    memories: kinds.memories,
+    dropMemory: kinds.forget,
+    instructions: kinds.instructions,
+    instruct: kinds.instruct,
     alarms: wrong.all,
     machines: core.machines,
     press: core.press,
@@ -540,6 +547,9 @@ await run(async ({ env, stdout, signal }) => {
         "preset.select": table.selectPreset,
         "preset.plan": table.planMigration,
         "preset.migrate": table.migrateProject,
+        "project.show": table.showProject,
+        "project.instruct": table.instructAgents,
+        "project.forget": table.forgetMemory,
         "phone.here": ringer.here,
         "phone.key": ringer.key,
         "phone.want": table.want,
@@ -605,6 +615,10 @@ await run(async ({ env, stdout, signal }) => {
     following: kinds.following,
     planned: kinds.planned,
     migrate: kinds.migrate,
+    memories: kinds.memories,
+    dropMemory: kinds.forget,
+    instructions: kinds.instructions,
+    instruct: kinds.instruct,
     addHost: crew.invite,
     removeHost: crew.remove,
     invite: doors.invite,
@@ -649,6 +663,7 @@ await run(async ({ env, stdout, signal }) => {
     gone: core.gone,
     offer: others.offer,
     later: core.later,
+    recall: core.recall,
     use: others.use,
     git: gitDoor.serve,
     findPack: shed.find,

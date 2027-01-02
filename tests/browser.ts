@@ -6,7 +6,7 @@ import { createServer } from "node:tls";
 
 import { chromium, type Page } from "playwright-core";
 
-import { TEAM } from "./rights";
+import { CREW, TEAM } from "./rights";
 
 // Uses the page of a program file as you would, on a screen as wide as a phone:
 // `bun tests/browser.ts dist/turnyard [folder for pictures]`. The server dies in the middle.
@@ -31,6 +31,7 @@ const env = {
 const projects = {
   home: { accounts: ["work"] },
   shop: { accounts: ["work", "own"], machines: ["here", "desk"] },
+  lab: { accounts: ["work"] },
 };
 
 await Bun.write(join(home, "turnyard.json"), JSON.stringify({ projects }));
@@ -160,6 +161,46 @@ const presets = async (page: Page, press: (name: string) => Promise<void>) => {
   await call("project", "home", "--preset", "team@1", "--migrate");
   await mine.getByText("follows team@1").waitFor();
   await page.getByLabel("All threads").click();
+};
+
+/** You tell each agent of a project something, see what they kept, and take it along to another preset. */
+const memories = async (page: Page, press: (name: string) => Promise<void>) => {
+  await Bun.write(join(home, "crew.yaml"), CREW);
+  await call("preset", "save", join(home, "crew.yaml"));
+  await call("project", "lab", "--preset", "crew");
+  const kept = "keep lessons The tests need Docker.; keep notes The store is in src/stores.";
+  await call("send", "first", kept, "--project", "lab", "--wait");
+
+  await page.goto(`${url}/project/lab`);
+  await page.getByText("The tests need Docker.", { exact: true }).waitFor();
+  const text = page.getByLabel("Instructions for each agent of the project");
+  await text.fill("Use bun, and never npm.");
+  await press("Save as version 1");
+  await page.getByText("version 1", { exact: true }).waitFor();
+  await page.getByText("Delete", { exact: true }).first().click();
+  await look(page, "project");
+  must((await call("project", "lab")).includes("never npm"), "the command shows the text");
+
+  await page.getByLabel("All projects").click();
+  const lab = page.getByRole("region", { name: "Project lab" });
+  await lab.getByText("Move it to another preset").click();
+  await page.getByLabel("New preset for lab").selectOption("mission@1");
+  await press("Show the plan");
+  await lab.getByText("What agents kept goes with it:").waitFor();
+  await page.getByLabel("lessons").selectOption("decided");
+  await page.getByLabel("notes/builder").selectOption("archive");
+  await look(page, "project-moves");
+  await press("Move lab to mission@1");
+  await lab.getByText("follows mission@1").waitFor();
+
+  await lab.getByRole("link", { name: "Open" }).click();
+  const decided = page.getByRole("region", { name: "decided" });
+  await decided.getByText("The tests need Docker.", { exact: true }).waitFor();
+  await decided.getByText("Delete", { exact: true }).click();
+  await press("Delete memory 1 for good");
+  await page.getByText("The tests need Docker.", { exact: true }).waitFor({ state: "detached" });
+  await look(page, "project-after");
+  await page.goto(url);
 };
 
 /** You delete a thread that rests, and it is not in the list any more. */
@@ -485,6 +526,7 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   await family(page, press);
   await drawn(page, press);
   await planned(page);
+  await memories(page, press);
   await deleted(page, press);
 };
 

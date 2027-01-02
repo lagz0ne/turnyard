@@ -181,7 +181,10 @@ test("it says why it does not do something", async () => {
 
   const asked = await says("home: ask How?");
   await expect.poll(() => slack.told(asked.root).at(-1)?.text).toContain("How?");
-  expect((await says("answer:", {}, asked.root)).text).toBe("An answer needs words.");
+  // The message is there a moment before the server knows its place.
+  await expect
+    .poll(async () => (await says("answer:", {}, asked.root)).text)
+    .toBe("An answer needs words.");
   await slack.write("U1", "answer: slowly", { thread: asked.root });
   await expect.poll(() => slack.told(asked.root).at(-1)?.text).toContain("slowly");
 });

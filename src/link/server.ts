@@ -5,6 +5,7 @@ import { z } from "zod/mini";
 import type { Projects } from "@/host/projects";
 import type { Offer, Used } from "@/mediator/shapes";
 import { countSlot, type Sums } from "@/numbers/shape";
+import type { Recall, Recalled } from "@/presets/shapes";
 import type { Row } from "@/stores/slots";
 import type { Fact } from "@/thread/crew";
 import type { Gone } from "@/thread/gone";
@@ -57,6 +58,10 @@ const saysSlot = tag<Op<Promise<HostHears>, { thread: string; host: string; says
 const growSlot = tag<Op<Promise<void>, { all: Grown[] }>>({ label: "link.grow" });
 
 const laterSlot = tag<Op<Promise<string | undefined>, Later>>({ label: "link.later" });
+
+const recallSlot = tag<Op<Promise<Recalled>, { thread: string; ask: Recall }>>({
+  label: "link.recall",
+});
 
 const worksOnSlot = tag<Op<Promise<readonly string[]>, { host: string }>>({
   label: "link.worksOn",
@@ -319,6 +324,19 @@ const later = operation({
   },
 });
 
+/** An agent there reads or writes the memory of its project. */
+const recall = operation({
+  label: "link.callRecall",
+  input: asked,
+  depends: { worksOn: worksOnSlot.required, recall: recallSlot.required },
+  run: async ({ worksOn, recall }, { input: { host, body } }) => {
+    const input = asks.recall.parse(body);
+    const here = await worksOn.run({ input: { host } });
+    const no: Recalled = { text: "This machine does not work on this thread.", good: false };
+    return Response.json(here.includes(input.thread) ? await recall.run({ input }) : no);
+  },
+});
+
 const use = operation({
   label: "link.callUse",
   input: asked,
@@ -346,6 +364,7 @@ const calls: Readonly<Record<Call, Op<Promise<Response>, Asked>>> = {
   offer,
   gone,
   later,
+  recall,
   use,
 };
 
@@ -503,6 +522,7 @@ export const linkServer = capsule({
     offer: offerSlot.required,
     gone: goneSlot.required,
     later: laterSlot.required,
+    recall: recallSlot.required,
     use: useSlot.required,
     git: gitSlot.required,
     /** The packed bases. */

@@ -4,11 +4,47 @@ import { ArrowLeft } from "lucide-react";
 
 import { board, type Following } from "@/page/contract";
 import { rack } from "@/page/rack";
-import type { Plan } from "@/presets/shapes";
+import { ARCHIVE, type Plan } from "@/presets/shapes";
 
 import { Why } from "./parts";
 
 // The presets: how agents work, and what they may do. All of it stands in the text.
+
+/** Where the memories of each place go. Those with no place of the same name need one from you. */
+function Places({ plan }: { plan: Plan }) {
+  const { memory, places, look } = plan;
+  if (!memory.length) return null;
+  return (
+    <>
+      <p>What agents kept goes with it:</p>
+      {memory.map(({ from, count, to }) => (
+        <label key={from} className="goes">
+          <span>
+            {from} <small>{count}</small>
+          </span>
+          <select name={from} required defaultValue={to ?? ""}>
+            <option value="" disabled>
+              Choose a place
+            </option>
+            {[...places, ARCHIVE].map((place) => (
+              <option key={place}>{place}</option>
+            ))}
+          </select>
+        </label>
+      ))}
+      {look.length ? (
+        <>
+          <p>These name a role that is gone. Look if they are still right:</p>
+          <ul>
+            {look.map(({ id, text }) => (
+              <li key={id}>{text}</li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </>
+  );
+}
 
 /** What a migration does, and the button that does it. */
 function Steps({ plan }: { plan: Plan }) {
@@ -32,20 +68,26 @@ function Steps({ plan }: { plan: Plan }) {
     );
   }
   return (
-    <>
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const all = new FormData(event.currentTarget);
+        const moves = Object.fromEntries(
+          plan.memory.map((one) => [one.from, String(all.get(one.from) ?? "")]),
+        );
+        migrate.run({ input: { project, from, preset: to, moves } });
+      }}
+    >
       <p>
         {project} moves from {from} to {to}. {ends === 1 ? "1 thread ends" : `${ends} threads end`}:
-        you can read them, and nobody can write there. New threads follow {to}.
+        you can still read there, and nobody can write. New threads follow {to}.
       </p>
-      <button
-        type="button"
-        disabled={migrate.isPending}
-        onClick={() => migrate.run({ input: { project, from, preset: to } })}
-      >
+      <Places plan={plan} />
+      <button disabled={migrate.isPending}>
         Move {project} to {to}
       </button>
       <Why said={migrate.data} error={migrate.error} />
-    </>
+    </form>
   );
 }
 
@@ -114,6 +156,9 @@ function Project({ project, preset }: Following) {
           <div className="switch">
             <b>{project}</b>
             <span>follows {preset}</span>
+            <Link to="/project/$project" params={{ project }} aria-label={`Open ${project}`}>
+              Open
+            </Link>
           </div>
           <Migration key={preset} project={project} preset={preset} />
         </>

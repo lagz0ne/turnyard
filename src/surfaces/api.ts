@@ -6,7 +6,9 @@ import type { Alarm } from "@/alarms/shape";
 import { DAYS, type Sums } from "@/numbers/shape";
 import { type Paused, pausedShape } from "@/pauses";
 import type { Following, Kept, Shown } from "@/presets";
+import type { Instructed, Instructions } from "@/presets/instructions";
 import type { Migrated, Planned } from "@/presets/migration";
+import { type MemoryShown, type Moves, movesShape } from "@/presets/shapes";
 import { type Recorded, usedSlot } from "@/records/shape";
 import type { Row } from "@/stores/slots";
 import type { Phone } from "@/surfaces/phones";
@@ -129,13 +131,32 @@ const selectPresetSlot = tag<Op<Promise<Kept>, { project: string; preset: string
 
 const followingSlot = tag<Op<Promise<readonly Following[]>, void>>({ label: "api.following" });
 
-const plannedSlot = tag<Op<Promise<Planned>, { project: string; preset: string }>>({
-  label: "api.planned",
-});
+const plannedSlot = tag<
+  Op<Promise<Planned>, { project: string; preset: string; moves?: Moves | undefined }>
+>({ label: "api.planned" });
 
 const migrateSlot = tag<
-  Op<Promise<Migrated>, { project: string; preset: string; from: string; by: string }>
+  Op<
+    Promise<Migrated>,
+    { project: string; preset: string; from: string; by: string; moves?: Moves | undefined }
+  >
 >({ label: "api.migrate" });
+
+const memoriesSlot = tag<Op<Promise<readonly MemoryShown[]>, { project: string }>>({
+  label: "api.memories",
+});
+
+const dropMemorySlot = tag<Op<Promise<boolean>, { project: string; id: number; by: string }>>({
+  label: "api.dropMemory",
+});
+
+const instructionsSlot = tag<Op<Promise<Instructions | undefined>, { project: string }>>({
+  label: "api.instructions",
+});
+
+const instructSlot = tag<Op<Promise<Instructed>, { project: string; text: string; by: string }>>({
+  label: "api.instruct",
+});
 
 type Want = z.infer<typeof wantShape>;
 
@@ -735,7 +756,14 @@ const planMigration = operation({
   run: async ({ planned, no }, { input: { at, url } }) => {
     const { project = "" } = at;
     const preset = url.searchParams.get("preset") ?? "";
-    const got = await planned.run({ input: { project, preset } });
+
+    // Each one says where the memories of a place go: "notes/doer=notes/builder".
+    const pairs = url.searchParams.getAll("move").map((text) => {
+      const [from = "", to = ""] = text.split("=");
+      return [from, to];
+    });
+    const moves = Object.fromEntries(pairs);
+    const got = await planned.run({ input: { project, preset, moves } });
     if (got.kind === "no") return no.run({ input: { status: 400, why: got.why.join("\n") } });
     return Response.json(got.plan);
   },
@@ -750,6 +778,7 @@ const migrate = operation({
     const shape = z.object({
       preset: z.string(),
       from: z.string(),
+      moves: z.optional(movesShape),
       by: z._default(z.string(), "api"),
     });
     const given = shape.safeParse(body);
@@ -760,6 +789,59 @@ const migrate = operation({
     const got = await migrate.run({ input: { project, ...given.data } });
     if (got.kind === "no") return no.run({ input: { status: 409, why: got.why.join("\n") } });
     return Response.json(got.plan);
+  },
+});
+
+/** What agents kept for the later ones. */
+const memories = operation({
+  label: "api.memoryList",
+  input: asked,
+  depends: { memories: memoriesSlot.required },
+  run: async ({ memories }, { input: { at } }) => {
+    const { project = "" } = at;
+    return Response.json({ memories: await memories.run({ input: { project } }) });
+  },
+});
+
+const dropMemory = operation({
+  label: "api.forgetMemory",
+  input: asked,
+  depends: { drop: dropMemorySlot.required, no },
+  run: async ({ drop, no }, { input: { at, url } }) => {
+    const { project = "", memory = "" } = at;
+    const by = url.searchParams.get("by") ?? "api";
+    const isGone = await drop.run({ input: { project, id: Number(memory), by } });
+    if (isGone) return Response.json({});
+    return no.run({ input: { status: 404, why: `There is no memory ${memory}.` } });
+  },
+});
+
+/** What a person wrote for each agent of a project. */
+const showInstructions = operation({
+  label: "api.showInstructions",
+  input: asked,
+  depends: { instructions: instructionsSlot.required },
+  run: async ({ instructions }, { input: { at } }) => {
+    const { project = "" } = at;
+    const had = await instructions.run({ input: { project } });
+    return Response.json(had ?? { version: 0, text: "" });
+  },
+});
+
+const instruct = operation({
+  label: "api.instructAgents",
+  input: asked,
+  depends: { instruct: instructSlot.required, no },
+  run: async ({ instruct, no }, { input: { at, body } }) => {
+    const { project = "" } = at;
+    const given = z.object({ text: z.string(), by: z._default(z.string(), "api") }).safeParse(body);
+    if (!given.success) {
+      return no.run({ input: { status: 400, why: z.prettifyError(given.error) } });
+    }
+
+    const got = await instruct.run({ input: { project, ...given.data } });
+    if (got.kind === "no") return no.run({ input: { status: 400, why: got.why } });
+    return Response.json({ version: got.version, isNew: got.isNew });
   },
 });
 
@@ -795,6 +877,10 @@ const routes: readonly (readonly [need: Need, method: string, path: string, op: 
   ["own", "POST", "/projects/:project/preset", selectPreset],
   ["own", "GET", "/projects/:project/migration", planMigration],
   ["own", "POST", "/projects/:project/migration", migrate],
+  ["read", "GET", "/projects/:project/memory", memories],
+  ["own", "DELETE", "/projects/:project/memory/:memory", dropMemory],
+  ["read", "GET", "/projects/:project/instructions", showInstructions],
+  ["own", "PUT", "/projects/:project/instructions", instruct],
   ["own", "GET", "/phones", phones],
   ["own", "POST", "/phones", invite],
   ["own", "DELETE", "/phones/:phone", forget],
@@ -899,6 +985,10 @@ export const api = capsule({
     following: followingSlot.required,
     planned: plannedSlot.required,
     migrate: migrateSlot.required,
+    memories: memoriesSlot.required,
+    dropMemory: dropMemorySlot.required,
+    instructions: instructionsSlot.required,
+    instruct: instructSlot.required,
     press: pressSlot.required,
     addHost: addHostSlot.required,
     removeHost: removeHostSlot.required,

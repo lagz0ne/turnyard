@@ -573,6 +573,68 @@ main {
   border-top: 1px solid var(--line);
   color: var(--mute);
 }
+.yard .told {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  padding: 10px;
+  /* Smaller letters make a phone zoom in. */
+  font-size: 16px;
+  line-height: 22px;
+}
+.told + .switch {
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-top: 8px;
+}
+.yard .kept {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kept > li {
+  padding: 6px 0 8px;
+}
+.kept > li + li {
+  border-top: 1px solid var(--line);
+}
+.kept p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.kept .old p {
+  color: var(--mute);
+}
+.from {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  font: 450 11px/20px var(--mono);
+  color: var(--mute);
+}
+.from > * {
+  font: inherit;
+}
+.from summary {
+  min-height: 0;
+  padding: 4px 0;
+  font: inherit;
+}
+.goes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  font-size: 13px;
+}
+.goes small {
+  color: var(--mute);
+}
 .yard .code {
   width: 100%;
   border: 1px solid var(--line);

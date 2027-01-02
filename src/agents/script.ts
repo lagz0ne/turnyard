@@ -2,6 +2,8 @@ import { capsule, operation, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { Heard, Job, Said, Talk } from "@/host/agent";
+import { recallSlot } from "@/host/tools";
+import type { Recall } from "@/presets/shapes";
 import type { Line } from "@/thread/shapes";
 
 // An agent with no model: the words of the task are its script. Tests use it, and you can try the
@@ -10,13 +12,14 @@ import type { Line } from "@/thread/shapes";
 //   say Hello; ask Which one? | red | blue; push main; wait 3s; fail; say Bye
 //   give say One | @b say Two
 //   give #worker say One | !@b say Two     (a role of its preset; "!": immediate)
+//   keep lessons The tests need Docker     (a memory, in this bank)
 //   tick 5s       (writes the time, five times in a second)
 
 const pace = tag<number>({ label: "script.pace", default: 0 });
 
 type Act = { readonly verb: string; readonly rest: string };
 
-const verbs = ["say", "ask", "push", "give", "wait", "tick", "fail"];
+const verbs = ["say", "ask", "push", "give", "keep", "wait", "tick", "fail"];
 
 /** The steps of a script. Words that are no script get one plain answer. */
 const steps = operation({
@@ -57,17 +60,39 @@ const doneBefore = operation({
   },
 });
 
+/** Keeps one memory. The same step of a thread keeps it once, also after a stop. */
+const keep = operation({
+  label: "script.keep",
+  input: z.object({ rest: z.string(), thread: z.string(), step: z.string() }),
+  depends: { recall: recallSlot.optional },
+  run: async function* ({ recall }, { input: { rest, thread, step } }): AsyncGenerator<Said> {
+    const [bank = "", ...words] = rest.split(" ");
+    const ask: Recall = {
+      kind: "remember",
+      key: step,
+      bank,
+      text: words.join(" "),
+      supersedes: [],
+    };
+    const got = recall.present ? await recall.value.run({ input: { thread, ask } }) : undefined;
+    yield { kind: "did", name: "remember", input: rest, end: got?.good ? "done" : "failed" };
+  },
+});
+
 /** One step of the script, as the host hears it. */
 const act = operation({
   label: "script.act",
   input: z.object({
     act: z.custom<Act>(),
     until: z.instanceof(AbortSignal),
+    thread: z.string(),
+    /** Its place in the thread. */
+    step: z.string(),
     /** Who gets its work, when the script does not say it. */
     to: z.string(),
   }),
-  depends: { pace },
-  run: async function* ({ pace }, { input, clock }): AsyncGenerator<Said, void, Heard> {
+  depends: { pace, keep },
+  run: async function* ({ pace, keep }, { input, clock }): AsyncGenerator<Said, void, Heard> {
     const { verb, rest } = input.act;
     switch (verb) {
       case "say":
@@ -97,6 +122,9 @@ const act = operation({
         yield { kind: "want", call: { name: "delegate", input: `${tasks.length} tasks`, share } };
         break;
       }
+      case "keep":
+        yield* keep.run({ input: { rest, thread: input.thread, step: input.step } });
+        break;
       case "wait":
         yield { kind: "now", text: `wait ${rest}` };
         await clock.sleep(Number.parseFloat(rest) * 1000, input.until);
@@ -119,32 +147,57 @@ const act = operation({
   },
 });
 
+/** The steps that the words of tasks ask for. */
+const stepsOf = operation({
+  label: "script.stepsOf",
+  input: z.object({ tasks: z.custom<Heard["words"]>() }),
+  depends: { steps },
+  run: ({ steps }, { input }) =>
+    input.tasks.flatMap((task) => steps.run({ input: { text: task.text } })),
+});
+
+/** Says what one step says, and gives the steps of the tasks that came meanwhile. */
+const more = operation({
+  label: "script.more",
+  input: z.object({ talk: z.custom<AsyncGenerator<Said, void, Heard>>() }),
+  depends: { stepsOf },
+  run: async function* ({ stepsOf }, { input: { talk } }): AsyncGenerator<Said, Act[], Heard> {
+    const came: Act[] = [];
+    let said = await talk.next();
+    while (!said.done) {
+      const { words } = yield said.value;
+      came.push(...stepsOf.run({ input: { tasks: words } }));
+
+      said = await talk.next({ words: [] });
+    }
+
+    return came;
+  },
+});
+
 /** The whole turn: the steps that are left, then the end. */
 const play = operation({
   label: "script.play",
   input: z.custom<Job>(),
-  depends: { steps, doneBefore, act },
-  run: async function* ({ steps, doneBefore, act }, { input: { thread, lines, until } }): Talk {
-    const all = lines
-      .map((line) => line.body)
-      .filter((body) => body.kind === "task")
-      .flatMap(({ task }) => steps.run({ input: { text: task.text } }));
+  depends: { stepsOf, doneBefore, act, more },
+  run: async function* (
+    { stepsOf, doneBefore, act, more },
+    { input: { thread, lines, until } },
+  ): Talk {
+    const told = lines.flatMap(({ body }) => (body.kind === "task" ? [body.task] : []));
+    const all = stepsOf.run({ input: { tasks: told } });
     const { count, last } = doneBefore.run({ input: { lines } });
     const first = yield { kind: "run", agent: thread.agent, version: "1", model: "none" };
-    const more = first.words.flatMap((task) => steps.run({ input: { text: task.text } }));
-    all.push(...more);
+    all.push(...stepsOf.run({ input: { tasks: first.words } }));
 
     const [to = ""] = Object.keys(thread.role?.delegate ?? {});
+    const from = thread.turn?.from;
     for (let at = count; at < all.length; at += 1) {
       const one = all[at];
       if (!one) break;
-      const talk = act.run({ input: { act: one, until, to } });
-      let step = await talk.next();
-      while (!step.done) {
-        const { words } = yield step.value;
-        all.push(...words.flatMap((task) => steps.run({ input: { text: task.text } })));
-        step = await talk.next({ words: [] });
-      }
+      const step = `${from}-${at}`;
+      const talk = act.run({ input: { act: one, until, thread: thread.id, step, to } });
+      all.push(...(yield* more.run({ input: { talk } })));
     }
     yield { kind: "end", text: last === undefined ? "Done." : `Done, with "${last}".` };
   },
@@ -159,7 +212,7 @@ const work = operation({
 
 export const script = capsule({
   label: "script",
-  /** Milliseconds for each word that it says. */
-  config: { pace },
+  /** Milliseconds for each word that it says, and where it keeps a memory. */
+  config: { pace, recall: recallSlot.optional },
   exports: { work },
 });

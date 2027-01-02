@@ -1,7 +1,7 @@
 import { operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { Pin, Seat } from "@/presets/shapes";
+import type { Pin, Recall, Recalled, Rights, Seat } from "@/presets/shapes";
 import { threadsSlot } from "@/stores/slots";
 
 import type { Share, Thread } from "./shapes";
@@ -32,9 +32,17 @@ export const endedSlot = tag<
 >({ label: "harness.ended" });
 
 /** What the agent of a role reads. */
-export const wordsSlot = tag<Operation.Handle<Promise<string>, Pin & { name: string }>>({
-  label: "harness.presetWords",
-});
+export const wordsSlot = tag<
+  Operation.Handle<Promise<string>, Pin & { name: string; project: string }>
+>({ label: "harness.presetWords" });
+
+/** The memory of a project, for one of its agents. */
+export const memorySlot = tag<
+  Operation.Handle<
+    Promise<Recalled>,
+    { project: string; thread: string; line: number; role: Rights; ask: Recall }
+  >
+>({ label: "harness.memory" });
 
 /** A thread from before presets gets the one that says what it could do until now. */
 export const seated = operation({

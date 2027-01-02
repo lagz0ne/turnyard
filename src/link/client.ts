@@ -15,6 +15,7 @@ import {
   doneAnswer,
   findAnswer,
   laterAnswer,
+  recallAnswer,
   linesAnswer,
   LONG,
   goneAnswer,
@@ -386,6 +387,14 @@ const later = operation({
     laterAnswer.parse(await call.run({ input: { name: "later", body: input } })).why,
 });
 
+const recall = operation({
+  label: "linkClient.recall",
+  input: asks.recall,
+  depends: { call },
+  run: async ({ call }, { input }) =>
+    recallAnswer.parse(await call.run({ input: { name: "recall", body: input } })),
+});
+
 /** A tool of another server. The call is made there, so its sign-in never comes here. */
 const use = operation({
   label: "linkClient.use",
@@ -423,6 +432,7 @@ export const linkClient = capsule({
     offer,
     gone,
     later,
+    recall,
     use,
     paused,
   },

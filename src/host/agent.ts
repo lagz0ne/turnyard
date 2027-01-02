@@ -70,7 +70,8 @@ export type Job = {
   readonly thread: Thread;
   /** All lines of this turn. An agent that starts again reads here what it did. */
   readonly lines: readonly Line[];
-  /** What the thread had before, as text. For an agent that starts with no session to go on from. */
+  /** The memory of its project, and what the thread had before. For an agent that starts with no session
+   * to go on from. */
   readonly past: () => Promise<string>;
   /** What its preset says to it. */
   readonly instructions: string;

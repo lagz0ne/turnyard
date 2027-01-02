@@ -4,6 +4,7 @@ import { packShape } from "@/host/pack-store";
 import { projectShape } from "@/host/projects";
 import { offerShape } from "@/mediator/shapes";
 import { sumsShape } from "@/numbers/shape";
+import { recalledShape, recallShape } from "@/presets/shapes";
 import { rowShape } from "@/stores/slots";
 import { factShape } from "@/thread/crew";
 import { goneShape } from "@/thread/gone";
@@ -15,7 +16,7 @@ import { laterShape, lineShape, savedShape, threadShape, wordShape } from "@/thr
 // The server never calls it, so the machine needs no open port.
 
 /** Both sides must speak the same one. It goes up when an old machine would not understand. */
-export const VERSION = "7";
+export const VERSION = "8";
 
 export const VERSION_HEADER = "x-turnyard-link";
 
@@ -61,6 +62,7 @@ export const asks = {
   offer: z.object({ project: z.string() }),
   gone: z.object({}),
   later: laterShape,
+  recall: z.object({ ...inThread, ask: recallShape }),
   use: z.object({
     project: z.string(),
     name: z.string(),
@@ -89,6 +91,8 @@ export const nextAnswer = z.discriminatedUnion("kind", [
 
 /** Why it cannot be. None: the task is there. */
 export const laterAnswer = z.object({ why: z.optional(z.string()) });
+
+export const recallAnswer = recalledShape;
 
 export const threadAnswer = z.object({ thread: z.optional(threadShape) });
 

@@ -4,15 +4,27 @@ import { z } from "zod/mini";
 import { recordSlot } from "@/records/shape";
 import { bookSlot, listSlot, liveSlot } from "@/stores/slots";
 
-import { check, parse, yamlTag } from "./form";
+import { check, yamlTag } from "./form";
+import { instruct, instructionsOf, newestOf, wordsFor } from "./instructions";
+import { load, textOf } from "./load";
+import { forget, memoriesOf, recall } from "./memory";
 import { ended, migrate, planned } from "./migration";
-import { changeIndex, followed, type Index, index, lastOf, named, pinOf, projects } from "./papers";
+import {
+  addPaper,
+  changeIndex,
+  followed,
+  type Index,
+  index,
+  lastOf,
+  named,
+  noProject,
+  pinOf,
+  projects,
+} from "./papers";
 import { type Pin, pinShape, type Preset, type Rights, type Seat } from "./shapes";
-import { startersOf } from "./starters";
+import { STARTERS, startersOf } from "./starters";
 
 // The presets of all servers. Each version is a paper of its own, and it never changes.
-
-const paperShape = z.object({ text: z.string(), by: z.string(), at: z.number() });
 
 /** Agents of `turnyard.json` that are one of the others, with a model. */
 const aliases = tag<Readonly<Record<string, { agent: string; model?: string | undefined }>>>({
@@ -27,38 +39,6 @@ const servers = tag<readonly string[]>({ label: "presets.servers" });
 
 /** The agent of the presets that come with Turnyard. */
 const usual = tag<string>({ label: "presets.usual" });
-
-const textOf = operation({
-  label: "presets.textOf",
-  input: pinShape,
-  depends: { book: bookSlot.required },
-  run: async ({ book }, { input: { preset, version } }) => {
-    const paper = await book.read(`preset ${preset}@${version}`);
-    return paper === undefined ? undefined : paperShape.parse(JSON.parse(paper));
-  },
-});
-
-/** The ones that this server read already. They never change. */
-const known = resource({ label: "presets.known", factory: () => new Map<string, Preset>() });
-
-/** One version, ready to use. */
-const load = operation({
-  label: "presets.load",
-  input: pinShape,
-  depends: { known, textOf, parse },
-  run: async ({ known, textOf, parse }, { input }): Promise<Preset> => {
-    const name = `${input.preset}@${input.version}`;
-    const had = known.get(name);
-    if (had) return had;
-
-    const paper = await textOf.run({ input });
-    if (!paper) throw new Error(`There is no preset "${name}".`);
-    const got = parse.run({ input: { text: paper.text } });
-    if (got.kind === "no") throw new Error(`The preset "${name}" is broken: ${got.why.join(" ")}`);
-    known.set(name, got.preset);
-    return got.preset;
-  },
-});
 
 export type Kept =
   | { readonly kind: "kept"; readonly pin: Pin; readonly isNew: boolean }
@@ -78,20 +58,17 @@ const strangers = operation({
       ),
 });
 
-/** Writes the next version down. Another one can take the same number first: then it takes the one
- * after it. */
+/** Writes the next version down. */
 const keep = operation({
   label: "presets.keep",
   input: z.object({ name: z.string(), text: z.string(), by: z.string(), after: z.number() }),
-  depends: { book: bookSlot.required, changeIndex },
-  run: async ({ book, changeIndex }, { input: { name, text, by, after }, clock }): Promise<Pin> => {
+  depends: { addPaper, changeIndex },
+  run: async (
+    { addPaper, changeIndex },
+    { input: { name, text, by, after }, clock },
+  ): Promise<Pin> => {
     const paper = JSON.stringify({ text, by, at: clock.currentTimeMillis() });
-    let version = after + 1;
-    while (
-      !(await book.write({ name: `preset ${name}@${version}`, was: undefined, text: paper }))
-    ) {
-      version += 1;
-    }
+    const version = await addPaper.run({ input: { name: `preset ${name}`, after, paper } });
 
     const change = (had: Index): Index => {
       const last = Math.max(version, had.last[name] ?? 0);
@@ -180,41 +157,50 @@ const agentOf = operation({
       : { agent: name },
 });
 
+/** The banks that a role may use, with their rules. */
+const banksOf = operation({
+  label: "presets.banksOf",
+  input: z.object({
+    role: z.custom<Preset["roles"][string]>(),
+    memory: z.optional(z.custom<Preset["memory"]>()),
+  }),
+  run: (_, { input: { role, memory = {} } }): Rights["memory"] => {
+    const all = Object.entries(role.memory ?? {}).flatMap(([bank, may]) => {
+      const rule = memory[bank];
+      return rule ? [[bank, { ...rule, may }] as const] : [];
+    });
+    return all.length ? Object.fromEntries(all) : undefined;
+  },
+});
+
 /** All that a thread keeps of a role. None: the preset has no such role. */
 const seatOf = operation({
   label: "presets.seatOf",
   input: z.object({ pin: pinShape, role: z.optional(z.string()) }),
-  depends: { load, agentOf },
-  run: async ({ load, agentOf }, { input: { pin, role } }): Promise<Seat | undefined> => {
-    const { roles, start, maxTries, maxDepth } = await load.run({ input: pin });
+  depends: { load, banksOf, agentOf },
+  run: async ({ load, banksOf, agentOf }, { input: { pin, role } }): Promise<Seat | undefined> => {
+    const { roles, start, maxTries, maxDepth, memory } = await load.run({ input: pin });
     const name = role ?? start;
     const one = Object.hasOwn(roles, name) ? roles[name] : undefined;
     if (!one) return undefined;
 
     const { files, tools, delegate, agent } = one;
-    const { preset, version, epoch } = pin;
+    const { preset, version, epoch, instructions } = pin;
     const rights: Rights = {
       preset,
       version,
       epoch,
+      instructions,
       name,
       files,
       tools,
       delegate,
       maxTries,
       maxDepth,
+      memory: banksOf.run({ input: { role: one, memory } }),
     };
     return { role: rights, ...agentOf.run({ input: { name: agent } }) };
   },
-});
-
-/** What the agent of a role reads. */
-const wordsFor = operation({
-  label: "presets.wordsFor",
-  input: z.extend(pinShape, { name: z.string() }),
-  depends: { load },
-  run: async ({ load }, { input }) =>
-    (await load.run({ input })).roles[input.name]?.instructions ?? "",
 });
 
 /** Each project, and what it follows. */
@@ -248,7 +234,7 @@ const select = operation({
   label: "presets.select",
   input: z.object({ project: z.string(), preset: z.string(), by: z.string() }),
   depends: {
-    named,
+    noProject,
     list: lastOf,
     pinOf,
     followed,
@@ -257,12 +243,9 @@ const select = operation({
     record: recordSlot.required,
   },
   run: async (deps, { input: { project, preset, by } }): Promise<Kept> => {
-    const { named, list, pinOf, followed, notNew, changeIndex, record } = deps;
-    const projects = named.run();
-    if (!projects.includes(project)) {
-      const why = `There is no project "${project}" in turnyard.json. There is: ${projects.join(", ")}.`;
-      return { kind: "no", why: [why] };
-    }
+    const { noProject, list, pinOf, followed, notNew, changeIndex, record } = deps;
+    const lost = noProject.run({ input: { project } });
+    if (lost !== undefined) return { kind: "no", why: [lost] };
     const pin = await pinOf.run({ input: { name: preset } });
     if (!pin) {
       return {
@@ -298,9 +281,9 @@ const placed = operation({
      * With no such machine, the thread waits and says it. */
     agent: z.optional(z.string()),
   }),
-  depends: { list: lastOf, followed, seatOf, agentOf },
+  depends: { list: lastOf, followed, newestOf, seatOf, agentOf },
   run: async (
-    { list, followed, seatOf, agentOf },
+    { list, followed, newestOf, seatOf, agentOf },
     { input: { project, role, agent } },
   ): Promise<(Seat & { kind: "seat" }) | { kind: "no"; why: string }> => {
     const pin = await followed.run({ input: { project } });
@@ -309,7 +292,8 @@ const placed = operation({
       return { kind: "no", why };
     }
 
-    const seat = await seatOf.run({ input: { pin, role } });
+    const instructions = (await newestOf.run({ input: { project } })) || undefined;
+    const seat = await seatOf.run({ input: { pin: { ...pin, instructions }, role } });
     if (!seat) return { kind: "no", why: `The preset "${pin.preset}" has no role "${role}".` };
     if (agent === undefined) return { kind: "seat", ...seat };
     return { kind: "seat", role: seat.role, ...agentOf.run({ input: { name: agent } }) };
@@ -331,26 +315,52 @@ const firstOf = operation({
   },
 });
 
-/** Brings the presets that come with Turnyard, once in the life of its stores. */
-const begin = operation({
-  label: "presets.begin",
-  depends: { index, firstOf, book: bookSlot.required, changeIndex },
-  run: async ({ index, firstOf, book, changeIndex }, { clock }) => {
-    if ((await index.run()).begun) return;
+/** Writes a starter down as the next version. A text that is yours stays the last one, and so does one that
+ * is the same. */
+const bring = operation({
+  label: "presets.bring",
+  input: z.object({ name: z.string(), text: z.string(), had: z.custom<Index>() }),
+  depends: { textOf, book: bookSlot.required },
+  run: async ({ textOf, book }, { input: { name, text, had }, clock }) => {
+    const version = new Map(Object.entries(had.last)).get(name) ?? 0;
+    // You took it away, or this Turnyard never needed it.
+    if (had.begun && version === 0) return undefined;
+    const old = version ? await textOf.run({ input: { preset: name, version } }) : undefined;
+    if (old && (old.by !== "turnyard" || old.text === text)) return undefined;
 
     // Another server can begin at the same time. The first paper stays, and both name the same one.
-    const all = await firstOf.run();
-    for (const { name, text } of all) {
-      const paper = JSON.stringify({ text, by: "turnyard", at: clock.currentTimeMillis() });
-      await book.write({ name: `preset ${name}@1`, was: undefined, text: paper });
-    }
+    const next = version + 1;
+    const paper = JSON.stringify({ text, by: "turnyard", at: clock.currentTimeMillis() });
+    await book.write({ name: `preset ${name}@${next}`, was: undefined, text: paper });
+    return [name, next] as const;
+  },
+});
 
-    const ones = Object.fromEntries(all.map(({ name }) => [name, 1]));
-    const change = (had: Index): Index => ({
-      ...had,
-      begun: true,
-      last: { ...ones, ...had.last },
-    });
+/** Brings the presets that come with Turnyard, and later each change of them once. A project keeps the
+ * version that it follows. */
+const begin = operation({
+  label: "presets.begin",
+  depends: { index, firstOf, bring, changeIndex },
+  run: async ({ index, firstOf, bring, changeIndex }) => {
+    const had = await index.run();
+    const last = had.starters ?? (had.begun ? 1 : 0);
+    if (last >= STARTERS) return;
+
+    const all = await firstOf.run();
+    const ones = await Promise.all(
+      all.map(({ name, text }) => bring.run({ input: { name, text, had } })),
+    );
+    const change = (now: Index): Index => {
+      const news = ones.flatMap((one) =>
+        one ? [[one[0], Math.max(one[1], now.last[one[0]] ?? 0)] as const] : [],
+      );
+      return {
+        ...now,
+        begun: true,
+        starters: STARTERS,
+        last: { ...now.last, ...Object.fromEntries(news) },
+      };
+    };
     await changeIndex.run({ input: { change } });
   },
 });
@@ -382,5 +392,10 @@ export const presets = capsule({
     placed,
     seatOf,
     wordsFor,
+    recall,
+    memories: memoriesOf,
+    forget,
+    instruct,
+    instructions: instructionsOf,
   },
 });

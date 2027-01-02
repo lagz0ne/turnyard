@@ -13,7 +13,7 @@ import { linkPacks } from "@/link/packs";
 
 import { closeAll, closers } from "./coder";
 import { makeHouse } from "./house";
-import { FREE } from "./rights";
+import { CREW, FREE } from "./rights";
 import { joinAs, makeShip } from "./ship";
 
 // A second machine: how it joins, how it gets work over HTTP, and what it can not do. The agent is a
@@ -185,6 +185,18 @@ describe("its work", () => {
     await expect
       .poll(async () => (await house.line(["read", "a.1"])).out)
       .toMatch(/One|needs|saved/);
+  });
+
+  test("its agent keeps a memory for the agents of each machine", async () => {
+    const { house, ship, send } = await makeYard({ preset: CREW, follows: "crew" });
+    await ship();
+    await send("a", "keep lessons Tests need Docker.", "--on", "ship");
+    await send("b", "keep secrets Nothing", "--on", "ship");
+
+    const { out } = await house.line(["project", "home"]);
+    expect(out).toContain("Tests need Docker.");
+    expect(out).not.toContain("Nothing");
+    expect((await house.line(["read", "b"])).out).toMatch(/remember[^]*secrets Nothing/);
   });
 });
 

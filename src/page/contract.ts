@@ -3,7 +3,7 @@ import { z } from "zod/mini";
 
 import type { Alarm } from "@/alarms/shape";
 import { pausedShape } from "@/pauses";
-import { planShape } from "@/presets/shapes";
+import { memoryShown, movesShape, planShape } from "@/presets/shapes";
 import { rowShape } from "@/stores/slots";
 import { mailboxShape } from "@/surfaces/mailbox";
 import { factShape } from "@/thread/crew";
@@ -114,6 +114,17 @@ export type PresetView = z.infer<typeof presetView>;
 
 /** How agents can work, and what they may do. */
 export const presets = data<readonly PresetView[]>({ label: "page.presets", initial: [] });
+
+/** What agents keep for a project, and what you wrote for each of them. */
+export const projectView = z.object({
+  project: z.string(),
+  /** 0: you wrote nothing yet. */
+  version: z.int(),
+  text: z.string(),
+  memories: z.readonly(z.array(memoryShown)),
+});
+
+export type ProjectView = z.infer<typeof projectView>;
 
 /** A project, and the preset that it follows, such as "chat@1". None: you did not select it yet. */
 export type Following = {
@@ -240,7 +251,7 @@ export const api = rpc({
   },
   /** What a migration of a project to this preset does. */
   "preset.plan": {
-    input: z.object({ project: z.string(), preset: z.string() }),
+    input: z.object({ project: z.string(), preset: z.string(), moves: z.optional(movesShape) }),
     output: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("plan"), plan: planShape }),
       z.object({ kind: z.literal("no"), why: z.string() }),
@@ -248,9 +259,23 @@ export const api = rpc({
   },
   /** Does it. `from` and `preset` are those of the plan. */
   "preset.migrate": {
-    input: z.object({ project: z.string(), preset: z.string(), from: z.string() }),
+    input: z.object({
+      project: z.string(),
+      preset: z.string(),
+      from: z.string(),
+      moves: z.optional(movesShape),
+    }),
     output: said,
   },
+  /** What agents of a project kept, and what you wrote for them. */
+  "project.show": { input: z.object({ project: z.string() }), output: projectView },
+  /** You write it new. Each thread that starts after it gets it. */
+  "project.instruct": {
+    input: z.object({ project: z.string(), text: z.string() }),
+    output: said,
+  },
+  /** The words of a memory go, for good. */
+  "project.forget": { input: z.object({ project: z.string(), id: z.int() }), output: said },
   /** You are on this page, so your phone need not ring. `gone`: you put it away. */
   "phone.here": {
     input: z.object({ page: z.string(), thread: z.optional(z.string()), gone: z.boolean() }),

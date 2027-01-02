@@ -3,12 +3,13 @@ import { readFile } from "node:fs/promises";
 import { exits } from "@tinkered/cli/test";
 import { createScope, resource } from "@tinkered/core";
 import { afterEach, describe, expect, test } from "vite-plus/test";
+import { z } from "zod/mini";
 
 import { records } from "@/records";
 import { memory } from "@/stores/memory";
 import type { Row } from "@/stores/slots";
 
-import { ALONE, makeKinds } from "./rights";
+import { ALONE, CREW, makeKinds } from "./rights";
 import { makePapers } from "./world";
 
 // The presets: what is refused at save, what a new thread gets, and that a version never changes.
@@ -46,8 +47,13 @@ const makeServer = async (papers = makePapers(), servers = {}, old: readonly Row
     save: (text: string) => scope.run(kinds.save, { input: { text, by: "ann" } }),
     list: () => scope.run(kinds.list),
     show: (name: string) => scope.run(kinds.show, { input: { name } }),
-    words: (preset: string, version: number, name: string) =>
-      scope.run(kinds.wordsFor, { input: { preset, version, name } }),
+    words: (preset: string, version: number, name: string, instructions?: number) =>
+      scope.run(kinds.wordsFor, {
+        input: { preset, version, name, project: "home", instructions },
+      }),
+    instruct: (text: string, project = "home") =>
+      scope.run(kinds.instruct, { input: { project, text, by: "ann" } }),
+    instructions: () => scope.run(kinds.instructions, { input: { project: "home" } }),
     select: (preset: string, project = "home") =>
       scope.run(kinds.select, { input: { project, preset, by: "ann" } }),
     follows: async () =>
@@ -67,6 +73,13 @@ const makeServer = async (papers = makePapers(), servers = {}, old: readonly Row
     seat: (preset: string, version: number, role?: string) =>
       scope.run(kinds.seatOf, { input: { pin: { preset, version }, role } }),
   };
+};
+
+type Placed = Awaited<ReturnType<Awaited<ReturnType<typeof makeServer>>["place"]>>;
+
+const seatIn = (got: Placed) => {
+  if (got.kind === "no") throw new Error(got.why);
+  return got;
 };
 
 /** Two roles, with each field. */
@@ -212,6 +225,67 @@ test.each([
   expect(await list()).toHaveLength(3);
 });
 
+test.each([
+  ["ttl: none, limit: 60", "ttl: none", "memory.lessons.limit is missing."],
+  ["scope: role", "scope: topic", "notes"],
+  ["ttl: 24h", "ttl: soon", "memory.tries.ttl"],
+  ["limit: 60", "limit: 0", "memory.lessons.limit"],
+  ["autoRecall: false", "autoRecall: false, decay: 1", 'there is no field "decay"'],
+  ["tries: write, ", "", "memory.tries: no role may read or write it, so it has no effect"],
+  ["{ lessons: read, ", "{ attic: read, lessons: read, ", 'there is no bank "attic"'],
+] as const)("memory with %j as %j is refused", async (old, next, why) => {
+  const { save } = await makeServer();
+  const text = CREW.replaceAll("agent: script", "agent: fast");
+  expect((await save(text)).kind).toBe("kept");
+  expect(text).toContain(old);
+
+  const got = await save(text.replace(old, next));
+  expect(got.kind === "no" && got.why.join("\n")).toContain(why);
+});
+
+test("what you write for a project is in each thread that starts after it", async () => {
+  const papers = makePapers();
+  const { place, select, instruct, instructions, words } = await makeServer(papers);
+  await select("chat");
+  expect(await instructions()).toBeUndefined();
+  expect(seatIn(await place()).role.instructions).toBeUndefined();
+
+  expect(await instruct("")).toEqual({ kind: "kept", version: 0, isNew: false });
+  expect(await instruct("Use bun.")).toEqual({ kind: "kept", version: 1, isNew: true });
+  expect(await instruct("Use bun.")).toEqual({ kind: "kept", version: 1, isNew: false });
+  const { role } = seatIn(await place());
+  expect(role).toMatchObject({ instructions: 1 });
+
+  await instruct("Use pnpm.");
+  expect(await instructions()).toEqual({ version: 2, text: "Use pnpm." });
+  // The old thread keeps its version.
+  expect(await words("chat", 1, "agent", role.instructions)).toMatch(
+    /project "home"[^]+Use bun\.$/,
+  );
+  expect(await words("chat", 1, "agent", 2)).toMatch(/Use pnpm\.$/);
+
+  // No words: nothing comes any more.
+  await instruct("");
+  const own = await words("chat", 1, "agent");
+  expect(await words("chat", 1, "agent", 3)).toBe(own);
+  expect(await instruct("x", "moon")).toEqual({
+    kind: "no",
+    why: 'There is no project "moon" in turnyard.json. There is: home, shop, other, bare.',
+  });
+});
+
+test("two servers that write instructions at the same time take two numbers", async () => {
+  const papers = makePapers();
+  const one = await makeServer(papers);
+  const two = await makeServer(papers);
+
+  const got = await Promise.all([one.instruct("One."), two.instruct("Two.")]);
+
+  const versions = got.map((one) => (one.kind === "kept" ? one.version : 0));
+  expect(versions.toSorted()).toEqual([1, 2]);
+  expect((await one.instructions())?.version).toBe(2);
+});
+
 describe("defaults", () => {
   const SHORT = `name: pair
 start: a
@@ -314,6 +388,28 @@ test("you can take another role or another agent than the preset says", async ()
   expect(await place({ agent: "pi" })).toMatchObject({ kind: "seat", agent: "pi" });
 });
 
+test("new texts of the starters come once, and never over a text of yours", async () => {
+  const papers = makePapers();
+  const { save, show } = await makeServer(papers);
+  const mine = ((await show("chat"))?.text ?? "").replace("maxTries: 5", "maxTries: 2");
+  await save(mine);
+
+  // As an older Turnyard left it.
+  const paper = z.object({ text: z.string(), by: z.string(), at: z.number() });
+  const old = paper.parse(JSON.parse(papers.all.get("preset mission@1") ?? ""));
+  papers.all.set("preset mission@1", JSON.stringify({ ...old, text: `${old.text}# Old.\n` }));
+  const { starters: _, ...rest } = JSON.parse(papers.all.get("presets") ?? "{}");
+  papers.all.set("presets", JSON.stringify(rest));
+
+  const [one, two] = await Promise.all([makeServer(papers), makeServer(papers)]);
+  const names = async (server: typeof one) =>
+    (await server.list()).map(({ name, version }) => `${name}@${version}`);
+  expect(await names(one)).toEqual(["chat@2", "project-chat@1", "mission@2"]);
+  expect(await names(two)).toEqual(await names(one));
+  expect((await one.show("mission"))?.text).toBe(old.text);
+  expect((await one.show("chat"))?.text).toBe(mine);
+});
+
 test("two servers that save at the same time take two numbers", async () => {
   const papers = makePapers();
   const [one, two] = [await makeServer(papers), await makeServer(papers)];
@@ -346,7 +442,16 @@ test("a project moves to another preset as a whole, and its threads end", async 
 
   expect(await plan("mission")).toEqual({
     kind: "plan",
-    plan: { project: "home", from: "chat@1", to: "mission@1", ends: 2, open: [] },
+    plan: {
+      project: "home",
+      from: "chat@1",
+      to: "mission@1",
+      ends: 2,
+      open: [],
+      memory: [],
+      places: ["decided", "deadEnds"],
+      look: [],
+    },
   });
   expect(await follows()).toEqual(["home chat@1"]);
   expect(await ended(0)).toBeUndefined();

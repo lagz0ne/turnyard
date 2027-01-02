@@ -63,6 +63,9 @@ type Filled = ReturnType<typeof filled.run>;
 
 const ROLE = ["agent", "instructions", "files", "tools"];
 const DELEGATE = ["threads", "delivery", "approval", "maxParallel", "maxTotal"];
+const BANK = ["scope", "autoRecall", "ttl", "limit"];
+
+const parts = z.record(z.string(), z.looseObject({}));
 
 /** The fields that it needs and does not have. */
 const missing = operation({
@@ -70,8 +73,13 @@ const missing = operation({
   input: z.custom<Filled>(),
   run: (_, { input: { roles, ...top } }) => {
     const tops = ["name", "start", "maxTries"].filter((field) => !(field in top));
-    const parts = Object.entries(roles).flatMap(([name, role]) => {
-      const gives = z.record(z.string(), z.looseObject({})).safeParse(role["delegate"]).data ?? {};
+    const banks = Object.entries(
+      parts.safeParse(Object.entries(top).find(([name]) => name === "memory")?.[1]).data ?? {},
+    ).flatMap(([name, bank]) =>
+      BANK.filter((field) => !(field in bank)).map((field) => `memory.${name}.${field}`),
+    );
+    const all = Object.entries(roles).flatMap(([name, role]) => {
+      const gives = parts.safeParse(role["delegate"]).data ?? {};
       return [
         ...ROLE.filter((field) => !(field in role)).map((field) => `roles.${name}.${field}`),
         ...Object.entries(gives).flatMap(([to, one]) =>
@@ -81,7 +89,7 @@ const missing = operation({
         ),
       ];
     });
-    return [...tops, ...parts].map((field) => `${field} is missing.`);
+    return [...tops, ...banks, ...all].map((field) => `${field} is missing.`);
   },
 });
 
@@ -181,16 +189,36 @@ const wrongNames = operation({
   },
 });
 
+/** The banks that no role uses, and the names that are no bank. */
+const wrongBanks = operation({
+  label: "presets.wrongBanks",
+  input: whole,
+  run: (_, { input: { memory = {}, roles } }) => {
+    const uses = Object.entries(roles).flatMap(([name, role]) =>
+      Object.keys(role.memory ?? {}).map((bank) => ({ name, bank })),
+    );
+    return [
+      ...Object.keys(memory)
+        .filter((bank) => !uses.some((use) => use.bank === bank))
+        .map((bank) => `memory.${bank}: no role may read or write it, so it has no effect.`),
+      ...uses
+        .filter(({ bank }) => !Object.hasOwn(memory, bank))
+        .map(({ name, bank }) => `roles.${name}.memory: there is no bank "${bank}".`),
+    ];
+  },
+});
+
 /** All that is wrong with a complete one. */
 const faults = operation({
   label: "presets.faults",
   input: z.object({ preset: whole, servers: z.array(z.string()) }),
-  depends: { wrongNames, wrongDepth, wrongLine },
-  run: ({ wrongNames, wrongDepth, wrongLine }, { input }) => {
+  depends: { wrongNames, wrongDepth, wrongBanks, wrongLine },
+  run: ({ wrongNames, wrongDepth, wrongBanks, wrongLine }, { input }) => {
     const { preset } = input;
     return [
       ...wrongNames.run({ input }),
       ...wrongDepth.run({ input: preset }),
+      ...wrongBanks.run({ input: preset }),
       ...Object.entries(preset.roles).flatMap(([from, { delegate = {} }]) =>
         Object.keys(delegate).flatMap((to) => wrongLine.run({ input: { preset, from, to } })),
       ),

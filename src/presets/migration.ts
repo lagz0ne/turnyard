@@ -4,8 +4,9 @@ import { z } from "zod/mini";
 import { recordSlot } from "@/records/shape";
 import { listSlot } from "@/stores/slots";
 
+import { planMemory } from "./memory";
 import { changeIndex, followed, type Index, lastOf, named, pinOf } from "./papers";
-import { type Pin, pinShape, type Plan } from "./shapes";
+import { ARCHIVE, type Follow, movesShape, type Pin, pinShape, type Plan } from "./shapes";
 
 // A project moves to another preset as a whole: a plan first, and then one write. Its threads end, because
 // each one keeps the version that it started with. So nothing may be open.
@@ -16,7 +17,7 @@ export type Planned = { readonly kind: "plan"; readonly plan: Plan } | No;
 
 export type Migrated = { readonly kind: "done"; readonly plan: Plan } | No;
 
-type Ends = { readonly kind: "ends"; readonly from: Pin; readonly to: Pin };
+type Ends = { readonly kind: "ends"; readonly from: Follow; readonly to: Pin };
 
 const nameOf = operation({
   label: "migration.nameOf",
@@ -24,12 +25,18 @@ const nameOf = operation({
   run: (_, { input: { preset, version } }) => `${preset}@${version}`,
 });
 
-const asked = z.object({ project: z.string(), preset: z.string() });
+const way = { project: z.string(), preset: z.string() };
+
+const asked = z.object({
+  ...way,
+  /** Where memories go that have no place of the same name there. */
+  moves: z.optional(movesShape),
+});
 
 /** From where, and to where. */
 const endsOf = operation({
   label: "migration.endsOf",
-  input: asked,
+  input: z.object(way),
   depends: { named, followed, pinOf, lastOf, nameOf },
   run: async (deps, { input: { project, preset } }): Promise<Ends | No> => {
     const { named, followed, pinOf, lastOf, nameOf } = deps;
@@ -51,15 +58,23 @@ const endsOf = operation({
   },
 });
 
-/** The threads that end, and what is open now. */
+/** The threads that end, what is open now, and where the memories go. */
 const planOf = operation({
   label: "migration.planOf",
-  input: z.object({ project: z.string(), ends: z.custom<Ends>() }),
-  depends: { list: listSlot.required, nameOf },
-  run: async ({ list, nameOf }, { input: { project, ends } }): Promise<Plan> => {
+  input: z.object({ project: z.string(), ends: z.custom<Ends>(), moves: movesShape }),
+  depends: { list: listSlot.required, nameOf, planMemory },
+  run: async (
+    { list, nameOf, planMemory },
+    { input: { project, ends, moves } },
+  ): Promise<Planned> => {
     const { from, to } = ends;
+    const memory = await planMemory.run({ input: { project, from, to, moves } });
+    if (memory.kind === "no") return memory;
+
+    const { kind: _kind, ...goes } = memory;
     const rows = await list.find({ project });
-    return {
+    const plan: Plan = {
+      ...goes,
       project,
       from: nameOf.run({ input: from }),
       to: nameOf.run({ input: to }),
@@ -69,6 +84,7 @@ const planOf = operation({
         .filter(({ state }) => state !== "rests")
         .map(({ id, title, state }) => ({ id, title, state })),
     };
+    return { kind: "plan", plan };
   },
 });
 
@@ -80,18 +96,26 @@ export const planned = operation({
   run: async ({ endsOf, planOf }, { input }): Promise<Planned> => {
     const ends = await endsOf.run({ input });
     if (ends.kind === "no") return ends;
-    return { kind: "plan", plan: await planOf.run({ input: { project: input.project, ends } }) };
+    const { project, moves = {} } = input;
+    return planOf.run({ input: { project, ends, moves } });
   },
 });
 
 /** The project follows the new one from here on. False: somebody else moved it first. */
 const write = operation({
   label: "migration.write",
-  input: z.object({ project: z.string(), ends: z.custom<Ends>() }),
+  input: z.object({
+    project: z.string(),
+    ends: z.custom<Ends>(),
+    memory: z.custom<Plan["memory"]>(),
+  }),
   depends: { changeIndex, nameOf },
-  run: async ({ changeIndex, nameOf }, { input: { project, ends } }) => {
+  run: async ({ changeIndex, nameOf }, { input: { project, ends, memory } }) => {
     const { from, to } = ends;
     const epoch = from.epoch ?? 0;
+    // The memories stay as they are. This says where they are from now on, so it is one write.
+    const went = Object.fromEntries(memory.map(({ from, to = from }) => [from, to]));
+    const moves = { ...from.moves, [epoch]: went };
     let isMine = false;
     const change = (had: Index): Index => {
       const now = new Map(Object.entries(had.follows ?? {})).get(project);
@@ -100,11 +124,28 @@ const write = operation({
         (now.epoch ?? 0) === epoch &&
         nameOf.run({ input: now }) === nameOf.run({ input: from });
       if (!isMine) return had;
-      return { ...had, follows: { ...had.follows, [project]: { ...to, epoch: epoch + 1 } } };
+      return { ...had, follows: { ...had.follows, [project]: { ...to, epoch: epoch + 1, moves } } };
     };
 
     await changeIndex.run({ input: { change } });
     return isMine;
+  },
+});
+
+/** What stops a migration. */
+const openIn = operation({
+  label: "migration.openIn",
+  input: z.custom<Plan>(),
+  run: (_, { input: { open, memory, places } }) => {
+    const homeless = memory.filter(({ to }) => to === undefined);
+    return [
+      ...(open.length ? ["These threads are not over yet:"] : []),
+      ...open.map(({ id, state }) => `${id}: ${state}`),
+      ...homeless.map(
+        ({ from, count }) =>
+          `${count} memories of "${from}" need a place: ${[...places, ARCHIVE].join(", ")}.`,
+      ),
+    ];
   },
 });
 
@@ -117,21 +158,22 @@ export const migrate = operation({
     from: z.string(),
     by: z.string(),
   }),
-  depends: { endsOf, planOf, write, record: recordSlot.required },
+  depends: { endsOf, planOf, openIn, write, record: recordSlot.required },
   run: async (
-    { endsOf, planOf, write, record },
-    { input: { project, preset, from, by } },
+    { endsOf, planOf, openIn, write, record },
+    { input: { project, preset, moves = {}, from, by } },
   ): Promise<Migrated> => {
     const ends = await endsOf.run({ input: { project, preset } });
     if (ends.kind === "no") return ends;
 
-    const plan = await planOf.run({ input: { project, ends } });
-    if (plan.open.length) {
-      const all = plan.open.map(({ id, state }) => `${id}: ${state}`);
-      return { kind: "no", why: ["These threads are not over yet:", ...all] };
-    }
+    const got = await planOf.run({ input: { project, ends, moves } });
+    if (got.kind === "no") return got;
+    const { plan } = got;
+    const why = openIn.run({ input: plan });
+    if (why.length) return { kind: "no", why };
 
-    const isMine = plan.from === from && (await write.run({ input: { project, ends } }));
+    const { memory } = plan;
+    const isMine = plan.from === from && (await write.run({ input: { project, ends, memory } }));
     if (!isMine) {
       const why = `"${project}" does not follow ${from} any more. Look at a new plan.`;
       return { kind: "no", why: [why] };

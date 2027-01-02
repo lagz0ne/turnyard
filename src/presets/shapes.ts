@@ -26,6 +26,22 @@ export const delegateShape = z.strictObject({
   maxTotal: many,
 });
 
+/** One bank of memories, for the agents of a project. */
+export const bankShape = z.strictObject({
+  /** Who shares it: all roles of the project, or the threads of one role. */
+  scope: z.enum(["project", "role"], { error: 'it is "project" or "role"' }),
+  /** true: an agent gets it at its start. false: only with the tool `recall`. */
+  autoRecall: z.boolean(),
+  /** How long a memory counts, such as "24h" or "7d". */
+  ttl: z.union([z.literal("none"), z.string().check(z.regex(/^[1-9]\d*[hd]$/))], {
+    error: 'it is "none", or a time such as "24h" or "7d"',
+  }),
+  /** So many characters that count at the same time. With the scope "role", for each role. */
+  limit: many,
+});
+
+export type Bank = z.infer<typeof bankShape>;
+
 const roleShape = z.strictObject({
   /** A name of `turnyard.json`, or one of ours. */
   agent: z.string().check(z.minLength(1)),
@@ -35,7 +51,12 @@ const roleShape = z.strictObject({
   files: z.enum(["read", "write"]),
   tools: z.array(z.string()),
   delegate: z.optional(z.record(z.string(), delegateShape)),
+  /** What it may do with each bank. Who can write can read it too. */
+  memory: z.optional(z.record(z.string(), z.enum(["read", "write"]))),
 });
+
+/** As the names in a file, such as "deadEnds". */
+const bankName = z.string().check(z.regex(/^[a-z][a-zA-Z0-9-]{0,39}$/));
 
 const nameShape = z.string().check(z.regex(/^[a-z][a-z0-9-]{0,39}$/));
 
@@ -48,6 +69,8 @@ export const presetShape = z.strictObject({
   maxTries: many,
   /** How many threads deep work goes, from the words of a person. */
   maxDepth: z.optional(many),
+  /** What agents can keep for later ones, by the name of the bank. */
+  memory: z.optional(z.record(bankName, bankShape)),
   roles: z.record(nameShape, roleShape),
 });
 
@@ -76,9 +99,64 @@ export const pinShape = z.object({
   version: z.int(),
   /** How many times the project moved to another preset before. So a thread knows if it ended. */
   epoch: z.optional(z.int()),
+  /** The version of what a person wrote for each agent of the project. */
+  instructions: z.optional(z.int()),
 });
 
 export type Pin = z.infer<typeof pinShape>;
+
+/** Where memories went when their project moved: from a place of the old preset to one of the new one. A
+ * place is a bank, such as "decided", or the one of a role, as in "lessons/doer". */
+export const movesShape = z.record(z.string(), z.string());
+
+export type Moves = z.infer<typeof movesShape>;
+
+/** Nobody reads the memories there, and nobody deletes them. */
+export const ARCHIVE = "archive";
+
+/** What a project follows now. */
+export const followShape = z.extend(pinShape, {
+  /** For each migration, by the epoch before it. */
+  moves: z.optional(z.record(z.string(), movesShape)),
+});
+
+export type Follow = z.infer<typeof followShape>;
+
+/** What an agent wants of the memory of its project. */
+export const recallShape = z.discriminatedUnion("kind", [
+  /** What it gets at its start. */
+  z.object({ kind: z.literal("start") }),
+  z.object({ kind: z.literal("recall"), words: z.string() }),
+  z.object({
+    kind: z.literal("remember"),
+    /** The same key is the same memory: a call can come twice. */
+    key: z.string(),
+    bank: z.string(),
+    text: z.string(),
+    supersedes: z.array(z.int()),
+  }),
+]);
+
+export type Recall = z.infer<typeof recallShape>;
+
+export const recalledShape = z.object({ text: z.string(), good: z.boolean() });
+
+export type Recalled = z.infer<typeof recalledShape>;
+
+/** One memory, as a person sees it. */
+export const memoryShown = z.object({
+  id: z.int(),
+  /** Its bank, or the bank and the role. */
+  place: z.string(),
+  text: z.string(),
+  at: z.number(),
+  /** The thread and the line that it comes from. */
+  thread: z.string(),
+  line: z.int(),
+  state: z.enum(["active", "expired", "superseded", "archived", "forgotten"]),
+});
+
+export type MemoryShown = z.infer<typeof memoryShown>;
 
 /** What a migration of a project does, before it does it. */
 export const planShape = z.object({
@@ -90,6 +168,12 @@ export const planShape = z.object({
   ends: z.number(),
   /** These stop it. Each one must be over first. */
   open: z.array(z.object({ id: z.string(), title: z.string(), state: z.string() })),
+  /** Where the memories go. With no `to`, you must name a place for them first. */
+  memory: z.array(z.object({ from: z.string(), count: z.number(), to: z.optional(z.string()) })),
+  /** The places of the new preset. */
+  places: z.array(z.string()),
+  /** These stay, and name a role that is gone: they can be wrong now. */
+  look: z.array(memoryShown),
 });
 
 export type Plan = z.infer<typeof planShape>;
@@ -104,6 +188,8 @@ export const rightsShape = z.object({
   maxTries: many,
   maxDepth: z.optional(many),
   delegate: z.optional(roleShape.shape.delegate),
+  /** The banks that it may use. */
+  memory: z.optional(z.record(z.string(), z.extend(bankShape, { may: z.enum(["read", "write"]) }))),
 });
 
 export type Rights = z.infer<typeof rightsShape>;

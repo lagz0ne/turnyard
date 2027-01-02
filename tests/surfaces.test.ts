@@ -5,7 +5,7 @@ import { makeTestClock } from "@tinkered/core/testing";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { makeHouse } from "./house";
-import { FREE } from "./rights";
+import { CREW, FREE, MAKERS } from "./rights";
 
 // The command line and the API, over a real port.
 
@@ -77,7 +77,7 @@ test("you read and save a preset", async () => {
   await writeFile(path, text.replace("name: project-chat", "name: mine"));
   expect((await line(["preset", "save", path])).out).toMatch(/^Saved: mine@1\./);
   expect((await line(["preset", "save", path])).out).toMatch(/^It is there already: mine@1\./);
-  await writeFile(path, text.replace("maxDepth: 3\n", ""));
+  await writeFile(path, text.replace("maxDepth: 2\n", ""));
   const wrong = await line(["preset", "save", path]);
   expect(wrong).toMatchObject({ code: 1, note: "maxDepth is missing.\n" });
   expect((await line(["preset", "save", join(home, "none")])).code).toBe(1);
@@ -110,7 +110,105 @@ test("a project follows one preset: with none nothing starts, and you select it 
   const late = await line(["project", "home", "--preset", "mission"]);
   expect(late).toMatchObject({ code: 1, note: expect.stringContaining("is a migration") });
   expect((await ask("POST", "/projects/home/preset", "{}")).status).toBe(400);
-  expect((await line(["project", "home"])).code).toBe(2);
+  expect((await line(["project", "--preset", "chat"])).code).toBe(2);
+});
+
+test("you write what each agent of a project reads, and delete what one of them kept", async () => {
+  const { ask, line, recall, home } = await house({ preset: CREW, follows: "crew" });
+  const none = await line(["project", "home"]);
+  expect(none.out).toBe("You wrote no instructions yet.\nAgents kept nothing yet.\n");
+
+  const file = join(home, "told.md");
+  await writeFile(file, "Use bun.\nNot npm.\n");
+  const save = (...more: string[]) => line(["project", "home", "--instructions", file, ...more]);
+  expect((await save()).out).toBe(
+    "Saved: version 1. Each thread of home that starts from now on reads it.\n",
+  );
+  expect((await save()).out).toContain("It is there already: version 1.");
+  expect(JSON.parse((await save("--json")).out)).toEqual({ version: 1, isNew: false });
+  expect(await line(["project", "home", "--instructions", "/no/file"])).toMatchObject({
+    code: 1,
+    note: 'There is no file "/no/file".\n',
+  });
+  expect(await line(["project", "moon", "--instructions", file])).toMatchObject({
+    code: 1,
+    note: expect.stringContaining('There is no project "moon"'),
+  });
+
+  await line(["send", "a", "say Hello", "--wait"]);
+  const keep = (key: string, text: string) =>
+    recall("a", { kind: "remember", key, bank: "lessons", text, supersedes: [] });
+  expect((await keep("1", "One.\nTwo.")).good).toBe(true);
+  await keep("2", "Three.");
+  expect((await line(["project", "home"])).out).toMatch(
+    /^Instructions, version 1:\n {2}Use bun\.\n {2}Not npm\.\nMemories:\n {2}1 {2}lessons {2}active {2}from a\n {6}One\.\n {6}Two\.\n/,
+  );
+
+  expect((await line(["project", "home", "--forget", "1"])).out).toBe(
+    "The words of memory 1 are gone.\n",
+  );
+  expect((await line(["project", "home", "--forget", "2", "--json"])).out).toBe("{}\n");
+  expect(await line(["project", "home", "--forget", "1"])).toMatchObject({
+    code: 1,
+    note: "There is no memory 1.\n",
+  });
+  const left = JSON.parse((await line(["project", "home", "--json"])).out);
+  expect(left).toMatchObject({
+    instructions: { version: 1 },
+    memories: [
+      { id: 1, text: "", state: "forgotten" },
+      { id: 2, text: "", state: "forgotten" },
+    ],
+  });
+  expect((await line(["records"])).out).toContain("memory 1 of home deleted");
+  expect((await ask("PUT", "/projects/home/instructions", "{}")).status).toBe(400);
+});
+
+test("a move says where the memories go, and needs a place for each", async () => {
+  const { line, recall, preset } = await house({ preset: CREW, follows: "crew" });
+  await preset(MAKERS);
+  await line(["send", "a", "say Hello", "--wait"]);
+  const keep = (key: string, bank: string, text: string) =>
+    recall("a", { kind: "remember", key, bank, text, supersedes: [] });
+  await keep("1", "lessons", "The builder tests.\nAlways.");
+  await keep("2", "tries", "No cache.");
+  await keep("3", "notes", "Mine.");
+  const move = (...flags: string[]) => line(["project", "home", "--preset", "makers", ...flags]);
+
+  expect((await move("--plan")).out).toBe(
+    [
+      "home: from crew@1 to makers@1. 1 thread will end. You can read them, and branch them to go on.",
+      "Memories:",
+      "  lessons  1  stays",
+      "  tries  1  needs a place",
+      "  notes/builder  1  needs a place",
+      "Places: lessons, notes/maker, archive",
+      "These name a role that is gone. They stay:",
+      "  1  The builder tests.",
+      "Give each memory a place: turnyard project home --preset makers@1 --move tries=<place>,notes/builder=<place> --plan",
+      "",
+    ].join("\n"),
+  );
+  expect(await move("--migrate")).toMatchObject({
+    code: 1,
+    note: expect.stringContaining('1 memories of "tries" need a place'),
+  });
+  expect(await move("--plan", "--move", "tries")).toMatchObject({
+    code: 1,
+    note: expect.stringContaining('There is no place "".'),
+  });
+
+  const where = ["--move", "tries=archive,notes/builder=notes/maker"];
+  const plan = await move("--plan", ...where);
+  expect(plan.out).toContain("  notes/builder  1  goes to notes/maker\n");
+  expect(plan.out).toContain(
+    "To do it: turnyard project home --preset makers@1 --move tries=archive,notes/builder=notes/maker --migrate\n",
+  );
+  expect(await move("--migrate", ...where)).toMatchObject({
+    code: 0,
+    out: "home moved from crew@1 to makers@1. 1 thread ended.\n",
+  });
+  expect((await line(["project", "home"])).out).toContain("  3  notes/maker  active  from a\n");
 });
 
 test("a project moves to another preset, with a plan first", async () => {

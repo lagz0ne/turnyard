@@ -67,6 +67,47 @@ roles:
   .replace("start: agent\n", "")
   .replace("maxTries: 5", "maxTries: 2");
 
+/** Banks for all and for each role. The reviewer reads the lessons and writes none. */
+export const CREW = `name: crew
+start: builder
+maxTries: 2
+maxDepth: 1
+memory:
+  lessons: { scope: project, autoRecall: true, ttl: none, limit: 60 }
+  tries: { scope: project, autoRecall: false, ttl: 24h, limit: 200 }
+  notes: { scope: role, autoRecall: true, ttl: 7d, limit: 200 }
+defaults:
+  role: { agent: script, files: write, tools: [] }
+  delegate:
+    { threads: [new], delivery: [queued], approval: none, maxParallel: 1, maxTotal: 2 }
+roles:
+  builder:
+    memory: { lessons: write, tries: write, notes: write }
+    delegate: { reviewer: {}, guest: {} }
+    instructions: Build.
+  reviewer:
+    memory: { lessons: read, notes: write }
+    instructions: Review.
+  guest:
+    instructions: Look.
+`;
+
+/** Another one: fewer banks, a smaller one, and the builder has another name. */
+export const MAKERS = `name: makers
+start: maker
+maxTries: 2
+memory:
+  lessons: { scope: project, autoRecall: true, ttl: none, limit: 30 }
+  notes: { scope: role, autoRecall: true, ttl: none, limit: 200 }
+roles:
+  maker:
+    agent: script
+    files: write
+    tools: []
+    memory: { lessons: write, notes: write }
+    instructions: Make.
+`;
+
 /** Each preset here has this name, and the projects of a test follow it. */
 export const NAME = "team";
 

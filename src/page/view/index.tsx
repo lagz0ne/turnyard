@@ -15,6 +15,7 @@ import { List, Start } from "./list";
 import { Machines } from "./machines";
 import { Logo } from "./parts";
 import { Preset, Presets } from "./presets";
+import { Project } from "./project";
 import { Thread } from "./thread";
 
 // The screens, and what each address shows.
@@ -96,4 +97,14 @@ const preset = createRoute({
   },
 });
 
-export const screens = root.addChildren([list, thread, machines, presets, preset]);
+const project = createRoute({
+  getParentRoute: () => root,
+  path: "/project/$project",
+  onEnter: ({ context, params }) => void context.scope.settle(rack.showProject, { input: params }),
+  component: function One() {
+    const { project: name } = project.useParams();
+    return <Project key={name} name={name} />;
+  },
+});
+
+export const screens = root.addChildren([list, thread, machines, presets, preset, project]);

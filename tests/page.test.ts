@@ -14,7 +14,7 @@ import type { Tap } from "@/thread/said";
 
 import { makeHouse, TOKEN } from "./house";
 import { enter, makePhone, makeShelf } from "./phone";
-import { FREE } from "./rights";
+import { CREW, FREE } from "./rights";
 
 // The page on a phone and the server, over a real port. Only the drawing is not here.
 
@@ -359,7 +359,7 @@ test("you move a project to another preset on the page, and its threads end ther
 
   const plan = (preset: string) => scope.run(rack.plan, { input: { project: "home", preset } });
   const migrate = (from: string) =>
-    scope.run(rack.migrate, { input: { project: "home", preset: "mission@1", from } });
+    scope.run(rack.migrate, { input: { project: "home", preset: "mission@1", from, moves: {} } });
   expect(await plan("nothing")).toMatchObject({ kind: "no" });
   expect(await plan("mission@1")).toMatchObject({ plan: { from: "chat@1", ends: 1, open: [] } });
   expect(await migrate("chat@9")).toMatchObject({
@@ -370,6 +370,39 @@ test("you move a project to another preset on the page, and its threads end ther
 
   await expect.poll(over).toBe("mission@1");
   expect(all()).toMatchObject({ home: { preset: "mission@1", epoch: 1 } });
+});
+
+test("you see what agents kept, delete one, and write what each of them reads", async () => {
+  const { line, recall, open } = await makeBoth({ preset: CREW, follows: "crew" });
+  const { scope } = await open();
+  await line(["send", "a", "say Hello", "--wait"]);
+  for (const key of ["1", "2"]) {
+    await recall("a", {
+      kind: "remember",
+      key,
+      bank: "lessons",
+      text: `No ${key}.`,
+      supersedes: [],
+    });
+  }
+
+  await scope.run(rack.showProject, { input: { project: "home" } });
+  const view = hold(scope.resolve(rack.project));
+  expect(view()).toMatchObject({ version: 0, text: "", memories: [{ text: "No 1." }, { id: 2 }] });
+
+  const forget = (id: number) => scope.run(rack.forgetMemory, { input: { project: "home", id } });
+  expect(await forget(1)).toEqual({ kind: "done" });
+  expect(view()?.memories.map(({ state }) => state)).toEqual(["forgotten", "active"]);
+  expect(await forget(1)).toEqual({ kind: "no", why: "There is no memory 1." });
+
+  const instruct = (project: string) =>
+    scope.run(rack.instruct, { input: { project, text: "Use bun." } });
+  expect(await instruct("home")).toEqual({ kind: "done" });
+  expect(view()).toMatchObject({ version: 1, text: "Use bun." });
+  expect(await instruct("moon")).toMatchObject({
+    kind: "no",
+    why: expect.stringContaining('There is no project "moon"'),
+  });
 });
 
 test("a page shows what the agent does now, until the line of it comes", async () => {

@@ -407,7 +407,10 @@ drop  ({ thread, task })
 // what an agent may do: section 10
 preset({ save })  // the next version
 select({ project, preset }) // once
-migrate({ project, preset, from })
+migrate({ project, preset, from,
+          moves }) // for memories
+instruct({ project, text })
+forget({ project, memory })
 ```
 
 ```text
@@ -599,7 +602,8 @@ type Step =
 - The provider's cache lives one hour where we can choose, because you often need more than five minutes for an answer.
 - A changed prompt runs first on 10 to 20 fixed tasks, and then only in new threads.
 - The project's skills come with its repository, and the agent can use them. It does not see the ones that come with the agent's program.
-- The instructions of a role are in the system prompt of each session of its threads, behind our own short text. They cannot change while a thread lives, because its preset version cannot.
+- The instructions of a role are in the system prompt of each session of its threads, behind our own short text, and the ones of the project follow. They cannot change while a thread lives, because its versions cannot.
+- The memory of the project is in the first message, and not in the system prompt. So each thread of a role has the same system prompt, and the cache holds.
 - When a provider is full, we wait as long as it says, or 10 seconds, then twice as long each time.
 
 </details>
@@ -626,6 +630,15 @@ type Step =
 - **You see the plan first:** how many threads end, and what must be over before. Then the project moves in one step.
 - **An ended thread stays,** and you can read it. Nobody gives it work. To go on, branch it: the new thread has its files, and the new preset.
 - **You can do all, in each thread.** The limits are for agents. Only you can say yes.
+
+**A project remembers, beyond one thread.** Two things reach a new agent: what you write, and what earlier agents kept.
+
+- **Instructions of the project:** your text, which each agent there reads after the one of its role. Such as: "the tests run with `bun run check`".
+- **Memory:** short facts that agents keep for later ones. The preset names the banks, and which role reads or writes each.
+- **Each memory says where it comes from:** the day and the thread.
+- **A newer memory supersedes an old one.** Only you can forget one.
+- **A full bank refuses more.** So the agent makes one short memory of several.
+- **A migration takes the memories along.** You say where each bank goes, or "archive".
 
 <details><summary>Exact: the preset</summary>
 
@@ -681,7 +694,54 @@ roles:
 - A thread of an issue or of Slack ends too. The next comment there hears it.
 - **The same for each preset:** only a person approves. Each text says who wrote it. Each task that was given has one result, and it goes to the giver. A machine with no free place only makes work wait.
 - A project can be stricter with `push`: `ask`, `yes` or `no`. A thread with the mark `outside` stays stricter too.
-- Three presets come with Turnyard: `chat`, `project-chat` and `mission`. You can change them, as your own.
+- Three presets come with Turnyard: `chat`, `project-chat` and `mission`. You can change them, as your own. An update of Turnyard can bring a next version of them, but never after one that you saved. A project stays on its version.
+
+</details>
+
+<details><summary>Exact: instructions and memory</summary>
+
+```yaml
+memory:
+  lessons:
+    scope: project  # or role
+    autoRecall: true
+    ttl: none       # or 24h, 7d
+    limit: 8000
+roles:
+  lead:
+    memory: { lessons: write }
+  worker:
+    memory: { lessons: read }
+```
+
+| Field | What it means |
+|---|---|
+| `scope` | Who shares it. `project`: all roles. `role`: the threads of one role, each role for itself. |
+| `autoRecall` | `true`: an agent that may read it gets it before its first task. `false`: only the tool `recall` finds it. |
+| `ttl` | So long a memory counts, in hours or days. `none`: always. |
+| `limit` | So many characters can count at the same time. With the scope `role`, for each role. |
+| `read`, `write` | What a role may do with the bank. `write` can read too. |
+
+```ts
+remember({
+  bank: "lessons",
+  text: "The tests need Docker.",
+  supersedes: [3],
+})
+recall({ words: "tests docker" })
+```
+
+- No field has a default, and `defaults` cannot hold them. A bank that no role uses is refused when you save.
+- An agent sees the two tools only when its role names a bank. In the call, it names the older memories that this one supersedes, also in another bank. The role must be allowed to write there.
+- A memory that expired or was superseded does not count, and no agent gets it at its start. Nothing deletes it: `recall` still finds it, after the ones that count, and says so.
+- `recall` wants each of its words in the memory. Its answer has at most 20,000 characters, and says how many more there are.
+- Two agents can keep something at the same time. Both are kept, and the limit holds. The same call twice, after a cut, keeps one.
+- The agent gets the memories in its first message, as information and not as an order. The words of a memory move in, so none can look like another one.
+- Forgetting deletes the words, and keeps the number. The records say who did it, and not what it said.
+- An agent has no other memory: we turn off the one of Claude Code, because no other thread could read it.
+- A thread of an issue or of Slack has no memory, because strangers write there and read its answers.
+- In a migration, a bank goes by itself only to one of the same name. The plan asks for a place for each other one, and shows the memories that name a role that is gone.
+- **Instructions** have versions, as presets. A thread keeps the version of its start, and its children have the same one. A branch gets the newest. An empty text means: none from now on.
 
 </details>
 
@@ -1087,11 +1147,11 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | 6. Many servers | Lose a server or a database, and no task. |
 | 7. The first size | Run 1,000 turns at once. |
 | 8. Presets | Say in one file which roles a project has, and what each one may do. |
-| 9. Migration (built) | Move a project to another preset. |
+| 9. Migration | Move a project to another preset. |
 | 10. Memory | Let a project remember, beyond one thread. |
 | 11. Topics | Let several agents and people talk about one subject. The topics are the to-do list too. |
 
-Steps 1 to 9 are built.
+Steps 1 to 10 are built.
 
 **A step is done when its tests pass, not when it works once.** The tests stop each part at each point, and look if a task got lost.
 
@@ -1108,7 +1168,7 @@ Steps 1 to 9 are built.
 | 7 | The gate alone, limits for each account, load. | 1,000 turns and 5,000 pages for one hour, with one zone gone. |
 | 8 | The form, the check when you save, versions in the book, one selection for each project, roles, rights and limits in `delegate`, immediate words from an agent. | A limit of the preset holds with each cut, and no right exists that no preset names. |
 | 9 | A plan first, with what ends and what is still open. Then one step for the whole project. | A stop in the middle leaves the project on one preset. |
-| 10 | Instructions of a project. Memory banks in the preset, each with a scope, a time and a limit; `remember` and `recall` for a role. Only a person can forget. | A new thread knows what an old one learned. |
+| 10 | Instructions of a project, with versions. Memory banks in the preset, each with a scope, a time and a limit; `remember` and `recall` for a role. Only a person can forget. | A new thread knows what an old one learned. |
 | 11 | Topics in the preset: who may open one, who wakes, what it needs first, and when it is done. | Two agents end a topic without a person, or stop at a limit. |
 
 **The tests**

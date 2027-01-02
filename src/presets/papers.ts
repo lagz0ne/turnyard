@@ -5,17 +5,21 @@ import { changePaper } from "@/stores/book";
 import { bookSlot } from "@/stores/slots";
 import { tellAll } from "@/thread/hint";
 
-import { type Pin, pinShape } from "./shapes";
+import { type Follow, followShape, type Pin } from "./shapes";
 
 // One paper for all servers: the last version of each preset, and the version that each project follows.
 
 const indexShape = z.object({
   /** The starters came already. So one that you take away stays away. */
   begun: z.optional(z.boolean()),
+  /** The last change of the starters that came. */
+  starters: z.optional(z.int()),
   /** The last version of each one. */
   last: z.record(z.string(), z.int()),
   /** The version that a project follows, by the name of the project. A person selected it, once. */
-  follows: z.optional(z.record(z.string(), pinShape)),
+  follows: z.optional(z.record(z.string(), followShape)),
+  /** The last version of what a person wrote for each agent of a project. */
+  instructions: z.optional(z.record(z.string(), z.int())),
 });
 
 export type Index = z.infer<typeof indexShape>;
@@ -48,6 +52,19 @@ export const changeIndex = operation({
   },
 });
 
+/** Writes the next version down. Another one can take the same number first: then it takes the one
+ * after it. */
+export const addPaper = operation({
+  label: "presets.addPaper",
+  input: z.object({ name: z.string(), after: z.int(), paper: z.string() }),
+  depends: { book: bookSlot.required },
+  run: async ({ book }, { input: { name, after, paper: text } }) => {
+    let version = after + 1;
+    while (!(await book.write({ name: `${name}@${version}`, was: undefined, text }))) version += 1;
+    return version;
+  },
+});
+
 const NAMED = /^([a-z][a-z0-9-]*)(?:@(\d+))?$/;
 
 /** "mission" is its last version, and "mission@2" the second one. None: it is not there. */
@@ -77,7 +94,7 @@ export const followed = operation({
   label: "presets.followed",
   input: z.object({ project: z.string() }),
   depends: { index },
-  run: async ({ index }, { input: { project } }) =>
+  run: async ({ index }, { input: { project } }): Promise<Follow | undefined> =>
     new Map(Object.entries((await index.run()).follows ?? {})).get(project),
 });
 
@@ -86,4 +103,17 @@ export const named = operation({
   label: "presets.named",
   depends: { projects: projects.required },
   run: ({ projects }) => (projects.length ? projects : ["home"]),
+});
+
+/** Why there is no such project. */
+export const noProject = operation({
+  label: "presets.noProject",
+  input: z.object({ project: z.string() }),
+  depends: { named },
+  run: ({ named }, { input: { project } }) => {
+    const all = named.run();
+    return all.includes(project)
+      ? undefined
+      : `There is no project "${project}" in turnyard.json. There is: ${all.join(", ")}.`;
+  },
 });

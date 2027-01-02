@@ -3,7 +3,7 @@ import { z } from "zod/mini";
 
 import { countSlot } from "@/numbers/shape";
 import { type Pauses, pausesSlot } from "@/pauses";
-import type { Seat } from "@/presets/shapes";
+import { type Recalled, recallShape, type Seat } from "@/presets/shapes";
 import { recordSlot, usedSlot } from "@/records/shape";
 import { serverName } from "@/stores/alone";
 import { openBell } from "@/stores/bell";
@@ -28,7 +28,7 @@ import { machines, press, pressed } from "./looks";
 import { LEASE, REPAIR, SAVED, TAKES } from "./numbers";
 import { relayRound } from "./relay";
 import { saidShape } from "./said";
-import { endedSlot, filled, placedSlot, seatSlot, seated, wordsSlot } from "./seats";
+import { endedSlot, filled, memorySlot, placedSlot, seatSlot, seated, wordsSlot } from "./seats";
 import {
   type Body,
   copiesShape,
@@ -114,7 +114,8 @@ const knowsPast = operation({
   run: (_, { input: { from, seat } }) => {
     const { role } = seat;
     const same = from.role?.preset === role.preset && from.role.version === role.version;
-    return same && from.role?.name === role.name && from.agent === seat.agent;
+    const told = from.role?.instructions === role.instructions;
+    return same && told && from.role?.name === role.name && from.agent === seat.agent;
   },
 });
 
@@ -725,7 +726,21 @@ export const words = operation({
   run: async ({ state, seated, words }, { input }) => {
     const had = await state.run({ input });
     const { role } = had ? await seated.run({ input: { thread: had } }) : {};
-    return role ? words.run({ input: role }) : "";
+    return had && role ? words.run({ input: { ...role, project: had.project } }) : "";
+  },
+});
+
+/** An agent reads or writes the memory of its project. Strangers can write in some threads, and read the
+ * answers: an agent there gets none of it, also when its preset says so. */
+export const recall = operation({
+  label: "harness.recall",
+  input: z.object({ thread: z.string(), ask: recallShape }),
+  depends: { state, memory: memorySlot.required },
+  run: async ({ state, memory }, { input: { thread: id, ask } }): Promise<Recalled> => {
+    const thread = await state.run({ input: { thread: id } });
+    if (!thread?.role?.memory || thread.outside) return { text: "", good: ask.kind === "start" };
+    const { project, last: line, role } = thread;
+    return memory.run({ input: { project, thread: id, line, role, ask } });
   },
 });
 
@@ -896,6 +911,7 @@ export const harness = capsule({
     seat: seatSlot.required,
     ended: endedSlot.required,
     words: wordsSlot.required,
+    memory: memorySlot.required,
     rule: ruleSlot.required,
     /** Can a thread have this account on the machine of the server? */
     choose: chooseSlot.required,
@@ -925,6 +941,7 @@ export const harness = capsule({
     row: rowOf,
     hostSays,
     words,
+    recall,
     starts: startsOf,
     hostLooked: heardLook,
     hostOld: heardOld,

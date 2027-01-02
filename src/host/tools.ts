@@ -5,7 +5,7 @@ import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { JOINT, type Offer, type Used } from "@/mediator/shapes";
-import { deliveryShape, type Rights } from "@/presets/shapes";
+import { deliveryShape, type Recall, type Recalled, type Rights } from "@/presets/shapes";
 import type { Row } from "@/stores/slots";
 import {
   type Call,
@@ -73,6 +73,11 @@ const talkSlot = tag<Operation.Handle<Promise<void>, { project: string; way: "fe
 const laterSlot = tag<Operation.Handle<Promise<string | undefined>, Later>>({
   label: "tools.later",
 });
+
+/** The memory of its project. */
+export const recallSlot = tag<Operation.Handle<Promise<Recalled>, { thread: string; ask: Recall }>>(
+  { label: "host.recall" },
+);
 
 /** So many threads in the list, and lines and characters of one thread. */
 const ROWS = 50;
@@ -240,6 +245,79 @@ const later = {
   },
 };
 
+/** What its preset says about one bank. */
+const describeBank = operation({
+  label: "tools.describeBank",
+  input: z.object({
+    bank: z.string(),
+    rule: z.custom<NonNullable<Rights["memory"]>[string]>(),
+  }),
+  run: (_, { input: { bank, rule } }) => {
+    const { scope, autoRecall, ttl, limit, may } = rule;
+    const who = scope === "project" ? "all roles of the project" : "the threads of your role";
+    const when = autoRecall ? "They get it at their start." : "They must look for it.";
+    const long = ttl === "none" ? "" : ` It expires after ${ttl}.`;
+
+    const write = may === "write" ? "" : " You can only read it.";
+    return `- "${bank}": for ${who}. ${when}${long} Room for ${limit} characters.${write}`;
+  },
+});
+
+/** What an agent reads about the two tools for the memory of its project. */
+const describeMemory = operation({
+  label: "tools.describeMemory",
+  input: z.custom<NonNullable<Rights["memory"]>>(),
+  depends: { describeBank },
+  run: ({ describeBank }, { input }) => {
+    const all = Object.entries(input);
+    const banks = all.map(([bank, rule]) => describeBank.run({ input: { bank, rule } }));
+    const mine = all.filter(([, { may }]) => may === "write").map(([bank]) => bank);
+
+    return [
+      {
+        name: "remember",
+        description: `Keeps one short fact for later agents, in a bank. They know nothing of your session, so write it so that it makes sense alone. Never a key or a password.
+
+The banks:
+${banks.join("\n")}`,
+        inputSchema: {
+          type: "object",
+          properties: {
+            bank: { type: "string", enum: mine },
+            text: { type: "string", description: "The fact, in one or two sentences." },
+            supersedes: {
+              type: "array",
+              items: { type: "integer" },
+              description:
+                "The numbers of older memories that do not count any more, because this one says it now. Use it to correct one, to make one of several, or to move one to another bank.",
+            },
+          },
+          required: ["bank", "text", "supersedes"],
+          additionalProperties: false,
+        },
+      },
+      {
+        name: "recall",
+        description: `Looks in the memory of this project for what older agents kept. You get the ones that count first, and then the old ones, with a word that says so.
+
+The banks:
+${banks.join("\n")}`,
+        inputSchema: {
+          type: "object",
+          properties: {
+            words: {
+              type: "string",
+              description: "Each of these words must be in it. Empty: the newest ones.",
+            },
+          },
+          required: ["words"],
+          additionalProperties: false,
+        },
+      },
+    ];
+  },
+});
+
 const callShape = z.discriminatedUnion("name", [
   z.object({
     name: z.literal("delegate"),
@@ -326,6 +404,37 @@ const callLater = operation({
     return resultOf.run({
       input: { text: why ?? `It comes in ${minutes} minutes. End your turn now.`, good: !why },
     });
+  },
+});
+
+const memoryShape = z.discriminatedUnion("name", [
+  z.object({ name: z.literal("recall"), arguments: z.object({ words: z.string() }) }),
+  z.object({
+    name: z.literal("remember"),
+    arguments: z.object({
+      bank: z.string(),
+      text: z.string().check(z.trim(), z.minLength(1)),
+      supersedes: z.array(z.int()),
+    }),
+  }),
+]);
+
+/** It looks in the memory of its project, or adds to it. */
+const callMemory = operation({
+  label: "tools.callMemory",
+  input: z.object({ params: z.unknown(), thread: z.custom<Caller>() }),
+  depends: { recall: recallSlot.required, resultOf },
+  run: async ({ recall, resultOf }, { input: { params, thread }, random }) => {
+    const call = z.safeParse(memoryShape, params);
+
+    if (!call.success) {
+      return resultOf.run({ input: { text: z.prettifyError(call.error), good: false } });
+    }
+
+    const { name, arguments: words } = call.data;
+    const ask: Recall =
+      name === "recall" ? { kind: name, ...words } : { kind: name, key: random.uuid(), ...words };
+    return resultOf.run({ input: await recall.run({ input: { thread: thread.id, ask } }) });
   },
 });
 
@@ -427,52 +536,54 @@ const callOther = operation({
   },
 });
 
-const NO_OTHERS = ["list", "read", "take", "later"];
+const MEMORY = ["remember", "recall"];
+const NO_OTHERS = ["list", "read", "take", "later", ...MEMORY];
+
+/** Does the preset of this role give it the tool, or the server? */
+const gives = operation({
+  label: "tools.gives",
+  input: z.object({ role: z.custom<Rights>(), name: z.string() }),
+  run: (_, { input: { role, name } }) => {
+    const { tools, delegate, memory = {} } = role;
+    const banks = Object.values(memory);
+    const rights = new Map<string, boolean>([
+      ["delegate", delegate !== undefined],
+      ["recall", banks.length > 0],
+      ["remember", banks.some(({ may }) => may === "write")],
+    ]);
+    return rights.get(name) ?? tools.includes(name);
+  },
+});
 
 /** Why this agent does not have this tool. None: it has it. Strangers can write in a thread, and read
  * its answers: then its agent sees no other thread, also when its preset says so. */
 const lacks = operation({
   label: "tools.lacks",
   input: z.object({ name: z.string(), thread: z.custom<Caller>() }),
-  run: (_, { input: { name, thread } }) => {
+  depends: { gives },
+  run: ({ gives }, { input: { name: tool, thread } }) => {
     const { role, outside } = thread;
-    if (outside && NO_OTHERS.includes(name)) {
+    if (outside && NO_OTHERS.includes(tool)) {
       return "Everybody can read and write in this thread, so its agent cannot do this here.";
     }
 
-    const [server = name] = name.split(JOINT);
-    const has = name === "delegate" ? role?.delegate : role?.tools.includes(server);
-    return has ? undefined : `Your preset does not give you "${server}".`;
+    const [name = tool] = tool.split(JOINT);
+    const has = role && gives.run({ input: { role, name } });
+    return has ? undefined : `Your preset does not give you "${name}".`;
   },
 });
 
-/** The agent calls a tool. None: its run is over. */
-const callTool = operation({
-  label: "tools.callTool",
+/** It calls one of our tools. None: its run is over. */
+const callOwn = operation({
+  label: "tools.callOwn",
   input: z.object({ params: z.unknown(), thread: z.custom<Caller>() }),
-  depends: {
-    lacks,
-    callDelegate,
-    callList,
-    callRead,
-    callTake,
-    callLater,
-    callAsk,
-    callOther,
-    resultOf,
-  },
+  depends: { callDelegate, callList, callRead, callTake, callLater, callAsk, resultOf },
   run: async (deps, { input: { params, thread } }) => {
-    const other = otherShape.safeParse(params);
-    const why = other.success && deps.lacks.run({ input: { name: other.data.name, thread } });
-    if (why) return deps.resultOf.run({ input: { text: why, good: false } });
-    if (other.success && other.data.name.includes(JOINT)) {
-      return deps.callOther.run({ input: { call: other.data, thread } });
-    }
-
     const call = z.safeParse(callShape, params);
     if (!call.success) {
       return deps.resultOf.run({ input: { text: z.prettifyError(call.error), good: false } });
     }
+
     switch (call.data.name) {
       case "delegate":
         return deps.callDelegate.run({ input: { share: call.data.arguments, thread } });
@@ -490,6 +601,25 @@ const callTool = operation({
   },
 });
 
+/** The agent calls a tool. None: its run is over. */
+const callTool = operation({
+  label: "tools.callTool",
+  input: z.object({ params: z.unknown(), thread: z.custom<Caller>() }),
+  depends: { lacks, callOwn, callMemory, callOther, resultOf },
+  run: async (deps, { input: { params, thread } }) => {
+    const other = otherShape.safeParse(params);
+    const name = other.data?.name ?? "";
+    const why = other.success && deps.lacks.run({ input: { name, thread } });
+    if (why) return deps.resultOf.run({ input: { text: why, good: false } });
+    if (other.success && name.includes(JOINT)) {
+      return deps.callOther.run({ input: { call: other.data, thread } });
+    }
+
+    const input = { params, thread };
+    return MEMORY.includes(name) ? deps.callMemory.run({ input }) : deps.callOwn.run({ input });
+  },
+});
+
 const askShape = z.object({
   id: z.optional(z.union([z.string(), z.number()])),
   method: z.string(),
@@ -502,13 +632,15 @@ const helloShape = z.object({ protocolVersion: z.string() });
 const ownOf = operation({
   label: "tools.ownOf",
   input: z.object({ thread: z.custom<Caller>() }),
-  depends: { asks: asksSlot.required, describeDelegate },
-  run: ({ asks, describeDelegate }, { input: { thread } }) => {
+  depends: { asks: asksSlot.required, describeDelegate, describeMemory },
+  run: ({ asks, describeDelegate, describeMemory }, { input: { thread } }) => {
     const { id, role, outside = false } = thread;
+
     const lines = role?.delegate;
     const delegate = lines ? [describeDelegate.run({ input: { lines, outside } })] : [];
     const more = asks.run({ input: { thread: id } }) ? [ask] : [];
-    return [...delegate, list, read, take, later, ...more];
+    const memory = role?.memory ? describeMemory.run({ input: role.memory }) : [];
+    return [...delegate, ...memory, list, read, take, later, ...more];
   },
 });
 
@@ -592,6 +724,8 @@ export const tools = capsule({
     /** The tools of other servers. */
     offer: offerSlot.required,
     later: laterSlot.required,
+    /** The memory of a project. */
+    recall: recallSlot.required,
     talk: talkSlot.required,
     use: useSlot.required,
   },

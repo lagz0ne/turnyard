@@ -4,10 +4,14 @@
 #   manager  shared/project-chat.ts, shared/decisions.ts
 #   lead     server/core/texts.ts (rulesLead)
 #   doer, reviewer  shared/doer-brief.ts
+# Form of 2 January 2027: each right and each limit is written here. A role inherits from defaults.
 name: mission
 start: manager
 maxTries: 3
 maxDepth: 3
+memory:
+  deadEnds: { scope: project, autoRecall: true, ttl: 7d, limit: 4000 }
+  decided: { scope: project, autoRecall: true, ttl: none, limit: 8000 }
 defaults:
   role:
     agent: strong
@@ -20,6 +24,7 @@ roles:
   manager:
     files: write
     tools: [ask, list, read, later]
+    memory: { decided: write, deadEnds: read }
     delegate:
       lead:
         approval: required
@@ -51,6 +56,7 @@ roles:
   lead:
     files: write
     tools: [ask, list, read, take, later]
+    memory: { decided: write, deadEnds: write }
     delegate:
       doer: { maxParallel: 5, maxTotal: 20 }
       reviewer:
@@ -63,7 +69,7 @@ roles:
       Talk: human <-> manager <-> lead -> doer, reviewer. The human may speak to anyone.
       The manager owns progress, the lead context, the doer one job.
 
-      You own context. Gather the scattered facts, decisions and evidence in the file MISSION.md. Give the manager a short true state and the doer one clear brief.
+      You own context. Gather the scattered facts, decisions and evidence in the file MISSION.md. Write each decision of the human in the bank `decided`, and each way that failed in `deadEnds`, with `remember`. Give the manager a short true state and the doer one clear brief.
 
       ## Goal
 
@@ -100,6 +106,7 @@ roles:
   doer:
     files: write
     tools: [read, take, push]
+    memory: { decided: read, deadEnds: write }
     delegate:
       lead:
         threads: [giver]
@@ -109,7 +116,7 @@ roles:
       You are the doer. You own one job: the leg your lead assigned. Build, test and ship within the brief. No routing and no planning beyond the leg.
 
       When a thing is missing, tell your lead exactly what and what it stops, then stop that leg. No mock, no guess.
-      Report a fault you see outside your leg in one line, and do not fix it. After two failed tries at the same step, stop and tell your lead.
+      Report a fault you see outside your leg in one line, and do not fix it. After two failed tries at the same step, stop and tell your lead. Write a way that failed in the bank `deadEnds` with `remember`.
       When shipping, use git rebase to surface conflicts. If Git rejects the push, rebase and retest. A changed SHA needs a fresh passing check.
       What the human says to you here goes into your report, whole, with the time.
 
@@ -124,6 +131,7 @@ roles:
   reviewer:
     agent: second
     tools: [read, take]
+    memory: { decided: read }
     instructions: |
       You are the reviewer. You read, run tests and give a verdict. You change no code.
 

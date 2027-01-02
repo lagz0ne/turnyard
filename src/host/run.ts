@@ -1,6 +1,7 @@
 import { operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { prefaceOf } from "@/agents/words";
 import { countSlot } from "@/numbers/shape";
 import type { Grown } from "@/thread/hint";
 import { WHOLE } from "@/thread/numbers";
@@ -10,6 +11,7 @@ import { checkOf } from "@/thread/view";
 import { agentSlot, type Heard, type Said, type Talk } from "./agent";
 import { type Lease, openLease } from "./lease";
 import { linesAfter, pastOf } from "./past";
+import { recallSlot } from "./tools";
 import type { Hears, Told } from "./wishes";
 
 // One run: one start of an agent, for one turn of a thread.
@@ -68,14 +70,25 @@ export const listenSlot = tag<Operation.Handle<() => void, { thread: string; hea
 const startAgent = operation({
   label: "run.startAgent",
   input: z.object({ thread: z.custom<Thread>(), until: z.instanceof(AbortSignal) }),
-  depends: { agents: agentSlot.all, linesAfter, pastOf, words: wordsSlot.required },
+  depends: {
+    agents: agentSlot.all,
+    linesAfter,
+    prefaceOf,
+    pastOf,
+    words: wordsSlot.required,
+    recall: recallSlot.required,
+  },
   run: async (deps, { input: { thread, until } }): Promise<Talk> => {
-    const { agents, linesAfter, pastOf, words } = deps;
+    const { agents, linesAfter, prefaceOf, pastOf, words, recall } = deps;
     const after = (thread.turn?.from ?? 1) - 1;
     const lines = await linesAfter.run({ input: { thread: thread.id, after } });
     const instructions = await words.run({ input: { thread: thread.id } });
 
-    const past = () => pastOf.run({ input: { thread } });
+    const past = async () => {
+      const ask = { kind: "start" } as const;
+      const { text: memory } = await recall.run({ input: { thread: thread.id, ask } });
+      return prefaceOf.run({ input: { past: await pastOf.run({ input: { thread } }), memory } });
+    };
     for (const agent of agents) {
       const talk = agent.run({ input: { thread, lines, past, instructions, until } });
       if (talk) return talk;

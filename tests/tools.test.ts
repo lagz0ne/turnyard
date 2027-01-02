@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 
 import { exits } from "@tinkered/cli/test";
-import { capsule, createScope, operation } from "@tinkered/core";
+import { capsule, createScope, operation, type Scope } from "@tinkered/core";
 import { afterEach, expect, test } from "vite-plus/test";
 import { z } from "zod/mini";
 
@@ -20,7 +20,7 @@ import { memory } from "@/stores/memory";
 import { harness } from "@/thread/harness";
 import type { Effect, Call, Rule, Task } from "@/thread/shapes";
 
-import { keep, makeKinds, makeRights } from "./rights";
+import { CREW, keep, makeKinds, makeRights } from "./rights";
 import { makeTracker } from "./tracker";
 import { makePapers } from "./world";
 
@@ -57,18 +57,37 @@ const tracked = serversShape.parse({
 
 const nameShape = z.object({ tools: z.array(z.object({ name: z.string() })) });
 
+type More = { servers: Servers; rights: Partial<Rights>; preset: string | undefined };
+
+/** The role of the thread: the first one of this preset, or one with these rights. */
+const roleIn = async (
+  scope: Scope.Handle,
+  kinds: ReturnType<typeof makeKinds>,
+  { servers, rights, preset }: More,
+) => {
+  await keep(scope, kinds, { text: preset, follows: preset && "crew" });
+  const seat = await scope.run(kinds.placed, { input: { project: "home" } });
+  if (preset && seat.kind === "seat") return seat.role;
+
+  const all = makeRights();
+  return { ...all, tools: [...all.tools, ...Object.keys(servers)], ...rights };
+};
+
 const begin = async ({
   asks = false,
   servers = {},
   far = fetch,
   outside,
   rights = {},
+  preset,
 }: {
   asks?: boolean;
   servers?: Servers;
   far?: typeof fetch;
   outside?: boolean;
   rights?: Partial<Rights>;
+  /** The one of its project. Its first role is the one of the thread. */
+  preset?: string;
 } = {}) => {
   const calls: Call[] = [];
   const around = capsule({
@@ -137,6 +156,7 @@ const begin = async ({
     seat: kinds.seatOf,
     ended: kinds.ended,
     words: kinds.wordsFor,
+    memory: kinds.recall,
     rule: around.rule,
     choose: around.choose,
     server: "here",
@@ -152,6 +172,7 @@ const begin = async ({
     read: core.read,
     offer: others.offer,
     later: core.later,
+    recall: core.recall,
     talk: around.talk,
     use: others.use,
   });
@@ -171,10 +192,7 @@ const begin = async ({
   }).ready;
   closers.push(() => scope.close());
   await scope.run(kinds.begin);
-  await keep(scope, kinds);
-
-  const all = makeRights();
-  const role = { ...all, tools: [...all.tools, ...Object.keys(servers)], ...rights };
+  const role = await roleIn(scope, kinds, { servers, rights, preset });
   const thread = { id: "a", project: "home", outside, role };
   const server = createServer((ask, answer) => {
     void scope.run(own.serve, { input: { ask, answer, thread } });
@@ -236,6 +254,50 @@ test("an agent finds the tool, with the roles that it can name", async () => {
   const words = JSON.stringify(result);
   expect(words).toContain('"enum":["agent"]');
   expect(words).toContain("At most 8 open at once, and 40 in all");
+});
+
+const BANK = { scope: "project", autoRecall: true, ttl: "none", limit: 100 } as const;
+
+test("an agent keeps a memory and finds it, as its role says", async () => {
+  const names = async (ask: Awaited<ReturnType<typeof begin>>["ask"]) =>
+    (await ask("tools/list")).result.tools.map(({ name }: { name: string }) => name);
+  const { ask, use, put } = await begin({ preset: CREW });
+  await put("a", "say Hello");
+
+  expect(await names(ask)).toEqual(["delegate", "remember", "recall"]);
+  const { tools } = (await ask("tools/list")).result;
+  expect(JSON.stringify(tools)).toContain('"enum":["lessons","tries","notes"]');
+  expect(await use("recall", { words: "tests" })).toEqual({
+    content: [{ type: "text", text: "There is no such memory." }],
+    isError: false,
+  });
+  const fact = { bank: "lessons", text: "Tests need Docker.", supersedes: [] };
+  expect(await use("remember", fact)).toEqual({
+    content: [{ type: "text", text: 'It is memory 1 of "lessons".' }],
+    isError: false,
+  });
+  expect((await use("recall", { words: "docker" })).content[0].text).toContain(
+    "Tests need Docker.",
+  );
+  expect(await use("remember", { ...fact, bank: "attic" })).toMatchObject({ isError: true });
+  expect(await use("remember", { bank: "lessons" })).toMatchObject({ isError: true });
+});
+
+test.each([
+  ["reads", { lessons: { ...BANK, may: "read" } }, false, ["recall"]],
+  ["has no bank", undefined, false, []],
+  ["answers strangers", { lessons: { ...BANK, may: "write" } }, true, []],
+] as const)("a role that %s gets no more tools than that", async (_, memory, outside, has) => {
+  const { ask, use, put } = await begin({
+    rights: { tools: [], delegate: undefined, memory },
+    outside,
+  });
+  await put("a", "say Hello");
+
+  const { tools } = (await ask("tools/list")).result;
+  expect(tools.map(({ name }: { name: string }) => name)).toEqual(has);
+  const fact = { bank: "lessons", text: "x", supersedes: [] };
+  expect(await use("remember", fact)).toMatchObject({ isError: true });
 });
 
 test("a call reaches the thread, and a wrong one says what is wrong", async () => {

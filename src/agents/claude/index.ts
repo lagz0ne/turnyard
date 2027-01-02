@@ -11,7 +11,7 @@ import type {
 import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { about, memoryOf, nameOfWords, newsOf, noteOf } from "@/agents/words";
+import { about, nameOfWords, newsOf, noteOf } from "@/agents/words";
 import type { Coder } from "@/host/accounts";
 import type { Heard, Job, Said, Talk } from "@/host/agent";
 import type { Box } from "@/host/boxes";
@@ -229,6 +229,8 @@ const optionsOf = operation({
         CLAUDE_CODE_PROMPT_CACHE_TTL: "1h",
         // Only the skills of the project.
         CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: "1",
+        // Its own memory ends with its thread. The one of the project reaches the others.
+        CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
       },
       settingSources: ["project"],
       skills: "all",
@@ -331,19 +333,19 @@ const brief = operation({
     thread: z.string(),
     lines: z.custom<readonly Line[]>(),
     known: z.string(),
-    /** What the thread had before, for a session that knows nothing of it. */
+    /** What a session that knows nothing reads first. */
     past: z.string(),
     hearing: z.custom<Hearing>(),
   }),
-  depends: { wordId, memoryOf, noteOf, newsOf },
-  run: async ({ wordId, memoryOf, noteOf, newsOf }, { input, random }) => {
+  depends: { wordId, noteOf, newsOf },
+  run: async ({ wordId, noteOf, newsOf }, { input, random }) => {
     const { program, thread, lines, known, past, hearing } = input;
     const tasks = lines.flatMap(({ body }) => (body.kind === "task" ? [body.task] : []));
     const fresh = tasks.filter(
       (task) => !known.includes(wordId.run({ input: { thread, task: task.id } })),
     );
     for (const task of fresh) {
-      const before = task === fresh[0] && past ? memoryOf.run({ input: { past } }) : "";
+      const before = task === fresh[0] ? past : "";
       await program.tell(task, { before, after: noteOf.run({ input: { task, lines } }) });
     }
 

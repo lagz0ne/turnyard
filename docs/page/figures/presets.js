@@ -10,13 +10,23 @@ roles:
     tools: [ask, list, read,
       take, later, push]
     instructions: ""`],
-['Project chat',[['You write in one thread','The role "coordinator"'],['Workers do the work','At most 4 at the same time'],['A worker can ask back','Only the one that gave it the task'],['No yes of yours for each worker','approval: none']],`name: project-chat
+['Project chat',[['You write in one thread','The role "coordinator"'],['Workers do the work','At most 4 at the same time'],['A worker can ask back','Only the one that gave it the task'],['No yes of yours for each worker','approval: none'],['What you decided is kept','Each new agent gets it at its start']],`name: project-chat
 start: coordinator
-maxTries: 5
-maxDepth: 3
+maxTries: 3
+maxDepth: 2
+memory:
+  decided:
+    scope: project
+    autoRecall: true
+    ttl: none
+    limit: 8000
+  lessons: ...
 roles:
   coordinator:
-    ...
+    files: read
+    memory:
+      decided: write
+      lessons: write
     delegate:
       worker:
         threads: [new, any]
@@ -24,13 +34,22 @@ roles:
         approval: none
         maxParallel: 4
         maxTotal: 20`],
-['Mission',[['One goal, and "done when"','The role "lead"'],['A leg of the road','A doer, with its own check'],['After 3 failed tries','You decide'],['A doer cannot push','"push" is not in its tools']],`name: mission
+['Mission',[['One goal, and "done when"','The role "lead"'],['A leg of the road','A doer, with its own check'],['After 3 failed tries','You decide'],['A doer cannot push','"push" is not in its tools'],['What failed is kept for 7 days','So no doer tries it again']],`name: mission
 start: lead
 maxTries: 3
 maxDepth: 2
+memory:
+  decided: ...
+  deadEnds:
+    scope: project
+    autoRecall: true
+    ttl: 7d
+    limit: 4000
 roles:
   lead:
-    ...
+    memory:
+      decided: write
+      deadEnds: write
     delegate:
       doer:
         threads: [new, own]

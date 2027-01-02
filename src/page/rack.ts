@@ -1,7 +1,9 @@
 import { capsule, data, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { api, board, type Said } from "./contract";
+import { movesShape } from "@/presets/shapes";
+
+import { api, board, type ProjectView, type Said } from "./contract";
 
 // The presets, as you read and change them on a phone.
 
@@ -51,9 +53,60 @@ const plan = operation({
 /** Does what the plan said. */
 const migrate = operation({
   label: "rack.migrate",
-  input: z.object({ project: z.string(), preset: z.string(), from: z.string() }),
+  input: z.object({
+    project: z.string(),
+    preset: z.string(),
+    from: z.string(),
+    /** Where the memories of each place go. */
+    moves: movesShape,
+  }),
   depends: { call: api["preset.migrate"] },
   run: ({ call }, { input }): Promise<Said> => call.run({ input }),
+});
+
+/** The project that you look at. None: the server did not say it yet. */
+const project = data<ProjectView | null>({ label: "rack.project", initial: null });
+
+const showProject = operation({
+  label: "rack.showProject",
+  input: z.object({ project: z.string() }),
+  depends: { view: project.controller, call: api["project.show"] },
+  run: async ({ view, call }, { input }) => {
+    view.set(null);
+    view.set(await call.run({ input }));
+  },
+});
+
+/** Each thread that starts from now on reads these words. */
+const instruct = operation({
+  label: "rack.instruct",
+  input: z.object({ project: z.string(), text: z.string() }),
+  depends: {
+    view: project.controller,
+    instruct: api["project.instruct"],
+    call: api["project.show"],
+  },
+  run: async ({ view, instruct, call }, { input }): Promise<Said> => {
+    const got = await instruct.run({ input });
+    if (got.kind === "done") view.set(await call.run({ input: { project: input.project } }));
+    return got;
+  },
+});
+
+/** The words of a memory go, for good. */
+const forgetMemory = operation({
+  label: "rack.forgetMemory",
+  input: z.object({ project: z.string(), id: z.int() }),
+  depends: {
+    view: project.controller,
+    forget: api["project.forget"],
+    call: api["project.show"],
+  },
+  run: async ({ view, forget, call }, { input }): Promise<Said> => {
+    const got = await forget.run({ input });
+    if (got.kind === "done") view.set(await call.run({ input: { project: input.project } }));
+    return got;
+  },
 });
 
 /** The threads from before the last migration of their project ended. This knows which ones. */
@@ -86,5 +139,16 @@ export const endedBy = resource({
 
 export const rack = capsule({
   label: "rack",
-  exports: { view, show, save, select, plan, migrate },
+  exports: {
+    view,
+    show,
+    save,
+    select,
+    plan,
+    migrate,
+    project,
+    showProject,
+    instruct,
+    forgetMemory,
+  },
 });

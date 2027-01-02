@@ -20,6 +20,7 @@ import {
   saveSlot,
   wordsSlot,
 } from "./run";
+import { recallSlot } from "./tools";
 
 const name = tag<string>({ label: "host.name" });
 
@@ -56,6 +57,7 @@ export const host = capsule({
     listen: listenSlot.required,
     // The six calls to the server.
     words: wordsSlot.required,
+    recall: recallSlot.required,
     next: nextSlot.required,
     wait: waitSlot.required,
     read: readSlot.required,

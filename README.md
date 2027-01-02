@@ -50,7 +50,7 @@ turnyard help
 
 - The page is at `http://127.0.0.1:4717`. `turnyard phone laptop` gives you the link to sign in.
 
-- The words of a task are the script: `say`, `ask`, `push`, `give`, `wait 3s`, `fail`. `give say One | say Two` starts two threads, in a project whose preset permits it. Other words get one plain answer.
+- The words of a task are the script: `say`, `ask`, `push`, `give`, `keep`, `wait 3s`, `fail`. `give say One | say Two` starts two threads, in a project whose preset permits it. Other words get one plain answer.
 - This `push` is no Git push. It writes one line in `pushes.jsonl`.
 - Stop the server when you like, also with `kill -9`. Start it again, and it goes on.
 
@@ -364,6 +364,7 @@ turnyard project shop \
 - **Its threads end.** You can read them, and nobody can write there. New threads have the new preset.
 - **Nothing may be open.** The plan names each thread that still works, waits or asks you something.
 - **To go on with an old thread,** branch it. The new one has its files, and the new preset. For a GitHub issue, open a new issue.
+- **What agents kept goes with it.** When the new preset has no bank of the same name, the plan asks where it goes: `--move lessons=decided,notes=archive`.
 
 Your own preset starts from a copy of another one:
 
@@ -429,6 +430,41 @@ roles:
   }
 }
 ```
+
+**A project remembers.** Two things reach each new agent there: what you write, and what earlier agents kept.
+
+```sh
+turnyard project shop \
+  --instructions rules.md
+turnyard project shop
+turnyard project shop --forget 3
+```
+
+- **Your instructions** come after the ones of the role. A thread keeps the version that it started with.
+- **What agents keep** goes into banks, which the preset names. `project-chat` has two: `decided` and `lessons`.
+
+```yaml
+memory:
+  lessons:
+    scope: project
+    autoRecall: true
+    ttl: none
+    limit: 8000
+roles:
+  lead:
+    memory: { lessons: write }
+```
+
+| Field        | What                                                                                   |
+| ------------ | -------------------------------------------------------------------------------------- |
+| `scope`      | `project`: all roles share it. `role`: each role has its own.                          |
+| `autoRecall` | `true`: a new agent gets it at its start. `false`: the agent must look, with `recall`. |
+| `ttl`        | So long a memory counts: `24h`, `7d`, or `none` for always.                            |
+| `limit`      | So many characters can count at the same time. Then the agent must make them shorter.  |
+
+- **An agent corrects a memory with a newer one.** The old one does not count any more, and is still there to read.
+- **Only you can forget one,** here or on the page: "Presets", then "Open" at the project. Then its words are gone.
+- An agent that works on a GitHub issue or for Slack gets no memory, because other people write there.
 
 Three larger ones, made from the public texts of other projects, are in [docs/presets](docs/presets).
 
