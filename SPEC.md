@@ -37,6 +37,7 @@ It is for one person with coding work first. A team can come later.
 - **Line:** one thing that happened, with a number. A line never changes.
 - **Host:** a machine that runs agents. **Place:** room for one turn on it.
 - **Child:** a thread that an agent started. **Branch:** a second try from an older task.
+- **Screen:** what you see on the page and in the terminal. It is a list of **blocks**, and each block is a whole part, such as the list of threads.
 - **Preset:** a file with the roles of a project, and what each one may do. **Role:** what one agent in it is for.
 
 ## 3. The rules
@@ -383,6 +384,13 @@ It runs on Tinker (Core, React, Bun) and TanStack Router.
 - **The list shows first what needs you,** then new results, then what runs, what waits, and the rest.
 - **Agents can draw** a choice, a form, a table, a picture or a code change. They pick from our parts. No code from an agent runs in the page.
 
+**You can change our screens with words.** You tell an agent "group my threads by project", and the page and the terminal change.
+
+- **A screen is a list of whole blocks:** the threads, counts, a new task, a button, a text, links, machines, accounts. The agent changes their order and settings, and makes new screens. It writes no code.
+- **Only a role with the right `screens` can do it.** The preset `master` has one. An agent that works where strangers write never has it.
+- **No screen can hide what needs you:** a question that no block shows, a warning and a pause are there always. Your yes to a push is no block.
+- **You can take each change back,** or go to our own screens again. That place is always the last line.
+
 **A program can lead the work too.** It uses the same calls as the page. When it stops, it reads the threads again and goes on. The same task id counts once.
 
 <details><summary>Exact: the calls, the API, the drawn parts, a check</summary>
@@ -491,6 +499,68 @@ part({
 - When the agent gave parts of the task to others, the check runs after their results came in and its own work on them ended.
 - A check has 10 minutes. One that cannot run is a fault, not a "no".
 - The ids come from the plan, such as `search/index`. So a second start sends nothing twice.
+
+</details>
+
+<details><summary>Exact: the screens</summary>
+
+```yaml
+home:
+  - new-task:
+      place: top
+  - counts:
+      project: all
+      states: [needs you, runs]
+  - threads:
+      project: all
+      states: [needs you, new, runs,
+        waits, stopped, rests]
+      group: project
+      fold: [home]
+      lines: 1
+  - links:
+      to: [machine-room]
+machine-room:
+  - machines: {}
+  - accounts: {}
+```
+
+| Block | Its settings |
+|---|---|
+| `new-task` | `place`: `top` or `bottom`. |
+| `threads` | `project`: a name, or `all`. `states`: which ones. `group`: by `state`, `project` or `agent`. `fold`: the groups that are closed until you open them. `lines`: 1 or 2 for each thread. |
+| `counts` | `project`, `states`: how many threads are in each. |
+| `button` | `name`, `project`, `task`: a tap starts this task in a new thread. You see the whole task below the name. |
+| `text` | `text`: plain words, at most 1,000 characters. |
+| `links` | `to`: our pages `machines`, `presets`, `issues`, `slack`, or other screens. |
+| `machines`, `accounts` | None. |
+
+- No setting has a default. A missing or unknown one refuses the file, and you hear where it is.
+- The screen `home` is always there. It is the first one.
+- Each save is a new version in the book, and an old one never changes. Each save names the version that it started from. When another one came first, it is refused, and nothing is lost.
+- **Always there, outside the file:** warnings, what is paused, each thread that needs you and that no open group shows, the switch for messages, and the link to the file with its version.
+- A terminal draws the same screens. There, a new task is the first line, and the last line takes the last change back.
+
+```yaml
+# in a role of a preset
+screens:
+  change: [any]     # or names
+  approval: none    # or required
+```
+
+```ts
+screens()            // the file, its version
+"change-screen"({
+  screen: "home",
+  blocks: [ ... ],   // all of them
+  version: 3,
+})
+```
+
+- An agent sees the two tools only with this right. It gives all blocks of one screen. No blocks: the screen goes away.
+- A change is a call as a push is: the thread writes it down before, and the records say which rule permitted it. With `approval: required`, you see the new blocks first.
+- When a machine stops at that moment, you are asked, as with each call. To run it again is safe here: the change counts once.
+- You change the file on the page, with `turnyard screens`, or by the API. A key of a program cannot.
 
 </details>
 
@@ -694,7 +764,7 @@ roles:
 - A thread of an issue or of Slack ends too. The next comment there hears it.
 - **The same for each preset:** only a person approves. Each text says who wrote it. Each task that was given has one result, and it goes to the giver. A machine with no free place only makes work wait.
 - A project can be stricter with `push`: `ask`, `yes` or `no`. A thread with the mark `outside` stays stricter too.
-- Three presets come with Turnyard: `chat`, `project-chat` and `mission`. You can change them, as your own. An update of Turnyard can bring a next version of them, but never after one that you saved. A project stays on its version.
+- Four presets come with Turnyard: `chat`, `project-chat`, `mission` and `master`. You can change them, as your own. An update of Turnyard can bring a next version of them, but never after one that you saved. A project stays on its version.
 
 </details>
 
@@ -1150,8 +1220,9 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | 9. Migration | Move a project to another preset. |
 | 10. Memory | Let a project remember, beyond one thread. |
 | 11. Topics | Let several agents and people talk about one subject. The topics are the to-do list too. |
+| 12. Screens | Tell an agent what you want to see, and the page and the terminal change. |
 
-Steps 1 to 10 are built.
+Steps 1 to 10 and 12 are built.
 
 **A step is done when its tests pass, not when it works once.** The tests stop each part at each point, and look if a task got lost.
 
@@ -1170,6 +1241,7 @@ Steps 1 to 10 are built.
 | 9 | A plan first, with what ends and what is still open. Then one step for the whole project. | A stop in the middle leaves the project on one preset. |
 | 10 | Instructions of a project, with versions. Memory banks in the preset, each with a scope, a time and a limit; `remember` and `recall` for a role. Only a person can forget. | A new thread knows what an old one learned. |
 | 11 | Topics in the preset: who may open one, who wakes, what it needs first, and when it is done. | Two agents end a topic without a person, or stop at a limit. |
+| 12 | The screens as one file of whole blocks, with versions. The right `screens`, two tools, and what no screen can hide. | A change counts once with each cut, and a thread that needs you shows on each screen. |
 
 **The tests**
 

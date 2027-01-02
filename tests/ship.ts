@@ -140,6 +140,7 @@ export const makeShip = async (options: {
     offer: line.offer,
     later: line.later,
     recall: line.recall,
+    screen: line.screen,
     talk: between.talk,
     use: line.use,
   });
@@ -227,7 +228,7 @@ export const makeShip = async (options: {
     once: runner.once,
   });
   const program = kit(from);
-  const player = script({ pace: 0, recall: line.recall });
+  const player = script({ pace: 0, recall: line.recall, screen: line.screen });
   const coder = claude({ box: inside.open, kit: program.load });
   const third = acp({
     find: mine.find,

@@ -167,6 +167,7 @@ await run(async ({ env, stdout, signal }) => {
     offer: line.offer,
     later: line.later,
     recall: line.recall,
+    screen: line.screen,
     talk: between.talk,
     use: line.use,
   });
@@ -263,7 +264,7 @@ await run(async ({ env, stdout, signal }) => {
     signal,
   });
   const program = kit({ ...packed, given: code && (await import(code)) });
-  const player = script({ pace: 40, recall: line.recall });
+  const player = script({ pace: 40, recall: line.recall, screen: line.screen });
   const coder = claude({ model, box: inside.open, kit: program.load });
   const other = codex({ model: codexModel, box: inside.open, program: second.load });
   const third = acp({

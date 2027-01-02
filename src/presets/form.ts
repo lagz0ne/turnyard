@@ -64,6 +64,7 @@ type Filled = ReturnType<typeof filled.run>;
 const ROLE = ["agent", "instructions", "files", "tools"];
 const DELEGATE = ["threads", "delivery", "approval", "maxParallel", "maxTotal"];
 const BANK = ["scope", "autoRecall", "ttl", "limit"];
+const SCREENS = ["change", "approval"];
 
 const parts = z.record(z.string(), z.looseObject({}));
 
@@ -80,8 +81,12 @@ const missing = operation({
     );
     const all = Object.entries(roles).flatMap(([name, role]) => {
       const gives = parts.safeParse(role["delegate"]).data ?? {};
+      const screens = z.looseObject({}).safeParse(role["screens"]).data;
       return [
         ...ROLE.filter((field) => !(field in role)).map((field) => `roles.${name}.${field}`),
+        ...(screens ? SCREENS.filter((field) => !(field in screens)) : []).map(
+          (field) => `roles.${name}.screens.${field}`,
+        ),
         ...Object.entries(gives).flatMap(([to, one]) =>
           DELEGATE.filter((field) => !(field in one)).map(
             (field) => `roles.${name}.delegate.${to}.${field}`,

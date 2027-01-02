@@ -2,36 +2,26 @@
 import { useData, useRun } from "@tinkered/react";
 
 import { board } from "@/page/contract";
-import { groups } from "@/page/hand";
 
 import { Bad, Note, picks } from "./parts";
 import { seat } from "./seat";
+import { wall, wallOf } from "./wall";
 
-// The list: what needs you comes first, as on the page.
-
-const MARKS: Readonly<Record<string, string>> = { "needs you": "?", new: "*", runs: ">" };
-
-const FRESH = { name: "+ New thread", description: "", value: "" };
+// A screen: what is wrong comes first, and then the blocks from the file of the screens, as on the page.
 
 export function List({ focused }: { focused: boolean }) {
-  const all = useData(groups);
+  const [screen, why, pick] = useData([wall.screen, wall.why, seat.pick]);
+  const now = useData(wallOf({ screen }));
   const alarms = useData(board.alarms) ?? [];
   const paused = useData(board.paused) ?? [];
-  const pick = useData(seat.pick);
-  const open = useRun(seat.open);
+  const choose = useRun(wall.choose);
   const mark = useRun(seat.mark);
-  if (!all) return <Note>Turnyard. It asks the server.</Note>;
+  if (!now) return <Note>Turnyard. It asks the server.</Note>;
 
-  const rows = all.flatMap((group) =>
-    group.rows.map(({ id, title, ask, agent }) => ({
-      name: `${MARKS[group.name] ?? " "} ${title}`,
-      description: `  ${group.name} · ${(ask ?? `${id} · ${agent}`).replaceAll(/\s+/g, " ")}`,
-      value: id,
-    })),
-  );
-  const options = [FRESH, ...rows];
+  const { options, notes } = now;
+  const first = options.find(({ value }) => value !== "");
   // The list changes under the mark, so the mark holds the name and not the place.
-  const at = options.findIndex(({ value }) => value === (pick ?? rows[0]?.value));
+  const at = options.findIndex(({ value }) => value === (pick ?? first?.value));
   return (
     <>
       {alarms.map(({ id, title, text }) => (
@@ -40,6 +30,8 @@ export function List({ focused }: { focused: boolean }) {
       {paused.length ? (
         <Bad>{`! You paused ${paused.map((name) => name || "all new work").join(", ")}.`}</Bad>
       ) : null}
+      {why ? <Bad>{why}</Bad> : null}
+      {notes.length ? <Note>{notes.join("\n")}</Note> : null}
       <select
         {...picks}
         focused={focused}
@@ -48,7 +40,10 @@ export function List({ focused }: { focused: boolean }) {
         selectedIndex={Math.max(at, 0)}
         showScrollIndicator
         onChange={(i) => mark.run({ input: { thread: options[i]?.value ?? null } })}
-        onSelect={(i) => open.run({ input: { thread: options[i]?.value ?? "" } })}
+        onSelect={(i) => {
+          const act = options[i]?.act;
+          if (act) choose.run({ input: act });
+        }}
       />
     </>
   );

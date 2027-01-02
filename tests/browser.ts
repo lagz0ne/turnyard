@@ -6,7 +6,7 @@ import { createServer } from "node:tls";
 
 import { chromium, type Page } from "playwright-core";
 
-import { CREW, TEAM } from "./rights";
+import { CREW, MASTER, TEAM } from "./rights";
 
 // Uses the page of a program file as you would, on a screen as wide as a phone:
 // `bun tests/browser.ts dist/turnyard [folder for pictures]`. The server dies in the middle.
@@ -32,6 +32,7 @@ const projects = {
   home: { accounts: ["work"] },
   shop: { accounts: ["work", "own"], machines: ["here", "desk"] },
   lab: { accounts: ["work"] },
+  ours: { accounts: ["work"] },
 };
 
 await Bun.write(join(home, "turnyard.json"), JSON.stringify({ projects }));
@@ -333,6 +334,65 @@ const switches = async (page: Page, press: (name: string) => Promise<void>) => {
   await page.getByLabel("All threads").click();
 };
 
+/** What an agent makes of the first screen, and a screen of its own. */
+const HOME = [
+  { "new-task": { place: "top" } },
+  { counts: { project: "all", states: ["needs you", "runs", "rests"] } },
+  { text: { text: "Good morning. The release goes out on Friday." } },
+  { button: { name: "Plan my day", project: "shop", task: "say The plan is ready" } },
+  {
+    threads: {
+      project: "all",
+      states: ["needs you", "new", "runs", "stopped", "rests"],
+      group: "project",
+      fold: ["home"],
+      lines: 1,
+    },
+  },
+  { links: { to: ["machine-room", "machines", "presets"] } },
+];
+
+/** An agent changes the screens while you look, and you take it back. */
+const screens = async (page: Page, press: (name: string) => Promise<void>) => {
+  await Bun.write(join(home, "painter.yaml"), MASTER.replace("name: team", "name: painter"));
+  await call("preset", "save", join(home, "painter.yaml"));
+  await call("project", "ours", "--preset", "painter");
+  await call("send", "tidy", "say The store is tidy", "--project", "home", "--wait");
+
+  const room = JSON.stringify(["machines", "accounts"].map((name) => ({ [name]: {} })));
+  const script = `screen machine-room ${room}; screen home ${JSON.stringify(HOME)}; say Look now`;
+  await call("send", "painter", script, "--project", "ours", "--wait");
+  await page.getByText("Good morning.").waitFor();
+  await page.getByRole("link", { name: "Screens · version 2" }).waitFor();
+  must((await page.locator(".frame .write").count()) === 1, "one place to write");
+  await look(page, "screens-home");
+  await press("Plan my day");
+  await page.getByText("The plan is ready", { exact: true }).first().waitFor();
+  await page.getByLabel("All threads").click();
+
+  await page.getByRole("link", { name: "machine-room", exact: true }).click();
+  await page.getByRole("region", { name: "here" }).waitFor();
+  await look(page, "screens-more");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await look(page, "screens-wide");
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.getByLabel("All threads").click();
+
+  await page.getByRole("link", { name: "Screens · version 2" }).click();
+  const text = page.getByLabel("The text of your screens");
+  await text.waitFor();
+  await look(page, "screens-file");
+  await text.fill("home: [chart]");
+  await press("Save");
+  await page.getByText("home.1: this is no block").waitFor();
+  await press("Take the last change back");
+  await page.getByText("Version 1", { exact: true }).waitFor();
+  await press("Our own screens again");
+  await page.getByText("Version 3", { exact: true }).waitFor();
+  await page.getByLabel("All threads").click();
+  await page.getByRole("region", { name: "rests" }).waitFor();
+};
+
 /** A message comes to the real script of the page, and you tap it. */
 const messages = async (page: Page, press: (name: string) => Promise<void>) => {
   await press("Tell me on this phone");
@@ -342,7 +402,9 @@ const messages = async (page: Page, press: (name: string) => Promise<void>) => {
 
   const [worker] = page.context().serviceWorkers();
   if (!worker) throw new Error("The page has no script for messages.");
-  const row = page.getByRole("region", { name: "rests" }).getByRole("link");
+  const row = page
+    .getByRole("region", { name: "rests" })
+    .getByRole("link", { name: "Which color" });
   const thread = (await row.getAttribute("href"))?.replace("/t/", "") ?? "";
   const note = { id: "1", thread, title: "Shop", text: "Which color?" };
 
@@ -514,6 +576,7 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   await page.getByRole("region", { name: 'The machine "desk" is away' }).waitFor();
   await look(page, "list");
   await switches(page, press);
+  await screens(page, press);
   await messages(page, press);
 
   // A wide screen shows the list beside the thread.

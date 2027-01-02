@@ -14,13 +14,14 @@ import type { Recall } from "@/presets/shapes";
 import { records } from "@/records";
 import { restore } from "@/restore";
 import { lastRestore } from "@/restore/last";
+import type { Wish } from "@/screens/shapes";
 import { memory, type Yard } from "@/stores/memory";
 import type { Book } from "@/stores/slots";
 import type { Acted } from "@/thread/change";
 import { harness } from "@/thread/harness";
 import type { Effect, Joined, Rule, Saved, Task, Thread } from "@/thread/shapes";
 
-import { ALONE, keep, TEAM, FREE, makeKinds } from "./rights";
+import { ALONE, keep, TEAM, FREE, makeKinds, makeWalls } from "./rights";
 
 /** Nobody reads the numbers of this test. */
 const unkept = operation({
@@ -47,6 +48,8 @@ type Life = { dead: boolean };
 type Through = <T>(call: () => Promise<T>) => Promise<T>;
 
 type Core = ReturnType<typeof harness>;
+
+type ScreenOp = Core["screen"];
 
 type Now = { readonly scope: Scope.Handle; readonly core: Core };
 
@@ -190,9 +193,9 @@ export const makeWorld = async (
   let dies = false;
 
   /** What a machine does with its own hands: its agent and its folders. */
-  const makeHands = (life: Life, through: Through) => {
+  const makeHands = (life: Life, through: Through, screen: ScreenOp) => {
     /** The scripted agent, counted: two for one thread at one time is the worst fault of all. */
-    const player = script({});
+    const player = script({ screen });
     const counted = operation({
       label: "cut.agent",
       input: jobInput,
@@ -330,13 +333,18 @@ export const makeWorld = async (
       input: z.custom<{ thread: string; ask: Recall }>(),
       run: (_, { input }) => wire(({ scope, core }) => scope.run(core.recall, { input })),
     });
+    const screen = operation({
+      label: "far.screen",
+      input: z.custom<{ thread: string; wish: Wish }>(),
+      run: (_, { input }) => wire(({ scope, core }) => scope.run(core.screen, { input })),
+    });
     const live = operation({
       label: "far.live",
       input: z.custom<OpInput<"grow">>(),
       run: async () => undefined,
     });
 
-    const { made, parts } = makeHands({ dead: false }, (call) => call());
+    const { made, parts } = makeHands({ dead: false }, (call) => call(), screen);
     const counts = numbers({ keep: unkept });
     const box = host({
       name,
@@ -479,6 +487,7 @@ export const makeWorld = async (
     const written = records({ book });
     const held = pauses({ book, live, record: written.write });
     const kinds = makeKinds({ book, live, list: store.list, record: written.write }, { agents });
+    const walls = makeWalls({ book, live, record: written.write });
     const core = harness({
       pauses: held.now,
       record: written.write,
@@ -489,7 +498,7 @@ export const makeWorld = async (
       live,
       limits,
       list,
-      acts: [act],
+      acts: [walls.act, act],
       note,
       since: back,
       allowed,
@@ -499,12 +508,13 @@ export const makeWorld = async (
       ended: kinds.ended,
       words: kinds.wordsFor,
       memory: kinds.recall,
+      screens: walls.wish,
       rule: ruled,
       choose,
       server: "here",
       count: counts.count,
     });
-    const { made, parts: own } = makeHands(life, through);
+    const { made, parts: own } = makeHands(life, through, core.screen);
     const box = host({
       name: mine,
       places,
@@ -518,14 +528,14 @@ export const makeWorld = async (
       grow: core.grow,
       count: counts.count,
     });
-    const parts = [store, counts, written, held, kinds, core, box, ...own];
+    const parts = [store, counts, written, held, kinds, walls, core, box, ...own];
     const scope = await createScope({
       clock: time.clock,
       random,
       // The stories with a cut reach nothing new. There are 1,700, so nobody records them.
       capsules: cut ? parts : [exits({ file: process.env.TINKER_EXITS }), ...parts],
     }).ready;
-    return { life, scope, core, held, through, kinds };
+    return { life, scope, core, held, through, kinds, walls };
   };
 
   let now = await start();

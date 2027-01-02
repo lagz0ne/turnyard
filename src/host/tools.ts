@@ -6,6 +6,7 @@ import { z } from "zod/mini";
 
 import { JOINT, type Offer, type Used } from "@/mediator/shapes";
 import { deliveryShape, type Recall, type Recalled, type Rights } from "@/presets/shapes";
+import { type Wish, type Wished, wishShape } from "@/screens/shapes";
 import type { Row } from "@/stores/slots";
 import {
   type Call,
@@ -79,6 +80,11 @@ export const recallSlot = tag<Operation.Handle<Promise<Recalled>, { thread: stri
   { label: "host.recall" },
 );
 
+/** The screens of Turnyard. */
+export const screenSlot = tag<Operation.Handle<Promise<Wished>, { thread: string; wish: Wish }>>({
+  label: "host.screen",
+});
+
 /** So many threads in the list, and lines and characters of one thread. */
 const ROWS = 50;
 const LINES = 300;
@@ -90,6 +96,10 @@ const WHICH = {
   giver: "the thread that gave you your task",
   any: "each thread of this role, from `list`",
 };
+
+const MEMORY = ["remember", "recall"];
+const CHANGES = "change-screen";
+const SCREENS = ["screens", CHANGES];
 
 /** What its preset says about one role. */
 const describeRole = operation({
@@ -318,6 +328,66 @@ ${banks.join("\n")}`,
   },
 });
 
+const BLOCKS = `Each block is an object with one key, its name, and all of its settings. These are all blocks:
+
+- {"new-task": {"place": "top" | "bottom"}}: where the person writes a task for a new thread.
+- {"threads": {"project": "all" or a name, "states": [of "needs you", "new", "runs", "waits", "stopped", "rests"], "group": "state" | "project" | "agent", "fold": [the names of groups that are closed until the person opens them], "lines": 1 (the title) | 2 (and its question, or its name and agent)}}: a list of threads. Groups by state come in the order of \`states\`.
+- {"counts": {"project": "all" or a name, "states": [as above]}}: how many threads are in each state.
+- {"button": {"name": "at most 40 characters", "project": a name, "task": "at most 300 characters"}}: a tap starts this task in a new thread, as the person's own. They see the whole task under the name.
+- {"text": {"text": "at most 1000 characters"}}: plain words.
+- {"links": {"to": [of "machines", "presets", "issues", "slack", or names of screens]}}
+- {"machines": {}}: the machines, and what each one works on.
+- {"accounts": {}}: the accounts, each with its pause.
+
+What needs a yes of the person, warnings and what they paused always stand above the blocks. No block shows, moves or hides them.`;
+
+/** What an agent reads about the two tools for the screens. */
+const describeScreens = operation({
+  label: "tools.describeScreens",
+  input: z.custom<NonNullable<Rights["screens"]>>(),
+  run: (_, { input: { change, approval } }) => {
+    const which = change.includes("any") ? "each screen, and make new ones" : change.join(", ");
+    const yes = approval === "required" ? " The person must say yes to each change first." : "";
+    return [
+      {
+        name: "screens",
+        description:
+          'The screens of Turnyard, as the person has them on the page and in the terminal: one file, and its version. "home" is the one that they see first.',
+        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      },
+      {
+        name: "change-screen",
+        description: `Gives one screen its blocks, from the top to the bottom. They take the place of all blocks that it had. The person sees it at once, and can take it back. You can change: ${which}.${yes}
+
+${BLOCKS}`,
+        inputSchema: {
+          type: "object",
+          properties: {
+            screen: {
+              type: "string",
+              description:
+                'Its name, such as "home". A new one has small letters, numbers and "-". Link to it, or the person does not find it.',
+            },
+            blocks: {
+              type: "array",
+              items: { type: "object" },
+              description: "All blocks of this screen. None: the screen goes away.",
+            },
+            version: { type: "integer", description: "The version that `screens` gave you." },
+          },
+          required: ["screen", "blocks", "version"],
+          additionalProperties: false,
+        },
+      },
+    ];
+  },
+});
+
+const otherShape = z.object({
+  name: z.string(),
+  arguments: z._default(z.record(z.string(), z.unknown()), {}),
+});
+
 const callShape = z.discriminatedUnion("name", [
   z.object({
     name: z.literal("delegate"),
@@ -438,6 +508,26 @@ const callMemory = operation({
   },
 });
 
+/** It reads the screens, or changes one. None: its run is over, and the person says yes or no. */
+const callScreens = operation({
+  label: "tools.callScreens",
+  input: z.object({ call: otherShape, thread: z.custom<Caller>() }),
+  depends: { screen: screenSlot.required, wish: wishSlot.required, resultOf },
+  run: async ({ screen, wish: ask, resultOf }, { input: { call, thread } }) => {
+    const kind = call.name === CHANGES ? "change" : "read";
+    const wish = wishShape.safeParse({ ...call.arguments, kind });
+    if (!wish.success) {
+      return resultOf.run({ input: { text: z.prettifyError(wish.error), good: false } });
+    }
+
+    const got = await screen.run({ input: { thread: thread.id, wish: wish.data } });
+    if (got.kind === "text") return resultOf.run({ input: got });
+
+    const told = await ask.run({ input: { thread: thread.id, call: got.call } });
+    return told && resultOf.run({ input: { text: told.text, good: told.end === "done" } });
+  },
+});
+
 /** What happened in one thread of its project. */
 const callRead = operation({
   label: "tools.callRead",
@@ -508,11 +598,6 @@ const callAsk = operation({
   },
 });
 
-const otherShape = z.object({
-  name: z.string(),
-  arguments: z._default(z.record(z.string(), z.unknown()), {}),
-});
-
 /** It calls a tool of another server. None: its run is over, and the person says yes or no. */
 const callOther = operation({
   label: "tools.callOther",
@@ -536,18 +621,18 @@ const callOther = operation({
   },
 });
 
-const MEMORY = ["remember", "recall"];
-const NO_OTHERS = ["list", "read", "take", "later", ...MEMORY];
+const NO_OTHERS = ["list", "read", "take", "later", ...MEMORY, ...SCREENS];
 
 /** Does the preset of this role give it the tool, or the server? */
 const gives = operation({
   label: "tools.gives",
   input: z.object({ role: z.custom<Rights>(), name: z.string() }),
   run: (_, { input: { role, name } }) => {
-    const { tools, delegate, memory = {} } = role;
+    const { tools, delegate, memory = {}, screens } = role;
     const banks = Object.values(memory);
     const rights = new Map<string, boolean>([
       ["delegate", delegate !== undefined],
+      ...SCREENS.map((tool) => [tool, screens !== undefined] as const),
       ["recall", banks.length > 0],
       ["remember", banks.some(({ may }) => may === "write")],
     ]);
@@ -605,17 +690,17 @@ const callOwn = operation({
 const callTool = operation({
   label: "tools.callTool",
   input: z.object({ params: z.unknown(), thread: z.custom<Caller>() }),
-  depends: { lacks, callOwn, callMemory, callOther, resultOf },
+  depends: { lacks, callOwn, callMemory, callScreens, callOther, resultOf },
   run: async (deps, { input: { params, thread } }) => {
-    const other = otherShape.safeParse(params);
-    const name = other.data?.name ?? "";
-    const why = other.success && deps.lacks.run({ input: { name, thread } });
-    if (why) return deps.resultOf.run({ input: { text: why, good: false } });
-    if (other.success && name.includes(JOINT)) {
-      return deps.callOther.run({ input: { call: other.data, thread } });
-    }
-
     const input = { params, thread };
+    const call = otherShape.safeParse(params).data;
+    if (!call) return deps.callOwn.run({ input });
+
+    const { name } = call;
+    const why = deps.lacks.run({ input: { name, thread } });
+    if (why) return deps.resultOf.run({ input: { text: why, good: false } });
+    if (name.includes(JOINT)) return deps.callOther.run({ input: { call, thread } });
+    if (SCREENS.includes(name)) return deps.callScreens.run({ input: { call, thread } });
     return MEMORY.includes(name) ? deps.callMemory.run({ input }) : deps.callOwn.run({ input });
   },
 });
@@ -632,15 +717,23 @@ const helloShape = z.object({ protocolVersion: z.string() });
 const ownOf = operation({
   label: "tools.ownOf",
   input: z.object({ thread: z.custom<Caller>() }),
-  depends: { asks: asksSlot.required, describeDelegate, describeMemory },
-  run: ({ asks, describeDelegate, describeMemory }, { input: { thread } }) => {
+  depends: { asks: asksSlot.required, describeDelegate, describeMemory, describeScreens },
+  run: (deps, { input: { thread } }) => {
+    const { asks, describeDelegate, describeMemory, describeScreens } = deps;
     const { id, role, outside = false } = thread;
 
-    const lines = role?.delegate;
-    const delegate = lines ? [describeDelegate.run({ input: { lines, outside } })] : [];
+    const { delegate: lines, memory, screens } = role ?? {};
     const more = asks.run({ input: { thread: id } }) ? [ask] : [];
-    const memory = role?.memory ? describeMemory.run({ input: role.memory }) : [];
-    return [...delegate, ...memory, list, read, take, later, ...more];
+    return [
+      ...(lines ? [describeDelegate.run({ input: { lines, outside } })] : []),
+      ...(memory ? describeMemory.run({ input: memory }) : []),
+      ...(screens ? describeScreens.run({ input: screens }) : []),
+      list,
+      read,
+      take,
+      later,
+      ...more,
+    ];
   },
 });
 
@@ -726,6 +819,8 @@ export const tools = capsule({
     later: laterSlot.required,
     /** The memory of a project. */
     recall: recallSlot.required,
+    /** The screens of Turnyard. */
+    screen: screenSlot.required,
     talk: talkSlot.required,
     use: useSlot.required,
   },

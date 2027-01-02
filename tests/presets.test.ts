@@ -114,17 +114,18 @@ roles:
     instructions: Work.
 `;
 
-test("a new Turnyard has three presets, and you select one for each project", async () => {
+test("a new Turnyard has four presets, and you select one for each project", async () => {
   const { list, place, select, follows, show } = await makeServer();
   expect(await list()).toEqual([
     { name: "chat", version: 1, start: "agent", roles: ["agent"] },
     { name: "project-chat", version: 1, start: "coordinator", roles: ["coordinator", "worker"] },
     { name: "mission", version: 1, start: "lead", roles: ["lead", "doer"] },
+    { name: "master", version: 1, start: "master", roles: ["master"] },
   ]);
 
   const no = await place();
   expect(no.kind === "no" && no.why).toBe(
-    'The project "home" has no preset yet, so nothing starts there. Select one on the page "Presets", or with: turnyard project home --preset <name>. There is: chat, project-chat, mission.',
+    'The project "home" has no preset yet, so nothing starts there. Select one on the page "Presets", or with: turnyard project home --preset <name>. There is: chat, project-chat, mission, master.',
   );
   expect(await select("chat")).toMatchObject({ kind: "kept", pin: { version: 1 }, isNew: true });
   expect(await follows()).toEqual(["home chat@1"]);
@@ -222,7 +223,7 @@ test.each([
   if (next.includes("giver")) return expect(got.kind).toBe("kept");
   expect(got).toMatchObject({ kind: "no" });
   expect(got.kind === "no" && got.why.join("\n")).toContain(why);
-  expect(await list()).toHaveLength(3);
+  expect(await list()).toHaveLength(4);
 });
 
 test.each([
@@ -404,7 +405,7 @@ test("new texts of the starters come once, and never over a text of yours", asyn
   const [one, two] = await Promise.all([makeServer(papers), makeServer(papers)]);
   const names = async (server: typeof one) =>
     (await server.list()).map(({ name, version }) => `${name}@${version}`);
-  expect(await names(one)).toEqual(["chat@2", "project-chat@1", "mission@2"]);
+  expect(await names(one)).toEqual(["chat@2", "project-chat@1", "mission@2", "master@1"]);
   expect(await names(two)).toEqual(await names(one));
   expect((await one.show("mission"))?.text).toBe(old.text);
   expect((await one.show("chat"))?.text).toBe(mine);

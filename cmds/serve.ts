@@ -58,6 +58,7 @@ import { presets } from "@/presets";
 import { records } from "@/records";
 import { acts } from "@/restore/acts";
 import { lastRestore } from "@/restore/last";
+import { screens } from "@/screens";
 import { lock } from "@/stores/lock";
 import { openStores } from "@/stores/open";
 import { api } from "@/surfaces/api";
@@ -198,6 +199,13 @@ await run(async ({ env, stdout, signal }) => {
     projects: names,
     usual: agent,
   });
+  const walls = screens({
+    book,
+    live,
+    record: written.write,
+    yaml: Bun.YAML.parse,
+    projects: names,
+  });
   const crew = joins({ book, url: open, own: name, record: written.write });
   const back = lastRestore({ book });
   const first = createScope({ signal, capsules: [...stores, written, crew, back, kinds] });
@@ -241,7 +249,7 @@ await run(async ({ env, stdout, signal }) => {
     limits: store.limits,
     list: store.list,
     live,
-    acts: [outside.act, origin.act, others.act],
+    acts: [outside.act, origin.act, walls.act, others.act],
     note: outgoing.note,
     since,
     allowed: work.allowed,
@@ -251,6 +259,7 @@ await run(async ({ env, stdout, signal }) => {
     ended: kinds.ended,
     words: kinds.wordsFor,
     memory: kinds.recall,
+    screens: walls.wish,
     rule: work.rule,
     choose: payer.choose,
     pauses: held.now,
@@ -259,7 +268,7 @@ await run(async ({ env, stdout, signal }) => {
     server: name,
     count: counts.count,
   });
-  const player = script({ pace: 40, recall: core.recall });
+  const player = script({ pace: 40, recall: core.recall, screen: core.screen });
   const own = tools({
     wish: wanted.tell,
     asks: wanted.asksOf,
@@ -269,6 +278,7 @@ await run(async ({ env, stdout, signal }) => {
     offer: others.offer,
     later: core.later,
     recall: core.recall,
+    screen: core.screen,
     talk: shared.talk,
     use: others.use,
   });
@@ -513,6 +523,11 @@ await run(async ({ env, stdout, signal }) => {
     dropMemory: kinds.forget,
     instructions: kinds.instructions,
     instruct: kinds.instruct,
+    screens: walls.shown,
+    screensFile: walls.file,
+    saveScreens: walls.save,
+    undoScreens: walls.undo,
+    resetScreens: walls.reset,
     alarms: wrong.all,
     machines: core.machines,
     press: core.press,
@@ -550,6 +565,9 @@ await run(async ({ env, stdout, signal }) => {
         "project.show": table.showProject,
         "project.instruct": table.instructAgents,
         "project.forget": table.forgetMemory,
+        "screens.file": table.screensFile,
+        "screens.save": table.saveScreens,
+        "screens.back": table.turnScreensBack,
         "phone.here": ringer.here,
         "phone.key": ringer.key,
         "phone.want": table.want,
@@ -619,6 +637,10 @@ await run(async ({ env, stdout, signal }) => {
     dropMemory: kinds.forget,
     instructions: kinds.instructions,
     instruct: kinds.instruct,
+    screens: walls.file,
+    saveScreens: walls.save,
+    undoScreens: walls.undo,
+    resetScreens: walls.reset,
     addHost: crew.invite,
     removeHost: crew.remove,
     invite: doors.invite,
@@ -664,6 +686,7 @@ await run(async ({ env, stdout, signal }) => {
     offer: others.offer,
     later: core.later,
     recall: core.recall,
+    screen: core.screen,
     use: others.use,
     git: gitDoor.serve,
     findPack: shed.find,
@@ -723,6 +746,8 @@ await run(async ({ env, stdout, signal }) => {
       "/presets/*",
       "/projects",
       "/projects/*",
+      "/screens",
+      "/screens/*",
       "/keys",
       "/keys/*",
     ],
@@ -766,6 +791,7 @@ await run(async ({ env, stdout, signal }) => {
       crew,
       held,
       kinds,
+      walls,
       written,
       own,
       watched,

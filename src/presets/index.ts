@@ -22,7 +22,7 @@ import {
   projects,
 } from "./papers";
 import { type Pin, pinShape, type Preset, type Rights, type Seat } from "./shapes";
-import { STARTERS, startersOf } from "./starters";
+import { NEWEST, STARTERS, startersOf } from "./starters";
 
 // The presets of all servers. Each version is a paper of its own, and it never changes.
 
@@ -184,7 +184,7 @@ const seatOf = operation({
     const one = Object.hasOwn(roles, name) ? roles[name] : undefined;
     if (!one) return undefined;
 
-    const { files, tools, delegate, agent } = one;
+    const { files, tools, delegate, agent, screens } = one;
     const { preset, version, epoch, instructions } = pin;
     const rights: Rights = {
       preset,
@@ -198,6 +198,7 @@ const seatOf = operation({
       maxTries,
       maxDepth,
       memory: banksOf.run({ input: { role: one, memory } }),
+      screens,
     };
     return { role: rights, ...agentOf.run({ input: { name: agent } }) };
   },
@@ -317,14 +318,21 @@ const firstOf = operation({
 
 /** Writes a starter down as the next version. A text that is yours stays the last one, and so does one that
  * is the same. */
+/** You took this starter away, or this Turnyard never needed it. One that came after its starters is new. */
+const isAway = operation({
+  label: "presets.isAway",
+  input: z.object({ name: z.string(), had: z.custom<Index>() }),
+  run: (_, { input: { name, had } }) =>
+    had.begun === true && (name !== NEWEST || (had.starters ?? 1) >= STARTERS),
+});
+
 const bring = operation({
   label: "presets.bring",
   input: z.object({ name: z.string(), text: z.string(), had: z.custom<Index>() }),
-  depends: { textOf, book: bookSlot.required },
-  run: async ({ textOf, book }, { input: { name, text, had }, clock }) => {
+  depends: { textOf, isAway, book: bookSlot.required },
+  run: async ({ textOf, isAway, book }, { input: { name, text, had }, clock }) => {
     const version = new Map(Object.entries(had.last)).get(name) ?? 0;
-    // You took it away, or this Turnyard never needed it.
-    if (had.begun && version === 0) return undefined;
+    if (version === 0 && isAway.run({ input: { name, had } })) return undefined;
     const old = version ? await textOf.run({ input: { preset: name, version } }) : undefined;
     if (old && (old.by !== "turnyard" || old.text === text)) return undefined;
 

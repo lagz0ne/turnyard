@@ -3,6 +3,7 @@ import { z } from "zod/mini";
 
 import { piecesOf } from "@/parts";
 import type { Piece } from "@/parts/shape";
+import { STATES } from "@/screens/shapes";
 import { copiesShape } from "@/thread/shapes";
 
 import { api, board, type LineView, PAGE, type RowView, type Said } from "./contract";
@@ -197,12 +198,27 @@ const sentOf = operation({
   },
 });
 
+/** The thread of these words. They start a new one when they are for none. */
+const threadOf = operation({
+  label: "hand.threadOf",
+  input: z.object({
+    for: z.string(),
+    text: z.string(),
+    id: z.string(),
+    isNew: z.optional(z.boolean()),
+  }),
+  depends: { nameOf },
+  run: ({ nameOf }, { input: { text, id, isNew, ...to } }) =>
+    isNew || !to.for ? nameOf.run({ input: { text, id } }) : to.for,
+});
+
 const send = operation({
   label: "hand.send",
-  input: z.object({ for: z.string(), start: startShape }),
-  depends: { drafts, change, clear, nameOf, sentOf, call: api["thread.send"] },
+  /** `isNew`: these words start a new thread, also when they have a name. */
+  input: z.object({ for: z.string(), start: startShape, isNew: z.optional(z.boolean()) }),
+  depends: { drafts, change, clear, threadOf, sentOf, call: api["thread.send"] },
   run: async (
-    { drafts, change, clear, nameOf, sentOf, call },
+    { drafts, change, clear, threadOf, sentOf, call },
     { input, random },
   ): Promise<Said & { thread?: string }> => {
     const draft = drafts.find((one) => one.for === input.for);
@@ -211,12 +227,24 @@ const send = operation({
 
     const id = draft.tried?.text === text ? draft.tried.id : random.uuid();
     change.run({ input: { for: input.for, tried: { id, text } } });
-    const thread = input.for || nameOf.run({ input: { text, id } });
+    const thread = threadOf.run({ input: { ...input, text, id } });
 
     const sent = await sentOf.run({ input: { draft, thread, id, start: input.start } });
     const got = await call.run({ input: sent });
     if (got.kind === "done") clear.run({ input: { for: input.for } });
     return { ...got, thread };
+  },
+});
+
+/** You tap a button of a screen: its task starts in a new thread. */
+const press = operation({
+  label: "hand.press",
+  input: z.object({ name: z.string(), project: z.string(), task: z.string() }),
+  depends: { change, send },
+  run: ({ change, send }, { input: { name, project, task: text } }) => {
+    const words = `button ${project} ${name}`;
+    change.run({ input: { for: words, text } });
+    return send.run({ input: { for: words, start: { project }, isNew: true } });
   },
 });
 
@@ -269,7 +297,13 @@ export const link = resource({
   },
 });
 
-const ORDER = ["needs you", "new", "runs", "waits", "stopped", "rests"] as const;
+/** What a row says to you. One that rests and that you did not see yet is new. */
+export const stateOf = operation({
+  label: "hand.stateOf",
+  input: z.object({ row: z.custom<RowView>(), seen: z.record(z.string(), z.number()) }),
+  run: (_, { input: { row, seen } }) =>
+    row.state === "rests" && row.at > (seen[row.id] ?? 0) ? "new" : row.state,
+});
 
 /** The list: first what needs you, then what you did not see yet. */
 export const groups = resource({
@@ -277,17 +311,15 @@ export const groups = resource({
   config: {},
   depends: () => {
     const rows = board.rows.where({});
-    return { rows, state: board.status(rows), seen };
+    return { rows, state: board.status(rows), seen, stateOf };
   },
-  factory: ({ rows, state, seen }) => {
+  factory: ({ rows, state, seen, stateOf }) => {
     if (!rows.get().length && state.get()?.status !== "ready") return undefined;
 
-    const nameOfRow = (row: RowView) =>
-      row.state === "rests" && row.at > (seen[row.id] ?? 0) ? "new" : row.state;
     const all = rows.get().toSorted((a, b) => b.at - a.at);
-    return ORDER.map((name) => ({
+    return STATES.map((name) => ({
       name,
-      rows: all.filter((row) => nameOfRow(row) === name),
+      rows: all.filter((row) => stateOf.run({ input: { row, seen } }) === name),
     })).filter((group) => group.rows.length);
   },
 });
@@ -455,6 +487,7 @@ export const hand = capsule({
   label: "hand",
   config: { shelf: shelf.required, paste: paste.required, wire: wire.required },
   exports: {
+    seen,
     drafts,
     added,
     editing,
@@ -463,6 +496,7 @@ export const hand = capsule({
     change,
     clear,
     send,
+    press,
     look,
     edit,
     earlier,

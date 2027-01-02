@@ -20,7 +20,7 @@ import { memory } from "@/stores/memory";
 import { harness } from "@/thread/harness";
 import type { Effect, Call, Rule, Task } from "@/thread/shapes";
 
-import { CREW, keep, makeKinds, makeRights } from "./rights";
+import { CREW, keep, makeKinds, makeRights, makeWalls, MASTER } from "./rights";
 import { makeTracker } from "./tracker";
 import { makePapers } from "./world";
 
@@ -138,6 +138,7 @@ const begin = async ({
     { book, live: store.live, list: store.list, record: written.write },
     { servers },
   );
+  const walls = makeWalls({ book, live: store.live, record: written.write });
   const core = harness({
     pauses: held.now,
     record: written.write,
@@ -157,6 +158,7 @@ const begin = async ({
     ended: kinds.ended,
     words: kinds.wordsFor,
     memory: kinds.recall,
+    screens: walls.wish,
     rule: around.rule,
     choose: around.choose,
     server: "here",
@@ -173,6 +175,7 @@ const begin = async ({
     offer: others.offer,
     later: core.later,
     recall: core.recall,
+    screen: core.screen,
     talk: around.talk,
     use: others.use,
   });
@@ -184,6 +187,7 @@ const begin = async ({
       held,
       written,
       kinds,
+      walls,
       core,
       wanted,
       others,
@@ -298,6 +302,40 @@ test.each([
   expect(tools.map(({ name }: { name: string }) => name)).toEqual(has);
   const fact = { bank: "lessons", text: "x", supersedes: [] };
   expect(await use("remember", fact)).toMatchObject({ isError: true });
+});
+
+test("an agent with the right reads the screens, and changes the ones that it may", async () => {
+  const { ask, use, put, calls } = await begin({
+    preset: MASTER.replace("name: team", "name: crew")
+      .replace("tools: [ask]", "tools: []")
+      .replace("[any], approval: none", "[home], approval: required"),
+  });
+  await put("a", "say Hello");
+  const { tools } = (await ask("tools/list")).result;
+  expect(tools.map(({ name }: { name: string }) => name)).toEqual(["screens", "change-screen"]);
+  expect(tools[1].description).toContain("You can change: home. The person must say yes");
+  expect((await use("screens")).content[0].text).toMatch(/^Version 0, by turnyard\.\n\nhome:/);
+
+  const change = { screen: "home", blocks: [{ machines: {} }], version: 0 };
+  expect(await use("change-screen", change)).toEqual({
+    content: [{ type: "text", text: "Started a.1." }],
+    isError: false,
+  });
+  expect(calls).toMatchObject([{ name: "change screen", input: "home" }]);
+  const wrong = (args: object) => use("change-screen", { ...change, ...args });
+  expect(await wrong({ blocks: undefined })).toMatchObject({ isError: true });
+  expect((await wrong({ screen: "more" })).content[0].text).toContain("change only: home.");
+  expect((await wrong({ version: 3 })).content[0].text).toContain("have version 0");
+});
+
+test("an agent that strangers can talk to gets no screens", async () => {
+  const { ask, use, put } = await begin({
+    rights: { tools: [], delegate: undefined, screens: { change: ["any"], approval: "none" } },
+    outside: true,
+  });
+  await put("a", "say Hello");
+  expect((await ask("tools/list")).result.tools).toEqual([]);
+  expect(await use("screens")).toMatchObject({ isError: true });
 });
 
 test("a call reaches the thread, and a wrong one says what is wrong", async () => {

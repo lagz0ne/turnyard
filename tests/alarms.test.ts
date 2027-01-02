@@ -19,7 +19,7 @@ import { closeAll, closers } from "./coder";
 import { makeHouse } from "./house";
 import { makeMaker } from "./maker";
 import { enter, makePhone } from "./phone";
-import { keep, makeKinds } from "./rights";
+import { keep, makeKinds, makeWalls } from "./rights";
 
 /** No backup comes back in this test. */
 const unnoted = operation({
@@ -72,6 +72,7 @@ const makeCore = async () => {
   const written = records({ book });
   const held = pauses({ book, live: store.live, record: written.write });
   const kinds = makeKinds({ book, live: store.live, list: store.list, record: written.write });
+  const walls = makeWalls({ book, live: store.live, record: written.write });
   const core = harness({
     pauses: held.now,
     record: written.write,
@@ -91,6 +92,7 @@ const makeCore = async () => {
     ended: kinds.ended,
     words: kinds.wordsFor,
     memory: kinds.recall,
+    screens: walls.wish,
     rule: operation({
       label: "test.rule",
       input: z.custom<{ project: string; call: string }>(),
@@ -120,6 +122,7 @@ const makeCore = async () => {
       written,
       held,
       kinds,
+      walls,
       core,
       wrong,
     ],

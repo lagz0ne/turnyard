@@ -82,7 +82,7 @@ import type { Rule } from "@/thread/shapes";
 import { traces } from "@/traces";
 
 import { lateKit } from "./late-kit";
-import { keep, makeKinds } from "./rights";
+import { keep, makeKinds, makeWalls } from "./rights";
 
 // The server of `cmds/serve.ts` on a real port, in this process, and the command line beside it.
 
@@ -438,6 +438,7 @@ export const makeHouse = async (
     { book, live: here.live, list: store.list, record: written.write },
     { ...options, usual },
   );
+  const walls = makeWalls({ book, live: here.live, record: written.write });
   const crew = joins({
     book,
     url: "https://turnyard.example",
@@ -475,7 +476,7 @@ export const makeHouse = async (
     limits: store.limits,
     list: store.list,
     live: here.live,
-    acts: [outside.act, origin.act, others.act],
+    acts: [outside.act, origin.act, walls.act, others.act],
     note: outgoing.note,
     since,
     allowed,
@@ -485,6 +486,7 @@ export const makeHouse = async (
     ended: kinds.ended,
     words: kinds.wordsFor,
     memory: kinds.recall,
+    screens: walls.wish,
     rule: work.rule,
     choose: payer.choose,
     pauses: held.now,
@@ -493,7 +495,7 @@ export const makeHouse = async (
     server: name,
     count: counts.count,
   });
-  const player = script({ pace: options.pace ?? 0, recall: core.recall });
+  const player = script({ pace: options.pace ?? 0, recall: core.recall, screen: core.screen });
   const own = tools({
     wish: wanted.tell,
     asks: wanted.asksOf,
@@ -503,6 +505,7 @@ export const makeHouse = async (
     offer: others.offer,
     later: core.later,
     recall: core.recall,
+    screen: core.screen,
     talk: shared.talk,
     use: others.use,
   });
@@ -724,6 +727,11 @@ export const makeHouse = async (
     dropMemory: kinds.forget,
     instructions: kinds.instructions,
     instruct: kinds.instruct,
+    screens: walls.shown,
+    screensFile: walls.file,
+    saveScreens: walls.save,
+    undoScreens: walls.undo,
+    resetScreens: walls.reset,
     alarms: wrong.all,
     machines: core.machines,
     press: core.press,
@@ -759,6 +767,9 @@ export const makeHouse = async (
         "project.show": table.showProject,
         "project.instruct": table.instructAgents,
         "project.forget": table.forgetMemory,
+        "screens.file": table.screensFile,
+        "screens.save": table.saveScreens,
+        "screens.back": table.turnScreensBack,
         "phone.here": ringer.here,
         "phone.key": ringer.key,
         "phone.want": table.want,
@@ -828,6 +839,10 @@ export const makeHouse = async (
     dropMemory: kinds.forget,
     instructions: kinds.instructions,
     instruct: kinds.instruct,
+    screens: walls.file,
+    saveScreens: walls.save,
+    undoScreens: walls.undo,
+    resetScreens: walls.reset,
     addHost: crew.invite,
     removeHost: crew.remove,
     invite: doors.invite,
@@ -873,6 +888,7 @@ export const makeHouse = async (
     offer: others.offer,
     later: core.later,
     recall: core.recall,
+    screen: core.screen,
     use: others.use,
     git: gitDoor.serve,
     findPack: shed.find,
@@ -918,6 +934,8 @@ export const makeHouse = async (
       "/presets/*",
       "/projects",
       "/projects/*",
+      "/screens",
+      "/screens/*",
       "/keys",
       "/keys/*",
       "/hosts",
@@ -961,6 +979,7 @@ export const makeHouse = async (
     crew,
     held,
     kinds,
+    walls,
     written,
     gitDoor,
     shown,

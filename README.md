@@ -333,11 +333,12 @@ turnyard login linear --server
 - An agent sees the same tools for as long as the server runs.
 - The server needs MCP over HTTPS, or over HTTP on this machine. Its sign-in is one key. OAuth in the browser is not there yet.
 
-**Presets.** A preset is one file. It says which roles there are, what each one may do, and how much. What it does not say is not permitted. Three are there from the start:
+**Presets.** A preset is one file. It says which roles there are, what each one may do, and how much. What it does not say is not permitted. Four are there from the start:
 
 - **`chat`:** you and one agent. It gives no work away.
 - **`project-chat`:** you write in one thread, and it gives the work to others. They work, and it tells you what came of it.
 - **`mission`:** one goal. Its agent writes the road and a command that proves the end. Other threads do the legs.
+- **`master`:** one agent that [changes the screens](#change-the-screens) for you.
 
 ```sh
 turnyard preset
@@ -571,6 +572,56 @@ turnyard app shop-1   # one thread
 - What you wrote and did not send is there the next time.
 - It uses the colors of your terminal.
 - For a server in another place, set `TURNYARD_URL` and `TURNYARD_KEY`.
+
+## Change the screens
+
+Tell an agent what you want to see, and the page and the terminal change. Give it a project of its own:
+
+```sh
+turnyard project home --preset master
+
+turnyard send my-screens --project home \
+  "Group my threads by project"
+```
+
+You can change them too. They are one file, and each screen is a list of blocks:
+
+```sh
+turnyard screens > screens.yaml
+turnyard screens --save screens.yaml
+
+turnyard screens --undo   # one step back
+turnyard screens --first  # ours again
+```
+
+```yaml
+home:
+  - new-task:
+      place: top
+  - threads:
+      project: all
+      states: [needs you, new, runs, waits, stopped, rests]
+      group: project
+      fold: []
+      lines: 1
+  - button:
+      name: Plan my day
+      project: home
+      task: Look at the open threads, and say what needs me today.
+  - links:
+      to: [machines, presets]
+```
+
+- **The blocks:** `new-task`, `threads`, `counts`, `button`, `text`, `links`, `machines`, `accounts`. Each setting stands in the file. When one is missing, you hear which one, and nothing changes.
+- **More screens:** give each a name, and link to it with `links`.
+- **No screen can hide what needs you.** Warnings, a pause, and a question that no open group shows are there always. So is the link "Screens", where you take a change back.
+- **Only a role with the right `screens` can change them.** You say which screens, and if you want to say yes first:
+
+```yaml
+    screens: { change: [home], approval: required }
+```
+
+- An agent that works on a GitHub issue or for Slack cannot change a screen.
 
 ## Use it from your phone
 

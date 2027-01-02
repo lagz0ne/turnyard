@@ -2,6 +2,7 @@ import { operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { Pin, Recall, Recalled, Rights, Seat } from "@/presets/shapes";
+import type { Wish, Wished } from "@/screens/shapes";
 import { threadsSlot } from "@/stores/slots";
 
 import type { Share, Thread } from "./shapes";
@@ -43,6 +44,11 @@ export const memorySlot = tag<
     { project: string; thread: string; line: number; role: Rights; ask: Recall }
   >
 >({ label: "harness.memory" });
+
+/** The screens, for an agent that may change them. */
+export const screensSlot = tag<Operation.Handle<Promise<Wished>, { thread: string; wish: Wish }>>({
+  label: "harness.screens",
+});
 
 /** A thread from before presets gets the one that says what it could do until now. */
 export const seated = operation({

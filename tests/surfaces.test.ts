@@ -86,6 +86,35 @@ test("you read and save a preset", async () => {
   expect((await line(["preset", "fly"])).code).toBe(2);
 });
 
+test("you read the file of the screens, change it, and go back", async () => {
+  const { ask, line, home } = await house();
+  const first = (await line(["screens"])).out;
+  expect(first).toMatch(/^# Version 0, by turnyard\.\nhome:\n/);
+  expect(JSON.parse((await line(["screens", "--json"])).out)).toMatchObject({ version: 0 });
+
+  const path = join(home, "screens.yaml");
+  await writeFile(path, first.replace("place: bottom", "place: top"));
+  const save = () => line(["screens", "--save", path]);
+  expect((await save()).out).toBe("Your screens have version 1.\n");
+  expect((await save()).out).toBe("Nothing is different. They have version 1.\n");
+  expect((await line(["screens"])).out).toMatch(/^# Version 1, by [^]*place: top/);
+  expect((await line(["screens", "--undo"])).out).toBe("Your screens have version 0.\n");
+  expect(await line(["screens", "--undo"])).toMatchObject({
+    code: 1,
+    note: "Nobody changed the screens yet.\n",
+  });
+  await save();
+  const { out } = await line(["screens", "--first", "--json"]);
+  expect(JSON.parse(out)).toEqual({ version: 3, isNew: true });
+
+  await writeFile(path, "home: [chart]");
+  expect(await save()).toMatchObject({ code: 1, note: expect.stringContaining("no block") });
+  expect((await line(["screens", "--save", join(home, "none")])).code).toBe(1);
+  expect((await line(["screens", "--undo", "--first"])).code).toBe(2);
+  expect((await ask("PUT", "/screens", "{}")).status).toBe(400);
+  expect((await ask("POST", "/screens/back", "{}")).status).toBe(400);
+});
+
 test("a project follows one preset: with none nothing starts, and you select it once", async () => {
   const { ask, line } = await house({ follows: "" });
   expect((await line(["project"])).out).toContain("home  no preset yet, so nothing starts there\n");

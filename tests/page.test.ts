@@ -9,6 +9,8 @@ import { page } from "@/page";
 import { api } from "@/page/contract";
 import { blocks, groups, hand, link, pages } from "@/page/hand";
 import { endedBy, moved, rack } from "@/page/rack";
+import { filled, placeOf, screens as sheets } from "@/page/screens";
+import { yard } from "@/page/yard";
 import { WAITING } from "@/thread/numbers";
 import type { Tap } from "@/thread/said";
 
@@ -501,6 +503,99 @@ test("a task that you plan waits for its time, and the box is empty again", asyn
   await expect
     .poll(() => mine.state()?.waiting)
     .toMatchObject([{ text: "say Hello", notBefore: new Date(when).getTime() }]);
+});
+
+test("a page shows the blocks of its screens, and hears of each change", async () => {
+  const { open, line } = await makeBoth();
+  const { scope } = await open();
+  const home = hold(scope.resolve(filled({ screen: "home" })));
+  const more = hold(scope.resolve(filled({ screen: "more" })));
+  const place = hold(scope.resolve(placeOf({ screen: "home" })));
+  await line(["send", "a", "say One", "--wait"]);
+  await line(["send", "b", "ask Which? | red", "--wait"]);
+
+  await expect.poll(() => home()?.count).toBe(2);
+  expect(home()).toMatchObject({ version: 0, isThere: true, hidden: [] });
+  expect(more()).toMatchObject({ isThere: false, hidden: [{ id: "b" }] });
+  expect(place()).toBe("bottom");
+
+  await scope.run(sheets.see);
+  expect(scope.resolve(sheets.file).get()).toMatchObject({ version: 0, by: "turnyard" });
+  const save = (text: string, version: number) =>
+    scope.run(sheets.save, { input: { text, version } });
+  expect(await save("home: [chart]", 0)).toMatchObject({
+    kind: "no",
+    why: expect.stringContaining("home.1"),
+  });
+  const text = `home:
+  - threads: { project: home, states: [needs you, new], group: agent, fold: [script], lines: 1 }
+  - counts: { project: home, states: [new, runs] }
+  - counts: { project: all, states: [needs you] }
+  - links: { to: [more] }
+more:
+  - threads: { project: all, states: [rests, new], group: project, fold: [], lines: 2 }
+  - button: { name: Say it, project: home, task: say Two }
+`;
+  expect(await save(text, 0)).toEqual({ kind: "done" });
+  await expect.poll(() => home()?.version).toBe(1);
+
+  // What needs you is in a closed group, so it stands above all blocks too.
+  expect(home()).toMatchObject({
+    by: "my phone",
+    hidden: [{ id: "b" }],
+    blocks: [
+      { groups: [{ name: "script", folded: true, rows: [{ id: "b" }, { id: "a" }] }], lines: 1 },
+      {
+        counts: [
+          { name: "new", count: 1 },
+          { name: "runs", count: 0 },
+        ],
+      },
+      { counts: [{ name: "needs you", count: 1 }] },
+      { kind: "links", to: ["more"] },
+    ],
+  });
+  expect(place()).toBeUndefined();
+  expect(more()).toMatchObject({
+    isThere: true,
+    blocks: [{ groups: [{ name: "home", rows: [{ id: "a" }] }] }, { name: "Say it" }],
+  });
+
+  const back = (version: number, to: "last" | "first" = "last") =>
+    scope.run(sheets.back, { input: { to, version } });
+  expect(await back(0)).toMatchObject({ kind: "no" });
+  expect(await back(1)).toEqual({ kind: "done" });
+  await expect.poll(() => home()?.version).toBe(0);
+  expect(await back(0, "first")).toEqual({ kind: "done" });
+});
+
+test("each tap on a button starts its task in a new thread", async () => {
+  const { open, line } = await makeBoth();
+  const { scope } = await open();
+  const press = (project = "home") =>
+    scope.run(hand.press, { input: { name: "Say it", project, task: "say Two" } });
+
+  const one = await press();
+  expect(one).toMatchObject({ kind: "done", thread: expect.stringMatching(/^say-two/) });
+  const two = await press();
+  expect(two.kind === "done" && two.thread).not.toBe(one.kind === "done" && one.thread);
+  expect(JSON.parse((await line(["list", "--json"])).out).threads).toHaveLength(2);
+  expect(await press("moon")).toMatchObject({ kind: "no" });
+});
+
+test("the machines of a screen stay new, while a screen shows them", async () => {
+  const { open, line } = await makeBoth();
+  const { scope } = await open();
+  const view = hold(scope.resolve(yard.view));
+  expect(view()).toBeNull();
+
+  const text = "home:\n  - machines\n  - accounts\n";
+  await scope.run(sheets.save, { input: { text, version: 0 } });
+  await expect.poll(() => view()?.hosts.length).toBe(1);
+  await line(["pause"]);
+  await expect.poll(() => Boolean(view()?.paused)).toBe(true);
+  await line(["resume"]);
+  await expect.poll(() => Boolean(view()?.paused)).toBe(false);
 });
 
 test("a phone changes the account of a thread, and hears why not", async () => {

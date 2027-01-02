@@ -1,3 +1,6 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { seat } from "@/term/seat";
@@ -306,4 +309,54 @@ test("what you mark with the mouse is copied", async () => {
   const y = rows.findIndex((row) => row.startsWith(" Hello there"));
   await mockMouse.drag(1, y, 6, y);
   await expect.poll(() => copied.at(-1)).toMatch(/^Hello/);
+});
+
+test("the blocks of a screen: a group that opens, a button, another screen, and the way back", async () => {
+  const { line, open, home } = await begin();
+  await line(["send", "a", "say One", "--wait"]);
+  await line(["send", "b", "ask Which? | red", "--wait"]);
+  const { sees, press } = await open();
+  await sees("+ New thread");
+
+  const path = join(home, "screens.yaml");
+  const text = `home:
+  - text: { text: Good morning }
+  - counts: { project: all, states: [needs you, runs] }
+  - machines
+  - accounts
+  - threads: { project: all, states: [needs you, new], group: project, fold: [home], lines: 1 }
+  - links: { to: [machines, more] }
+more:
+  - button: { name: Say it, project: home, task: say Two }
+`;
+  await writeFile(path, text);
+  await line(["screens", "--save", path]);
+
+  // What needs you is never in a closed group only.
+  await sees(/Good morning\s+1 needs you · 0 runs\s+\S+: \d of \d+ work/);
+  await sees(/\? ask Which[^]+\+ home \(2\)\s+Open it[^]+Open more[^]+Take the last change/);
+  await press("ARROW_DOWN");
+  await press("RETURN");
+  await sees(/- home \(2\)[^]+say One/);
+  await press("RETURN");
+  await sees(/\+ home \(2\)/);
+
+  await press("ARROW_DOWN");
+  await press("RETURN");
+  await sees(/Say it\s+home: say Two[^]+esc first screen/);
+  await press("ESCAPE");
+  await sees("Good morning");
+  await press("RETURN");
+  await sees("Say it");
+  await press("ARROW_DOWN");
+  await press("RETURN");
+  await sees(/│ say Two[^]+Two/);
+  await press("ESCAPE");
+
+  await sees("Say it");
+  await press("ARROW_DOWN");
+  await press("RETURN");
+  await sees(/There is no screen "more"/);
+  await press("ESCAPE");
+  await sees("+ New thread");
 });

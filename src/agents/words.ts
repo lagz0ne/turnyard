@@ -27,6 +27,9 @@ const READS =
 const GIVES =
   'With the tool "delegate" of "turnyard" you give tasks to other threads. It says to which ones.';
 
+const SCREENS =
+  '"screens" shows you the screens of Turnyard, as the person has them. "change-screen" changes one.';
+
 const TOOLS = [
   { name: "list", does: '"list" shows you the threads of this project.' },
   { name: "read", does: '"read" shows you what happened in one of them.' },
@@ -61,14 +64,14 @@ const rightsOf = operation({
   }),
   depends: { pushOf, banksOf },
   run: ({ pushOf, banksOf }, { input: { role, remote, outside } }) => {
-    const { files, tools = [], delegate, memory } = role ?? {};
+    const { files, tools = [], delegate, memory, screens } = role ?? {};
     const does = outside ? [] : TOOLS.filter(({ name }) => tools.includes(name));
     return [
       pushOf.run({ input: { remote, may: tools.includes("push") } }),
       files === "read" ? READS : "",
       delegate ? GIVES : "",
       ...does.map(({ does }) => does),
-      outside ? "" : banksOf.run({ input: { memory } }),
+      ...(outside ? [] : [banksOf.run({ input: { memory } }), screens ? SCREENS : ""]),
     ]
       .filter(Boolean)
       .join("\n");

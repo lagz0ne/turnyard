@@ -5,11 +5,13 @@ import { useData, useRun } from "@tinkered/react";
 
 import { hand, link } from "@/page/hand";
 import { told } from "@/page/told";
+import { HOME } from "@/screens/shapes";
 
 import { List } from "./list";
 import { Bad, Note, Paint } from "./parts";
 import { seat } from "./seat";
 import { Thread } from "./thread";
+import { wall } from "./wall";
 
 // The terminal app. A narrow terminal shows the list or one thread, and a wide one shows both.
 
@@ -23,11 +25,12 @@ function Keys() {
   const here = useRun(told.here);
   const away = useRun(told.away);
   const copy = useRun(hand.copy);
-  const at = useData(seat.at);
+  const home = useRun(wall.home);
+  const [at, screen] = useData([seat.at, wall.screen]);
 
   useKeyboard(({ name, ctrl }) => {
     here.run();
-    if (at === null) return;
+    if (at === null) return name === "escape" ? home.run() : undefined;
     if (name === "escape") back.run();
     if (ctrl && name === "p") toggle.run();
   });
@@ -41,7 +44,7 @@ function Keys() {
   return (
     <Note>
       {at === null
-        ? "enter open · ctrl+c quit"
+        ? `enter open · ${screen === HOME ? "" : "esc first screen · "}ctrl+c quit`
         : "enter send · ctrl+j line · ctrl+p do · esc back · ctrl+c quit"}
     </Note>
   );

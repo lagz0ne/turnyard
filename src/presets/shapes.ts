@@ -42,6 +42,13 @@ export const bankShape = z.strictObject({
 
 export type Bank = z.infer<typeof bankShape>;
 
+/** Which of our screens a role may change, and if a person must say yes to each change. */
+export const screensRight = z.strictObject({
+  /** Names of screens. "any": each one, and new ones. */
+  change: z.array(z.string().check(z.minLength(1))).check(z.minLength(1)),
+  approval: z.enum(["required", "none"]),
+});
+
 const roleShape = z.strictObject({
   /** A name of `turnyard.json`, or one of ours. */
   agent: z.string().check(z.minLength(1)),
@@ -53,6 +60,7 @@ const roleShape = z.strictObject({
   delegate: z.optional(z.record(z.string(), delegateShape)),
   /** What it may do with each bank. Who can write can read it too. */
   memory: z.optional(z.record(z.string(), z.enum(["read", "write"]))),
+  screens: z.optional(screensRight),
 });
 
 /** As the names in a file, such as "deadEnds". */
@@ -190,6 +198,7 @@ export const rightsShape = z.object({
   delegate: z.optional(roleShape.shape.delegate),
   /** The banks that it may use. */
   memory: z.optional(z.record(z.string(), z.extend(bankShape, { may: z.enum(["read", "write"]) }))),
+  screens: z.optional(screensRight),
 });
 
 export type Rights = z.infer<typeof rightsShape>;

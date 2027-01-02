@@ -2,7 +2,7 @@ import { capsule, operation, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { Heard, Job, Said, Talk } from "@/host/agent";
-import { recallSlot } from "@/host/tools";
+import { recallSlot, screenSlot } from "@/host/tools";
 import type { Recall } from "@/presets/shapes";
 import type { Line } from "@/thread/shapes";
 
@@ -13,13 +13,14 @@ import type { Line } from "@/thread/shapes";
 //   give say One | @b say Two
 //   give #worker say One | !@b say Two     (a role of its preset; "!": immediate)
 //   keep lessons The tests need Docker     (a memory, in this bank)
+//   screen home [{"new-task": {"place": "top"}}]     (all blocks of this screen)
 //   tick 5s       (writes the time, five times in a second)
 
 const pace = tag<number>({ label: "script.pace", default: 0 });
 
 type Act = { readonly verb: string; readonly rest: string };
 
-const verbs = ["say", "ask", "push", "give", "keep", "wait", "tick", "fail"];
+const verbs = ["say", "ask", "push", "give", "keep", "screen", "wait", "tick", "fail"];
 
 /** The steps of a script. Words that are no script get one plain answer. */
 const steps = operation({
@@ -79,6 +80,28 @@ const keep = operation({
   },
 });
 
+/** Gives a screen these blocks, as an agent with the two tools does. */
+const draw = operation({
+  label: "script.draw",
+  input: z.object({ rest: z.string(), thread: z.string() }),
+  depends: { screen: screenSlot.optional },
+  run: async function* (
+    { screen: slot },
+    { input: { rest, thread } },
+  ): AsyncGenerator<Said, void, Heard> {
+    if (!slot.present) return;
+    const [screen = "", ...words] = rest.split(" ");
+    const now = await slot.value.run({ input: { thread, wish: { kind: "read" } } });
+    const version = Number(/^Version (\d+)/.exec(now.kind === "text" ? now.text : "")?.[1] ?? 0);
+
+    const blocks = z.array(z.unknown()).parse(JSON.parse(words.join(" ")));
+    const wish = { kind: "change", screen, blocks, version } as const;
+    const got = await slot.value.run({ input: { thread, wish } });
+    if (got.kind === "call") yield { kind: "want", call: got.call };
+    else yield { kind: "text", text: got.text };
+  },
+});
+
 /** One step of the script, as the host hears it. */
 const act = operation({
   label: "script.act",
@@ -91,8 +114,8 @@ const act = operation({
     /** Who gets its work, when the script does not say it. */
     to: z.string(),
   }),
-  depends: { pace, keep },
-  run: async function* ({ pace, keep }, { input, clock }): AsyncGenerator<Said, void, Heard> {
+  depends: { pace, keep, draw },
+  run: async function* ({ pace, keep, draw }, { input, clock }): AsyncGenerator<Said, void, Heard> {
     const { verb, rest } = input.act;
     switch (verb) {
       case "say":
@@ -124,6 +147,9 @@ const act = operation({
       }
       case "keep":
         yield* keep.run({ input: { rest, thread: input.thread, step: input.step } });
+        break;
+      case "screen":
+        yield* draw.run({ input: { rest, thread: input.thread } });
         break;
       case "wait":
         yield { kind: "now", text: `wait ${rest}` };
@@ -213,6 +239,6 @@ const work = operation({
 export const script = capsule({
   label: "script",
   /** Milliseconds for each word that it says, and where it keeps a memory. */
-  config: { pace, recall: recallSlot.optional },
+  config: { pace, recall: recallSlot.optional, screen: screenSlot.optional },
   exports: { work },
 });

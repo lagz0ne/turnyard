@@ -10,6 +10,7 @@ import type { Instructed, Instructions } from "@/presets/instructions";
 import type { Migrated, Planned } from "@/presets/migration";
 import { type MemoryShown, type Moves, movesShape } from "@/presets/shapes";
 import { type Recorded, usedSlot } from "@/records/shape";
+import type { Kept as KeptScreens } from "@/screens";
 import type { Row } from "@/stores/slots";
 import type { Phone } from "@/surfaces/phones";
 import { type Need, type Program, type Right, rightShape } from "@/surfaces/programs";
@@ -153,6 +154,19 @@ const dropMemorySlot = tag<Op<Promise<boolean>, { project: string; id: number; b
 const instructionsSlot = tag<Op<Promise<Instructions | undefined>, { project: string }>>({
   label: "api.instructions",
 });
+
+const screensSlot = tag<Op<Promise<{ version: number; by: string; text: string }>, void>>({
+  label: "api.screens",
+});
+
+const saveScreensSlot = tag<
+  Op<Promise<KeptScreens>, { text: string; version: number; by: string }>
+>({ label: "api.saveScreens" });
+
+type Back = Op<Promise<KeptScreens>, { version: number; by: string }>;
+
+const undoScreensSlot = tag<Back>({ label: "api.undoScreens" });
+const resetScreensSlot = tag<Back>({ label: "api.resetScreens" });
 
 const instructSlot = tag<Op<Promise<Instructed>, { project: string; text: string; by: string }>>({
   label: "api.instruct",
@@ -845,6 +859,59 @@ const instruct = operation({
   },
 });
 
+/** All screens as one text, and its version. */
+const showScreens = operation({
+  label: "api.showScreens",
+  input: asked,
+  depends: { screens: screensSlot.required },
+  run: async ({ screens }) => Response.json(await screens.run()),
+});
+
+/** What came of a change of the screens. */
+const screensSaid = operation({
+  label: "api.screensSaid",
+  input: z.custom<KeptScreens>(),
+  depends: { no },
+  run: ({ no }, { input: got }) =>
+    got.kind === "no"
+      ? no.run({ input: { status: 409, why: got.why.join("\n") } })
+      : Response.json({ version: got.version, isNew: got.isNew }),
+});
+
+/** The version that you read. Another one came since: nothing changes. */
+const from = { version: z.int(), by: z._default(z.string(), "api") };
+
+const saveScreens = operation({
+  label: "api.saveAllScreens",
+  input: asked,
+  depends: { save: saveScreensSlot.required, screensSaid, no },
+  run: async ({ save, screensSaid, no }, { input: { body } }) => {
+    const given = z.object({ ...from, text: z.string() }).safeParse(body);
+    if (given.success) return screensSaid.run({ input: await save.run({ input: given.data }) });
+    return no.run({ input: { status: 400, why: z.prettifyError(given.error) } });
+  },
+});
+
+const turnScreensBack = operation({
+  label: "api.turnScreensBack",
+  input: asked,
+  depends: {
+    undo: undoScreensSlot.required,
+    reset: resetScreensSlot.required,
+    screensSaid,
+    no,
+  },
+  run: async ({ undo, reset, screensSaid, no }, { input: { body } }) => {
+    const given = z.object({ ...from, to: z.enum(["last", "first"]) }).safeParse(body);
+    if (!given.success) {
+      return no.run({ input: { status: 400, why: z.prettifyError(given.error) } });
+    }
+
+    const { to, ...input } = given.data;
+    return screensSaid.run({ input: await (to === "last" ? undo : reset).run({ input }) });
+  },
+});
+
 type Route = Op<Response | Promise<Response>, Asked>;
 
 const routes: readonly (readonly [need: Need, method: string, path: string, op: Route])[] = [
@@ -881,6 +948,9 @@ const routes: readonly (readonly [need: Need, method: string, path: string, op: 
   ["own", "DELETE", "/projects/:project/memory/:memory", dropMemory],
   ["read", "GET", "/projects/:project/instructions", showInstructions],
   ["own", "PUT", "/projects/:project/instructions", instruct],
+  ["read", "GET", "/screens", showScreens],
+  ["own", "PUT", "/screens", saveScreens],
+  ["own", "POST", "/screens/back", turnScreensBack],
   ["own", "GET", "/phones", phones],
   ["own", "POST", "/phones", invite],
   ["own", "DELETE", "/phones/:phone", forget],
@@ -989,6 +1059,10 @@ export const api = capsule({
     dropMemory: dropMemorySlot.required,
     instructions: instructionsSlot.required,
     instruct: instructSlot.required,
+    screens: screensSlot.required,
+    saveScreens: saveScreensSlot.required,
+    undoScreens: undoScreensSlot.required,
+    resetScreens: resetScreensSlot.required,
     press: pressSlot.required,
     addHost: addHostSlot.required,
     removeHost: removeHostSlot.required,

@@ -5,6 +5,8 @@ import { countSlot } from "@/numbers/shape";
 import { type Pauses, pausesSlot } from "@/pauses";
 import { type Recalled, recallShape, type Seat } from "@/presets/shapes";
 import { recordSlot, usedSlot } from "@/records/shape";
+import { refuse } from "@/screens/form";
+import { CHANGE, type Wished, wishShape } from "@/screens/shapes";
 import { serverName } from "@/stores/alone";
 import { openBell } from "@/stores/bell";
 import { limitsSlot, listSlot, liveSlot, queueSlot, threadsSlot, timersSlot } from "@/stores/slots";
@@ -28,7 +30,16 @@ import { machines, press, pressed } from "./looks";
 import { LEASE, REPAIR, SAVED, TAKES } from "./numbers";
 import { relayRound } from "./relay";
 import { saidShape } from "./said";
-import { endedSlot, filled, memorySlot, placedSlot, seatSlot, seated, wordsSlot } from "./seats";
+import {
+  endedSlot,
+  filled,
+  memorySlot,
+  placedSlot,
+  screensSlot,
+  seatSlot,
+  seated,
+  wordsSlot,
+} from "./seats";
 import {
   type Body,
   copiesShape,
@@ -645,14 +656,32 @@ export const worksOn = operation({
   run: async ({ limits }, { input: { host } }) => (await limits.who(host)).map(({ who }) => who),
 });
 
+/** What the preset of this thread says about a change of this screen. Strangers can write in some threads: an
+ * agent there changes no screen. */
+const screenRule = operation({
+  label: "harness.screenRule",
+  input: z.object({ thread: z.optional(z.custom<Thread>()), screen: z.string() }),
+  run: (_, { input: { thread, screen } }): Rule => {
+    const right = thread?.role?.screens;
+    if (!right || thread.outside) return "no";
+    if (!right.change.includes("any") && !right.change.includes(screen)) return "no";
+    return right.approval === "required" ? "ask" : "yes";
+  },
+});
+
 /** The rule for a word. Only a call to the outside has one. */
 const ruleFor = operation({
   label: "harness.ruleFor",
   input: z.object({ thread: z.string(), word: z.custom<Word>() }),
-  depends: { threads: threadsSlot.required, rule: ruleSlot.required },
-  run: async ({ threads, rule }, { input: { thread, word } }): Promise<Rule> => {
+  depends: { threads: threadsSlot.required, rule: ruleSlot.required, screenRule },
+  run: async ({ threads, rule, screenRule }, { input: { thread: id, word } }): Promise<Rule> => {
     if (word.kind !== "want") return "ask";
-    const { project = "" } = (await threads.load(thread)) ?? {};
+
+    const thread = await threads.load(id);
+    if (word.call.name === CHANGE) {
+      return screenRule.run({ input: { thread, screen: word.call.input } });
+    }
+    const { project = "" } = thread ?? {};
     return rule.run({ input: { project, call: word.call.name } });
   },
 });
@@ -727,6 +756,31 @@ export const words = operation({
     const had = await state.run({ input });
     const { role } = had ? await seated.run({ input: { thread: had } }) : {};
     return had && role ? words.run({ input: { ...role, project: had.project } }) : "";
+  },
+});
+
+/** An agent reads the screens, or wants to change one. */
+export const screen = operation({
+  label: "harness.screen",
+  input: z.object({ thread: z.string(), wish: wishShape }),
+  depends: { state, screenRule, refuse, wish: screensSlot.required },
+  run: async (
+    { state, screenRule, refuse, wish: ask },
+    { input: { thread: id, wish } },
+  ): Promise<Wished> => {
+    const thread = await state.run({ input: { thread: id } });
+    const right = thread?.role?.screens;
+    if (!right || thread.outside) {
+      return refuse.run({ input: ["Your preset gives you no screens."] });
+    }
+
+    const isNo =
+      wish.kind === "change" && screenRule.run({ input: { thread, screen: wish.screen } }) === "no";
+    return isNo
+      ? refuse.run({
+          input: [`Your preset lets you change only: ${right.change.join(", ")}.`],
+        })
+      : ask.run({ input: { thread: id, wish } });
   },
 });
 
@@ -912,6 +966,7 @@ export const harness = capsule({
     ended: endedSlot.required,
     words: wordsSlot.required,
     memory: memorySlot.required,
+    screens: screensSlot.required,
     rule: ruleSlot.required,
     /** Can a thread have this account on the machine of the server? */
     choose: chooseSlot.required,
@@ -942,6 +997,7 @@ export const harness = capsule({
     hostSays,
     words,
     recall,
+    screen,
     starts: startsOf,
     hostLooked: heardLook,
     hostOld: heardOld,

@@ -13,12 +13,14 @@ import { z } from "zod/mini";
 
 import { page } from "@/page";
 import { hand } from "@/page/hand";
+import { screens } from "@/page/screens";
 import { told } from "@/page/told";
 import { yard } from "@/page/yard";
 import { App } from "@/term";
 import { paints } from "@/term/parts";
 import { seat } from "@/term/seat";
 import { tab } from "@/term/tab";
+import { wall } from "@/term/wall";
 
 import { envShape } from "./env";
 
@@ -52,6 +54,7 @@ await run(async ({ env, args, exit, signal }) => {
       page.board({ read: ws.client }),
       page.api({ remote: ws.client }),
       yard,
+      screens,
       hand({
         shelf: {
           getItem: (name) => words.get(name) ?? null,
@@ -66,6 +69,7 @@ await run(async ({ env, args, exit, signal }) => {
       }),
       told({ phone: {} }),
       seat,
+      wall,
       tab({
         tell: ({ title, message, ...now }) => {
           renderer.setTerminalTitle(title);

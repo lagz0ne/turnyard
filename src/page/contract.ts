@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 import type { Alarm } from "@/alarms/shape";
 import { pausedShape } from "@/pauses";
 import { memoryShown, movesShape, planShape } from "@/presets/shapes";
+import { type Shown, shownShape } from "@/screens/shapes";
 import { rowShape } from "@/stores/slots";
 import { mailboxShape } from "@/surfaces/mailbox";
 import { factShape } from "@/thread/crew";
@@ -136,6 +137,9 @@ export type Following = {
 
 export const following = data<readonly Following[]>({ label: "page.following", initial: [] });
 
+/** What each screen shows. None: the server did not say it yet. */
+export const screens = data<Shown | null>({ label: "page.screens", initial: null });
+
 /** This server can take tasks from the issues of your repositories. */
 export const issues = data<boolean>({ label: "page.issues", initial: false });
 /** And from Slack. */
@@ -155,6 +159,7 @@ export const board = remoteData({
   starts,
   presets,
   following,
+  screens,
   issues,
   chats,
   alarms,
@@ -276,6 +281,18 @@ export const api = rpc({
   },
   /** The words of a memory go, for good. */
   "project.forget": { input: z.object({ project: z.string(), id: z.int() }), output: said },
+  /** All screens as one text. */
+  "screens.file": {
+    input: z.object({}),
+    output: z.object({ ...z.omit(shownShape, { screens: true }).shape, text: z.string() }),
+  },
+  /** Your text is the next version. `version`: the one that you read. */
+  "screens.save": { input: z.object({ text: z.string(), version: z.int() }), output: said },
+  /** The last change goes, or all of them: then you have our own screens. */
+  "screens.back": {
+    input: z.object({ to: z.enum(["last", "first"]), version: z.int() }),
+    output: said,
+  },
   /** You are on this page, so your phone need not ring. `gone`: you put it away. */
   "phone.here": {
     input: z.object({ page: z.string(), thread: z.optional(z.string()), gone: z.boolean() }),

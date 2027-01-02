@@ -13,7 +13,7 @@ import { linkPacks } from "@/link/packs";
 
 import { closeAll, closers } from "./coder";
 import { makeHouse } from "./house";
-import { CREW, FREE } from "./rights";
+import { CREW, FREE, MASTER } from "./rights";
 import { joinAs, makeShip } from "./ship";
 
 // A second machine: how it joins, how it gets work over HTTP, and what it can not do. The agent is a
@@ -198,6 +198,16 @@ describe("its work", () => {
     expect(out).not.toContain("Nothing");
     expect((await house.line(["read", "b"])).out).toMatch(/remember[^]*secrets Nothing/);
   });
+});
+
+test("an agent on another machine changes a screen", async () => {
+  const { house, ship, send } = await makeYard({ preset: MASTER });
+  await ship();
+  await send("a", 'screen home [{"machines": {}}]', "--on", "ship");
+  await send("b", 'screen more ["chart"]', "--on", "ship");
+
+  expect((await house.line(["screens"])).out).toMatch(/^# Version 1, [^]*home:\n {2}- machines\n/);
+  expect((await house.line(["read", "b"])).out).toContain("more.1: this is no block");
 });
 
 describe("why a thread waits for a machine", () => {

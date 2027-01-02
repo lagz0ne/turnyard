@@ -16,6 +16,8 @@ import type { Following, Kept, Shown } from "@/presets";
 import type { Instructed, Instructions } from "@/presets/instructions";
 import type { Migrated, Planned } from "@/presets/migration";
 import type { MemoryShown, Moves } from "@/presets/shapes";
+import type { Kept as KeptScreens } from "@/screens";
+import type { Shown as Screens } from "@/screens/shapes";
 import type { Live, Row } from "@/stores/slots";
 import type { Mailbox } from "@/surfaces/mailbox";
 import type { Changed } from "@/thread/change";
@@ -41,6 +43,7 @@ import {
   type ProjectView,
   type RowView,
   type Said,
+  screens,
   type Start,
   starts,
   type ThreadView,
@@ -164,6 +167,21 @@ const instructSlot = tag<Op<Promise<Instructed>, { project: string; text: string
   label: "desk.instruct",
 });
 
+const screensSlot = tag<Op<Promise<Screens>, void>>({ label: "desk.screens" });
+
+const screensFileSlot = tag<Op<Promise<{ version: number; by: string; text: string }>, void>>({
+  label: "desk.screensFile",
+});
+
+const saveScreensSlot = tag<
+  Op<Promise<KeptScreens>, { text: string; version: number; by: string }>
+>({ label: "desk.saveScreens" });
+
+type Back = Op<Promise<KeptScreens>, { version: number; by: string }>;
+
+const undoScreensSlot = tag<Back>({ label: "desk.undoScreens" });
+const resetScreensSlot = tag<Back>({ label: "desk.resetScreens" });
+
 const alarmsSlot = tag<Op<Promise<readonly Alarm[]>, void>>({ label: "desk.alarms" });
 
 const withIssues = tag<boolean>({ label: "desk.issues" });
@@ -237,22 +255,31 @@ const readRows = operation({
   },
 });
 
+/** It runs from the moment that a page asks. So a server that closes in between still ends it well. */
+const readSoon = operation({
+  label: "desk.readSoon",
+  input: z.object({ id: z.optional(z.string()), begin: z.custom<() => void>() }),
+  depends: { readRows },
+  run: async ({ readRows }, { input: { id, begin } }) => {
+    await new Promise<void>((go) => setImmediate(go));
+    begin();
+    return readRows.run({ input: { id } });
+  },
+});
+
 /** A change tells each page that shows the list, and all of them ask at the same moment. So one read
  * is for all. It starts after they asked, so none of them gets an old answer. It belongs to the
  * server: a page that goes away ends it for nobody. */
 const reader = resource({
   label: "desk.reader",
-  depends: { readRows },
-  factory: ({ readRows }) => {
+  depends: { readSoon },
+  factory: ({ readSoon }) => {
     const soon = new Map<string | undefined, Promise<RowView[]>>();
     return (id: string | undefined) => {
       const same = soon.get(id);
       if (same) return same;
 
-      const mine = new Promise<void>((go) => setImmediate(go)).then(() => {
-        soon.delete(id);
-        return readRows.run({ input: { id } });
-      });
+      const mine = readSoon.run({ input: { id, begin: () => soon.delete(id) } });
       soon.set(id, mine);
       return mine;
     };
@@ -499,6 +526,47 @@ const forgetMemory = operation({
   },
 });
 
+/** What each screen shows now, for each page. */
+const seeScreens = operation({
+  label: "desk.seeScreens",
+  depends: { all: screensSlot.required, screens: screens.controller },
+  run: async ({ all, screens }) => {
+    screens.set(await all.run());
+  },
+});
+
+const screensFile = operation({
+  label: "desk.screensText",
+  input: api["screens.file"].input,
+  depends: { file: screensFileSlot.required },
+  run: ({ file }) => file.run(),
+});
+
+const saveScreens = operation({
+  label: "desk.saveAllScreens",
+  input: api["screens.save"].input,
+  depends: { save: saveScreensSlot.required, viewer: viewer.required },
+  run: async ({ save, viewer }, { input }): Promise<Said> => {
+    const got = await save.run({ input: { ...input, by: viewer.name } });
+    return got.kind === "no" ? { kind: "no", why: got.why.join("\n") } : { kind: "done" };
+  },
+});
+
+const turnScreensBack = operation({
+  label: "desk.turnScreensBack",
+  input: api["screens.back"].input,
+  depends: {
+    undo: undoScreensSlot.required,
+    reset: resetScreensSlot.required,
+    viewer: viewer.required,
+  },
+  run: async ({ undo, reset, viewer }, { input: { to, version } }): Promise<Said> => {
+    const way = to === "last" ? undo : reset;
+    const got = await way.run({ input: { version, by: viewer.name } });
+    return got.kind === "no" ? { kind: "no", why: got.why.join("\n") } : { kind: "done" };
+  },
+});
+
 /** The machines and the accounts, with what you paused. */
 const seeYard = operation({
   label: "desk.seeYard",
@@ -563,9 +631,10 @@ const heard = operation({
     seeAlarms,
     seePauses,
     seePresets,
+    seeScreens,
   },
   run: async (
-    { old, grows, grew, seeAlarms, seePauses, seePresets },
+    { old, grows, grew, seeAlarms, seePauses, seePresets, seeScreens },
     { input }: { input: Hint },
   ) => {
     switch (input.kind) {
@@ -574,6 +643,9 @@ const heard = operation({
         return;
       case "presets":
         await seePresets.run();
+        return;
+      case "screens":
+        await seeScreens.run();
         return;
       case "alarms":
         await seeAlarms.run();
@@ -603,8 +675,8 @@ const heard = operation({
 /** Some words got lost: each page reads again what it shows. */
 const allOld = operation({
   label: "desk.allOld",
-  depends: { old: board.invalidate, lookAgain, seeAlarms, seePauses, seePresets },
-  run: async ({ old, lookAgain, seeAlarms, seePauses, seePresets }) => {
+  depends: { old: board.invalidate, lookAgain, seeAlarms, seePauses, seePresets, seeScreens },
+  run: async ({ old, lookAgain, seeAlarms, seePauses, seePresets, seeScreens }) => {
     const parts = { rows: {}, threads: {}, lines: {} };
     await Promise.all([
       old.run({ input: parts }),
@@ -612,6 +684,7 @@ const allOld = operation({
       seeAlarms.run(),
       seePauses.run(),
       seePresets.run(),
+      seeScreens.run(),
     ]);
   },
 });
@@ -661,6 +734,11 @@ export const desk = capsule({
     dropMemory: dropMemorySlot.required,
     instructions: instructionsSlot.required,
     instruct: instructSlot.required,
+    screens: screensSlot.required,
+    screensFile: screensFileSlot.required,
+    saveScreens: saveScreensSlot.required,
+    undoScreens: undoScreensSlot.required,
+    resetScreens: resetScreensSlot.required,
     issues: withIssues.required,
     chats: withChats.required,
     alarms: alarmsSlot.required,
@@ -689,6 +767,9 @@ export const desk = capsule({
     showProject,
     instructAgents,
     forgetMemory,
+    screensFile,
+    saveScreens,
+    turnScreensBack,
   },
   hooks: {
     async start({ next, load, run, config }) {
@@ -697,6 +778,7 @@ export const desk = capsule({
       await run(seeAlarms, {}, words);
       await run(seePauses, {}, words);
       await run(seePresets, {}, words);
+      await run(seeScreens, {}, words);
 
       load(issues, words).set(config.issues);
       load(chats, words).set(config.chats);

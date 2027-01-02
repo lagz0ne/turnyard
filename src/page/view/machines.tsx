@@ -74,6 +74,32 @@ function Machine({ host }: { host: Host }) {
   );
 }
 
+export function Hosts({ hosts }: { hosts: readonly Host[] }) {
+  return (
+    <>
+      {hosts.map((host) => (
+        <Machine key={host.name} host={host} />
+      ))}
+    </>
+  );
+}
+
+export function Accounts({ accounts }: { accounts: YardView["accounts"] }) {
+  return (
+    <>
+      {accounts.map(({ name, paused }) => (
+        <section key={name} aria-label={name}>
+          <div className="switch">
+            <b>{name}</b>
+            <span className={paused ? "bad" : undefined}>{paused ? "paused" : ""}</span>
+            <Switch kind="account" name={name} paused={paused} />
+          </div>
+        </section>
+      ))}
+    </>
+  );
+}
+
 /** All that the server says about them. */
 function Yard({ view }: { view: YardView }) {
   const see = useRun(yard.see);
@@ -89,9 +115,7 @@ function Yard({ view }: { view: YardView }) {
         <small>A pause stops new work only. What works now goes on to its end.</small>
       </section>
       <h2>Machines</h2>
-      {hosts.map((host) => (
-        <Machine key={host.name} host={host} />
-      ))}
+      <Hosts hosts={hosts} />
       <button
         className="quiet"
         type="button"
@@ -102,15 +126,7 @@ function Yard({ view }: { view: YardView }) {
       </button>
       <Why error={see.error} />
       <h2>Accounts</h2>
-      {accounts.map(({ name, paused }) => (
-        <section key={name} aria-label={name}>
-          <div className="switch">
-            <b>{name}</b>
-            <span className={paused ? "bad" : undefined}>{paused ? "paused" : ""}</span>
-            <Switch kind="account" name={name} paused={paused} />
-          </div>
-        </section>
-      ))}
+      <Accounts accounts={accounts} />
     </>
   );
 }

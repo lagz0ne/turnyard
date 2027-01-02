@@ -9,13 +9,16 @@ import { useData } from "@tinkered/react";
 
 import { groups, hand, link } from "@/page/hand";
 import { rack } from "@/page/rack";
+import { screens as sheets } from "@/page/screens";
 import { yard } from "@/page/yard";
 
-import { List, Start } from "./list";
+import { Other } from "./blocks";
+import { Beside, List } from "./list";
 import { Machines } from "./machines";
 import { Logo } from "./parts";
 import { Preset, Presets } from "./presets";
 import { Project } from "./project";
+import { Sheets } from "./sheets";
 import { Thread } from "./thread";
 
 // The screens, and what each address shows.
@@ -61,7 +64,7 @@ const root = createRootRouteWithContext<{ scope: Scope.Handle }>()({
   component: Frame,
 });
 
-const list = createRoute({ getParentRoute: () => root, path: "/", component: Start });
+const list = createRoute({ getParentRoute: () => root, path: "/", component: Beside });
 
 const thread = createRoute({
   getParentRoute: () => root,
@@ -97,6 +100,23 @@ const preset = createRoute({
   },
 });
 
+/** A screen that a person or an agent added. */
+const screen = createRoute({
+  getParentRoute: () => root,
+  path: "/s/$screen",
+  component: function One() {
+    const { screen: name } = screen.useParams();
+    return <Other key={name} name={name} />;
+  },
+});
+
+const file = createRoute({
+  getParentRoute: () => root,
+  path: "/screens",
+  onEnter: ({ context }) => void context.scope.settle(sheets.see),
+  component: Sheets,
+});
+
 const project = createRoute({
   getParentRoute: () => root,
   path: "/project/$project",
@@ -107,4 +127,13 @@ const project = createRoute({
   },
 });
 
-export const screens = root.addChildren([list, thread, machines, presets, preset, project]);
+export const screens = root.addChildren([
+  list,
+  thread,
+  machines,
+  presets,
+  preset,
+  project,
+  screen,
+  file,
+]);

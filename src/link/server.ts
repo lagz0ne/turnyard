@@ -6,6 +6,7 @@ import type { Projects } from "@/host/projects";
 import type { Offer, Used } from "@/mediator/shapes";
 import { countSlot, type Sums } from "@/numbers/shape";
 import type { Recall, Recalled } from "@/presets/shapes";
+import type { Wish, Wished } from "@/screens/shapes";
 import type { Row } from "@/stores/slots";
 import type { Fact } from "@/thread/crew";
 import type { Gone } from "@/thread/gone";
@@ -58,6 +59,10 @@ const saysSlot = tag<Op<Promise<HostHears>, { thread: string; host: string; says
 const growSlot = tag<Op<Promise<void>, { all: Grown[] }>>({ label: "link.grow" });
 
 const laterSlot = tag<Op<Promise<string | undefined>, Later>>({ label: "link.later" });
+
+const screenSlot = tag<Op<Promise<Wished>, { thread: string; wish: Wish }>>({
+  label: "link.screen",
+});
 
 const recallSlot = tag<Op<Promise<Recalled>, { thread: string; ask: Recall }>>({
   label: "link.recall",
@@ -337,6 +342,23 @@ const recall = operation({
   },
 });
 
+/** An agent there reads the screens, or wants to change one. */
+const screen = operation({
+  label: "link.callScreen",
+  input: asked,
+  depends: { worksOn: worksOnSlot.required, screen: screenSlot.required },
+  run: async ({ worksOn, screen }, { input: { host, body } }) => {
+    const input = asks.screen.parse(body);
+    const here = await worksOn.run({ input: { host } });
+    const no: Wished = {
+      kind: "text",
+      text: "This machine does not work on this thread.",
+      good: false,
+    };
+    return Response.json(here.includes(input.thread) ? await screen.run({ input }) : no);
+  },
+});
+
 const use = operation({
   label: "link.callUse",
   input: asked,
@@ -365,6 +387,7 @@ const calls: Readonly<Record<Call, Op<Promise<Response>, Asked>>> = {
   gone,
   later,
   recall,
+  screen,
   use,
 };
 
@@ -523,6 +546,7 @@ export const linkServer = capsule({
     gone: goneSlot.required,
     later: laterSlot.required,
     recall: recallSlot.required,
+    screen: screenSlot.required,
     use: useSlot.required,
     git: gitSlot.required,
     /** The packed bases. */

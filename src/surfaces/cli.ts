@@ -84,6 +84,10 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
       --plan       another one is a migration: what does it do?
       --migrate    do it: the threads of the project end, and new ones follow the new preset
       --move <place>=<place>,...  where memories go that have no place there, or "archive"
+  turnyard screens                     the file of your screens, for the page and the terminal
+      --save <file>  this file is the next version
+      --undo         take the last change back
+      --first        our own screens again
   turnyard pause                       no new work starts; what works now goes to its end
       --on <machine>  --account <account>  only the new work there, or with this account
   turnyard resume                      new work starts again, with the same flags
@@ -1413,6 +1417,72 @@ const project = operation({
   },
 });
 
+const screensShape = z.object({ version: z.int(), by: z.string(), text: z.string() });
+
+/** Writes a version, or goes back to one. */
+const changeScreens = operation({
+  label: "cli.changeScreens",
+  input: z.object({
+    words,
+    sent: z.object({ method: z.string(), path: z.string() }),
+    more: z.record(z.string(), z.string()),
+  }),
+  depends: { call, by, print },
+  run: async ({ call, by, print }, { input: { words, sent, more } }) => {
+    const got = await call.run({ input: { path: "/screens" } });
+    const { version } = screensShape.parse(await got.json());
+    const body = { version, by, ...more };
+    const now = z
+      .object({ version: z.int(), isNew: z.boolean() })
+      .parse(await (await call.run({ input: { ...sent, body } })).json());
+
+    const what = now.isNew ? "Your screens have" : "Nothing is different. They have";
+    const line = `${what} version ${now.version}.`;
+    print.run({ input: { text: words.flags.json ? JSON.stringify(now) : line } });
+    return 0;
+  },
+});
+
+const screensFlags = z.object({
+  save: z.optional(z.string()),
+  undo: z.optional(z.boolean()),
+  first: z.optional(z.boolean()),
+});
+
+/** The screens as a file: you read it, save it, or go back. */
+const screens = operation({
+  label: "cli.screens",
+  input: words,
+  depends: { call, print, change: changeScreens, note: stderr.required },
+  run: async ({ call, print, change, note }, { input }): Promise<number> => {
+    const { save: file, undo, first } = screensFlags.parse(input.flags);
+    const all = [file, undo, first].filter(Boolean).length;
+    if (all > 1) {
+      note.write(help);
+      return 2;
+    }
+
+    if (file !== undefined) {
+      const text = await readFile(file, "utf8").catch(() => undefined);
+      if (text === undefined) throw new Refused(`There is no file "${file}".`);
+      const sent = { method: "PUT", path: "/screens" };
+      return change.run({ input: { words: input, sent, more: { text } } });
+    }
+    if (all) {
+      const sent = { method: "POST", path: "/screens/back" };
+      const more = { to: undo ? "last" : "first" };
+      return change.run({ input: { words: input, sent, more } });
+    }
+
+    const got = screensShape.parse(await (await call.run({ input: { path: "/screens" } })).json());
+    const head = `# Version ${got.version}, by ${got.by}.\n`;
+    print.run({
+      input: { text: input.flags.json ? JSON.stringify(got) : `${head}${got.text.trimEnd()}` },
+    });
+    return 0;
+  },
+});
+
 const useAccount = operation({
   label: "cli.useAccount",
   input: z.object({ words, account: z.string() }),
@@ -1683,6 +1753,7 @@ const commands = {
       json,
     },
   },
+  screens: { least: 0, options: { save: text, undo: yes, first: yes, json } },
   pause: { least: 0, options: { on: text, account: text, json } },
   resume: { least: 0, options: { on: text, account: text, json } },
   stop: { least: 1, options: { all: yes, json } },
@@ -1711,6 +1782,7 @@ const names = z.enum([
   "read",
   "preset",
   "project",
+  "screens",
   "pause",
   "resume",
   "stop",
@@ -1767,6 +1839,7 @@ const command = operation({
     read,
     preset,
     project,
+    screens,
     pause,
     resume,
     stop,

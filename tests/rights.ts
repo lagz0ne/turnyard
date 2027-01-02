@@ -3,6 +3,7 @@ import type { Scope } from "@tinkered/core";
 import { guestsShape } from "@/host/guests";
 import { presets } from "@/presets";
 import type { Rights } from "@/presets/shapes";
+import { screens } from "@/screens";
 
 // Presets for the tests: what an agent may do there.
 
@@ -41,6 +42,16 @@ export const ALONE = one(`roles:
 
 /** You say yes before it gives work to others. */
 export const TEAM = FREE.replace("approval: none", "approval: required");
+
+/** It changes the screens. */
+export const MASTER = one(`roles:
+  agent:
+    agent: script
+    files: read
+    tools: [ask]
+    screens: { change: [any], approval: none }
+    instructions: ""
+`);
 
 /** One writes, and one only reads. */
 export const PAIR = one(`start: writer
@@ -189,3 +200,7 @@ export const makeRights = (more: Partial<Rights> = {}): Rights => ({
   },
   ...more,
 });
+
+/** The screens, as the start file makes them. */
+export const makeWalls = (into: Pick<Parameters<typeof screens>[0], "book" | "live" | "record">) =>
+  screens({ ...into, yaml: Bun.YAML.parse, projects: PROJECTS });

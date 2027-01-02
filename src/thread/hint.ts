@@ -42,6 +42,8 @@ export const hintShape = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("pauses") }),
   /** A preset is new, or another one counts for a project. */
   z.object({ kind: z.literal("presets") }),
+  /** Another version of the screens counts. */
+  z.object({ kind: z.literal("screens") }),
   /** Text that still grows, of some threads together. */
   z.object({ kind: z.literal("grows"), all: z.array(grownShape) }),
 ]);
