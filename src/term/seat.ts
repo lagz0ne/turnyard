@@ -438,6 +438,9 @@ const startsOf = operation({
   }),
   run: (_, { input: { starts, presets, following } }): Choice[] => {
     const without = following.filter(({ preset }) => preset === undefined);
+    // In the others, the work starts with a record.
+    const open = new Set(following.filter((one) => one.starts).map(({ project }) => project));
+    const begins = starts.filter(({ project }) => open.has(project));
     return [
       ...without.flatMap(({ project }) =>
         presets.map(({ name, roles }) => ({
@@ -446,7 +449,7 @@ const startsOf = operation({
           act: { kind: "follow", project, preset: name } as const,
         })),
       ),
-      ...starts.map((start) => ({
+      ...begins.map((start) => ({
         name: `${start.project} · ${start.agent}`,
         note: "The project, and this agent in place of the one of the preset",
         act: { kind: "start", start } as const,

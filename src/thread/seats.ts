@@ -72,13 +72,24 @@ type Gift = Share["tasks"][number];
 
 type Filled = { readonly gift: Gift } | { readonly wrong: string };
 
+/** The thread that gave the work that this one does now. A record is no thread. */
+const giverOf = operation({
+  label: "harness.giverOf",
+  input: z.custom<Thread>(),
+  depends: { orderOf },
+  run: ({ orderOf }, { input: thread }) => {
+    const order = orderOf.run({ input: { thread, task: thread.turn?.task.id ?? "" } });
+    return order?.record ? undefined : order?.thread;
+  },
+});
+
 /** What a thread that is there is for the one that gives it work. */
 const kindsOf = operation({
   label: "harness.kindsOf",
   input: z.object({ thread: z.custom<Thread>(), other: z.custom<Thread>() }),
-  depends: { orderOf },
-  run: ({ orderOf }, { input: { thread, other } }): NonNullable<Gift["kinds"]> => {
-    const giver = orderOf.run({ input: { thread, task: thread.turn?.task.id ?? "" } })?.thread;
+  depends: { giverOf },
+  run: ({ giverOf }, { input: { thread, other } }): NonNullable<Gift["kinds"]> => {
+    const giver = giverOf.run({ input: thread });
     const own = other.parent?.thread === thread.id ? (["own"] as const) : [];
     return [...own, ...(giver === other.id ? (["giver"] as const) : []), "any"];
   },

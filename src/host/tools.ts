@@ -4,6 +4,8 @@ import { text } from "node:stream/consumers";
 import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { type RecordAnswer, type RecordAsk, TEXT, TITLE } from "@/entities/shapes";
+import { rightWords } from "@/entities/words";
 import { JOINT, type Offer, type Used } from "@/mediator/shapes";
 import { deliveryShape, type Recall, type Recalled, type Rights } from "@/presets/shapes";
 import { type Wish, type Wished, wishShape } from "@/screens/shapes";
@@ -86,6 +88,13 @@ export const screenSlot = tag<Operation.Handle<Promise<Wished>, { thread: string
   label: "host.screen",
 });
 
+/** The records of its project. */
+export const entitySlot = tag<
+  Operation.Handle<Promise<RecordAnswer>, { thread: string; ask: RecordAsk }>
+>({
+  label: "host.entity",
+});
+
 /** So many threads in the list, and lines and characters of one thread. */
 const ROWS = 50;
 const LINES = 300;
@@ -99,6 +108,7 @@ const WHICH = {
 };
 
 const MEMORY = ["remember", "recall"];
+const RECORDS = ["create", "transition", "comment"];
 export const HANDOFF = "handoff";
 const CHANGES = "change-screen";
 const SCREENS = ["screens", CHANGES];
@@ -214,27 +224,56 @@ ${roles.join("\n")}`,
   },
 });
 
-const list = {
-  name: "list",
-  description:
-    "The threads of this project, the newest first: name, state, role, agent and title. Each one is an agent that works on tasks.",
-  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+/** What the two tools that only look say, for threads and for records. */
+const LOOKS = {
+  list: {
+    threads:
+      "The threads of this project, the newest first: name, state, role, agent and title. Each one is an agent that works on tasks.",
+    records:
+      "The records of this project that you can read: name, state, who works on it, and title.",
+  },
+  read: {
+    threads:
+      "What happened in one thread of this project, with `thread`: its tasks, questions, answers and results. You get the newest part. In your own thread, `query` finds older entries: each one that has all its words, with calls and how they ended.",
+    records: "One record, with `record`: its state, its lines, and what you can do with it now.",
+  },
+} as const;
+
+const THREAD = {
+  thread: { type: "string", description: "Its name, from `list`." },
+  query: { type: "string", description: "Words to look for. Only in your own thread." },
 };
 
-const read = {
-  name: "read",
-  description:
-    "What happened in one thread of this project: its tasks, questions, answers and results. You get the newest part. In your own thread, `query` finds older entries: each one that has all its words, with calls and how they ended.",
-  inputSchema: {
-    type: "object",
-    properties: {
-      thread: { type: "string", description: "Its name, from `list`." },
-      query: { type: "string", description: "Words to look for. Only in your own thread." },
-    },
-    required: ["thread"],
-    additionalProperties: false,
+const RECORD = { record: { type: "string", description: "Its name, such as topic/3." } };
+
+/** One of the tools that only look: at threads, at records, or at both. */
+const describeLook = operation({
+  label: "tools.describeLook",
+  input: z.object({
+    name: z.enum(["list", "read"]),
+    threads: z.custom<readonly string[]>(),
+    records: z.boolean(),
+  }),
+  run: (_, { input: { name, threads, records } }) => {
+    const kinds = {
+      threads: threads.includes(name) ? [LOOKS[name].threads] : [],
+      records: records ? [LOOKS[name].records] : [],
+    };
+    const properties = {
+      ...(kinds.threads.length ? THREAD : {}),
+      ...(records ? RECORD : {}),
+    };
+    // With both, one of them is enough, and the call says which one is missing.
+    const required = Object.keys(properties).length < 3 ? [records ? "record" : "thread"] : [];
+    const schema = name === "read" ? { properties, required } : { properties: {} };
+
+    return {
+      name,
+      description: [...kinds.threads, ...kinds.records].join(" "),
+      inputSchema: { type: "object", ...schema, additionalProperties: false },
+    };
   },
-};
+});
 
 const ask = {
   name: "ask",
@@ -381,6 +420,73 @@ ${banks.join("\n")}`,
   },
 });
 
+/** What an agent reads about the three tools that change records. */
+const describeRecords = operation({
+  label: "tools.describeRecords",
+  input: z.custom<NonNullable<Rights["entities"]>>(),
+  depends: { rightWords },
+  run: ({ rightWords }, { input }) => {
+    const rights = `What you may do:\n${rightWords.run({ input })}`;
+    const record = { type: "string", description: "Its name, such as topic/3." };
+    const text = { type: "string", description: "Markdown. It stays on the record for good." };
+
+    return [
+      {
+        name: "create",
+        description: `Makes a new record of this project: something that people and agents work on together. Look in \`list\` first, if there is one already.
+
+${rights}`,
+        inputSchema: {
+          type: "object",
+          properties: {
+            entity: { type: "string", enum: Object.keys(input) },
+            title: { type: "string", description: "What it is about, in a few words." },
+            text,
+            transition: {
+              type: "string",
+              description: "Only when more than one transition makes a new one.",
+            },
+          },
+          required: ["entity", "title", "text"],
+          additionalProperties: false,
+        },
+      },
+      {
+        name: "transition",
+        description: `Brings a record into another state. The answer says if it moved.
+
+${rights}`,
+        inputSchema: {
+          type: "object",
+          properties: {
+            record,
+            transition: { type: "string" },
+            saw: {
+              type: "string",
+              description:
+                "The state that you know. When it is in another one now, nothing moves, and you hear why.",
+            },
+            text: { ...text, description: "Why, and what the next one must know." },
+          },
+          required: ["record", "transition", "saw", "text"],
+          additionalProperties: false,
+        },
+      },
+      {
+        name: "comment",
+        description:
+          "Writes a line on a record. A name such as @reviewer starts that role, when it can work in this state. So name one only when it must do something.",
+        inputSchema: {
+          type: "object",
+          properties: { record, text },
+          required: ["record", "text"],
+          additionalProperties: false,
+        },
+      },
+    ];
+  },
+});
+
 const BLOCKS = `Each block is an object with one key, its name, and all of its settings. These are all blocks:
 
 - {"new-task": {"place": "top" | "bottom"}}: where the person writes a task for a new thread.
@@ -514,7 +620,11 @@ const callShape = z.discriminatedUnion("name", [
   }),
   z.object({
     name: z.literal("read"),
-    arguments: z.object({ thread: z.string(), query: z.optional(z.string()) }),
+    arguments: z.object({
+      thread: z.optional(z.string()),
+      query: z.optional(z.string()),
+      record: z.optional(z.string()),
+    }),
   }),
   z.object({ name: z.literal("take"), arguments: z.object({ thread: z.string() }) }),
   z.object({
@@ -554,11 +664,11 @@ const callDelegate = operation({
 });
 
 /** The threads of its project. */
-const callList = operation({
-  label: "tools.callList",
+const threadsFor = operation({
+  label: "tools.threadsFor",
   input: z.object({ thread: z.custom<Caller>() }),
-  depends: { find: findSlot.required, resultOf },
-  run: async ({ find, resultOf }, { input: { thread } }) => {
+  depends: { find: findSlot.required },
+  run: async ({ find }, { input: { thread } }) => {
     const rows = await find.run({ input: { project: thread.project } });
     const lines = rows
       .toSorted((a, b) => b.at - a.at)
@@ -567,7 +677,80 @@ const callList = operation({
         const name = id === thread.id ? `${id} (you)` : id;
         return [name, state, role || "no role", agent, title].join(" · ");
       });
-    return resultOf.run({ input: { text: lines.join("\n"), good: true } });
+    return lines.join("\n");
+  },
+});
+
+/** The threads and the records that it may see. */
+const callList = operation({
+  label: "tools.callList",
+  input: z.object({ thread: z.custom<Caller>() }),
+  depends: { entity: entitySlot.required, threadsFor, resultOf },
+  run: async ({ entity, threadsFor, resultOf }, { input: { thread } }) => {
+    const { id, role } = thread;
+    const threads = role?.tools.includes("list") ? await threadsFor.run({ input: { thread } }) : "";
+    if (!role?.entities) return resultOf.run({ input: { text: threads, good: true } });
+
+    const { text, good } = await entity.run({ input: { thread: id, ask: { kind: "list" } } });
+    const all = threads ? `The threads:\n${threads}\n\nThe records:\n${text}` : text;
+    return resultOf.run({ input: { text: all, good } });
+  },
+});
+
+const recordsShape = z.discriminatedUnion("name", [
+  z.object({
+    name: z.literal("create"),
+    arguments: z.object({
+      entity: z.string(),
+      title: z.string().check(z.trim(), z.minLength(1), z.maxLength(TITLE)),
+      text: z.string().check(z.maxLength(TEXT)),
+      transition: z.optional(z.string()),
+    }),
+  }),
+  z.object({
+    name: z.literal("transition"),
+    arguments: z.object({
+      record: z.string(),
+      transition: z.string(),
+      saw: z.string(),
+      text: z.string().check(z.maxLength(TEXT)),
+    }),
+  }),
+  z.object({
+    name: z.literal("comment"),
+    arguments: z.object({
+      record: z.string(),
+      text: z.string().check(z.trim(), z.minLength(1), z.maxLength(TEXT)),
+    }),
+  }),
+]);
+
+/** It changes a record, or makes one. */
+const callRecords = operation({
+  label: "tools.callRecords",
+  input: z.object({ params: z.unknown(), thread: z.custom<Caller>() }),
+  depends: { entity: entitySlot.required, resultOf },
+  run: async ({ entity, resultOf }, { input: { params, thread }, random }) => {
+    const call = z.safeParse(recordsShape, params);
+
+    if (!call.success) {
+      return resultOf.run({ input: { text: z.prettifyError(call.error), good: false } });
+    }
+
+    const id = random.uuid();
+    const askOf = (): RecordAsk => {
+      switch (call.data.name) {
+        case "create":
+          return { kind: "create", id, ...call.data.arguments };
+        case "transition":
+          return { kind: "transition", id, ...call.data.arguments };
+        case "comment":
+          return { kind: "comment", id, ...call.data.arguments };
+      }
+    };
+    return resultOf.run({
+      input: await entity.run({ input: { thread: thread.id, ask: askOf() } }),
+    });
   },
 });
 
@@ -842,20 +1025,24 @@ const callNewSecret = operation({
   },
 });
 
-const NO_OTHERS = ["list", "read", "take", "later", ...MEMORY, ...SCREENS, ...SECRETS];
+const NO_OTHERS = ["list", "read", "take", "later", ...RECORDS, ...MEMORY, ...SCREENS, ...SECRETS];
 
 /** Does the preset of this role give it the tool, or the server? */
 const gives = operation({
   label: "tools.gives",
   input: z.object({ role: z.custom<Rights>(), name: z.string() }),
   run: (_, { input: { role, name } }) => {
-    const { tools, delegate, memory = {}, screens, secrets, maxContext } = role;
+    const { tools, delegate, memory = {}, screens, secrets, maxContext, entities } = role;
     const banks = Object.values(memory);
     const rights = new Map<string, boolean>([
       ["delegate", delegate !== undefined],
       [HANDOFF, typeof maxContext === "number"],
       ...SCREENS.map((tool) => [tool, screens !== undefined] as const),
       ...SECRETS.map((tool) => [tool, secrets !== undefined] as const),
+      // The server looks at the rest: which entity, and which transition.
+      ...RECORDS.map((tool) => [tool, entities !== undefined] as const),
+      ["list", tools.includes("list") || entities !== undefined],
+      ["read", tools.includes("read") || entities !== undefined],
       ["recall", banks.length > 0],
       ["remember", banks.some(({ may }) => may === "write")],
     ]);
@@ -881,16 +1068,28 @@ const lacks = operation({
   },
 });
 
-/** It reads a thread, or looks for words in its own one. */
+/** It reads a thread, or looks for words in its own one. Or it reads a record. */
 const callLook = operation({
   label: "tools.callLook",
   input: z.object({
-    thread: z.string(),
+    thread: z.optional(z.string()),
     query: z.optional(z.string()),
+    record: z.optional(z.string()),
     caller: z.custom<Caller>(),
   }),
-  depends: { callRead, callFind, resultOf },
-  run: (deps, { input: { thread: id, query, caller: thread } }) => {
+  depends: { entity: entitySlot.required, callRead, callFind, resultOf },
+  run: async (deps, { input: { thread: id, query, record, caller: thread } }) => {
+    if (record !== undefined) {
+      const ask = { kind: "read", record } as const;
+      return deps.resultOf.run({
+        input: await deps.entity.run({ input: { thread: thread.id, ask } }),
+      });
+    }
+    if (id === undefined || !thread.role?.tools.includes("read")) {
+      const text = "Say what you want to read, as the tool describes it.";
+      return deps.resultOf.run({ input: { text, good: false } });
+    }
+
     if (query === undefined) return deps.callRead.run({ input: { id, thread } });
     if (id === thread.id) return deps.callFind.run({ input: { query, thread } });
     const text = "You can use `query` only in your own thread.";
@@ -941,11 +1140,12 @@ const callOwn = operation({
 const callMore = operation({
   label: "tools.callMore",
   input: z.object({ call: otherShape, params: z.unknown(), thread: z.custom<Caller>() }),
-  depends: { callOwn, callMemory, callScreens, callSecrets, callNewSecret },
+  depends: { callOwn, callMemory, callRecords, callScreens, callSecrets, callNewSecret },
   run: (deps, { input: { call, params, thread } }) => {
     const { name, arguments: args } = call;
 
     if (SCREENS.includes(name)) return deps.callScreens.run({ input: { call, thread } });
+    if (RECORDS.includes(name)) return deps.callRecords.run({ input: { params, thread } });
     if (MEMORY.includes(name)) return deps.callMemory.run({ input: { params, thread } });
     if (name === ASKS) return deps.callNewSecret.run({ input: { args, thread } });
     if (SECRETS.includes(name)) return deps.callSecrets.run({ input: { thread } });
@@ -979,30 +1179,37 @@ const askShape = z.object({
 
 const helloShape = z.object({ protocolVersion: z.string() });
 
+/** The tools for what a role may do in its project. */
+const describeOwn = operation({
+  label: "tools.describeOwn",
+  input: z.custom<Rights>(),
+  depends: { describeMemory, describeRecords, describeScreens, describeSecrets },
+  run: (deps, { input: { memory, entities, screens, secrets } }) => [
+    ...(memory ? deps.describeMemory.run({ input: memory }) : []),
+    ...(entities ? deps.describeRecords.run({ input: entities }) : []),
+    ...(screens ? deps.describeScreens.run({ input: screens }) : []),
+    ...(secrets ? deps.describeSecrets.run({ input: secrets }) : []),
+  ],
+});
+
 /** Our tools. An agent with a question tool of its own does not need ours. */
 const ownOf = operation({
   label: "tools.ownOf",
   input: z.object({ thread: z.custom<Caller>() }),
-  depends: {
-    asks: asksSlot.required,
-    describeDelegate,
-    describeMemory,
-    describeScreens,
-    describeSecrets,
-  },
+  depends: { asks: asksSlot.required, describeDelegate, describeOwn, describeLook },
   run: (deps, { input: { thread } }) => {
-    const { asks, describeDelegate, describeMemory, describeScreens, describeSecrets } = deps;
+    const { asks, describeDelegate, describeOwn, describeLook } = deps;
     const { id, role, outside = false } = thread;
+    if (!role) return [];
 
-    const { delegate: lines, team, memory, screens, secrets } = role ?? {};
+    const { delegate: lines, team, tools: threads, entities } = role;
+    const looks = { threads, records: entities !== undefined };
     const more = asks.run({ input: { thread: id } }) ? [ask] : [];
     return [
       ...(lines ? [describeDelegate.run({ input: { lines, team, outside } })] : []),
-      ...(memory ? describeMemory.run({ input: memory }) : []),
-      ...(screens ? describeScreens.run({ input: screens }) : []),
-      ...(secrets ? describeSecrets.run({ input: secrets }) : []),
-      list,
-      read,
+      ...describeOwn.run({ input: role }),
+      describeLook.run({ input: { name: "list", ...looks } }),
+      describeLook.run({ input: { name: "read", ...looks } }),
       take,
       handoff,
       later,
@@ -1093,6 +1300,7 @@ export const tools = capsule({
     later: laterSlot.required,
     /** The memory of a project. */
     recall: recallSlot.required,
+    entity: entitySlot.required,
     /** The screens of Turnyard. */
     screen: screenSlot.required,
     /** The secrets that it can use. */

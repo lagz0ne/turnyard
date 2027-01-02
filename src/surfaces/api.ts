@@ -3,6 +3,13 @@ import { capsule, operation, tag, type Operation, type Scope } from "@tinkered/c
 import { z } from "zod/mini";
 
 import type { Alarm } from "@/alarms/shape";
+import {
+  type Head,
+  type Make,
+  type Shown as OneRecord,
+  type Write,
+  writeShape,
+} from "@/entities/shapes";
 import { DAYS, type Sums } from "@/numbers/shape";
 import { type Paused, pausedShape } from "@/pauses";
 import type { Following, Kept, Shown } from "@/presets";
@@ -149,6 +156,23 @@ const memoriesSlot = tag<Op<Promise<readonly MemoryShown[]>, { project: string }
   label: "api.memories",
 });
 
+const entitiesSlot = tag<Op<Promise<readonly Head[]>, { project?: string | undefined }>>({
+  label: "api.entities",
+});
+
+const makesSlot = tag<Op<Promise<readonly Make[]>, void>>({ label: "api.makes" });
+
+const showEntitySlot = tag<Op<Promise<OneRecord | undefined>, { project: string; key: string }>>({
+  label: "api.showEntity",
+});
+
+const changeEntitySlot = tag<
+  Op<
+    Promise<{ kind: "done"; key: string } | { kind: "no"; why: string }>,
+    { project: string; by: string; write: Write }
+  >
+>({ label: "api.changeEntity" });
+
 const dropMemorySlot = tag<Op<Promise<boolean>, { project: string; id: number; by: string }>>({
   label: "api.dropMemory",
 });
@@ -280,10 +304,11 @@ const keyIn = operation({
       text: own,
       value,
       check,
+      title,
     } = z.record(z.string(), z.unknown()).safeParse(body).data ?? {};
     if (anyway === true) return undefined;
 
-    const text = [own, value, check].filter((one) => typeof one === "string").join("\n");
+    const text = [title, own, value, check].filter((one) => typeof one === "string").join("\n");
     const why = await guard.run({ input: { text } });
     return why === undefined ? undefined : Response.json({ why, isKey: true }, { status: 422 });
   },
@@ -887,6 +912,98 @@ const dropMemory = operation({
   },
 });
 
+/** The records of a project, and what a person can create there. */
+const listEntities = operation({
+  label: "api.listEntities",
+  input: asked,
+  depends: { list: entitiesSlot.required, makes: makesSlot.required },
+  run: async ({ list, makes }, { input: { at } }) => {
+    const { project = "" } = at;
+    const mine = (await makes.run()).filter((one) => one.project === project);
+    return Response.json({ records: await list.run({ input: { project } }), makes: mine });
+  },
+});
+
+/** One record with all its lines. */
+const showEntity = operation({
+  label: "api.showOneEntity",
+  input: asked,
+  depends: { show: showEntitySlot.required, no },
+  run: async ({ show, no }, { input: { at } }) => {
+    const { project = "", entity = "", n = "" } = at;
+    const key = `${entity}/${n}`;
+    const record = await show.run({ input: { project, key } });
+    if (record) return Response.json({ record });
+    return no.run({ input: { status: 404, why: `There is no record ${key} in "${project}".` } });
+  },
+});
+
+const writeAsked = z.object({ kind: z.enum(["create", "comment", "transition"]), asked });
+
+/** The change that a call asks for. The path says the kind. */
+const entityWrite = operation({
+  label: "api.entityWrite",
+  input: writeAsked,
+  run: (_, { input: { kind, asked }, random }) => {
+    const { at, body, request, program = "" } = asked;
+    const said = z.looseObject({}).safeParse(body ?? {});
+    const own = request.headers.get("idempotency-key");
+    return writeShape.safeParse({
+      text: "",
+      ...said.data,
+      kind,
+      // The same key twice is one line. Two programs can have the same one.
+      id: own ? `${program} ${own}` : random.uuid(),
+      ...(kind === "create" ? {} : { record: `${at.entity}/${at.n}` }),
+    });
+  },
+});
+
+/** A person creates a record, writes a line, or changes the state. */
+const writeEntity = operation({
+  label: "api.writeEntity",
+  input: writeAsked,
+  depends: { change: changeEntitySlot.required, entityWrite, no, keyIn },
+  run: async ({ change, entityWrite, no, keyIn }, { input }) => {
+    const { at, body, program } = input.asked;
+    const { project = "" } = at;
+    const write = entityWrite.run({ input });
+    if (!write.success) {
+      return no.run({ input: { status: 400, why: z.prettifyError(write.error) } });
+    }
+
+    const stop = await keyIn.run({ input: { body } });
+    if (stop) return stop;
+
+    const named = z.looseObject({ by: z.string() }).safeParse(body);
+    const by = program ?? named.data?.by ?? "api";
+    const got = await change.run({ input: { project, by, write: write.data } });
+    if (got.kind === "no") return no.run({ input: { status: 409, why: got.why } });
+    return Response.json({ record: got.key });
+  },
+});
+
+const createEntity = operation({
+  label: "api.createEntity",
+  input: asked,
+  depends: { write: writeEntity },
+  run: ({ write }, { input }) => write.run({ input: { kind: "create", asked: input } }),
+});
+
+const commentEntity = operation({
+  label: "api.commentEntity",
+  input: asked,
+  depends: { write: writeEntity },
+  run: ({ write }, { input }) => write.run({ input: { kind: "comment", asked: input } }),
+});
+
+const moveEntity = operation({
+  label: "api.moveEntity",
+  input: asked,
+  depends: { write: writeEntity },
+  run: ({ write }, { input }) => write.run({ input: { kind: "transition", asked: input } }),
+});
+
 /** What a person wrote for each agent of a project. */
 const showInstructions = operation({
   label: "api.showInstructions",
@@ -1040,6 +1157,12 @@ const routes: readonly (readonly [need: Need, method: string, path: string, op: 
   ["own", "POST", "/projects/:project/migration", migrate],
   ["read", "GET", "/projects/:project/memory", memories],
   ["own", "DELETE", "/projects/:project/memory/:memory", dropMemory],
+  ["read", "GET", "/projects/:project/entities", listEntities],
+  ["send", "POST", "/projects/:project/entities", createEntity],
+  ["read", "GET", "/projects/:project/entities/:entity/:n", showEntity],
+  ["send", "POST", "/projects/:project/entities/:entity/:n/comments", commentEntity],
+  // A state can mean that you agree, so a program cannot say it.
+  ["own", "POST", "/projects/:project/entities/:entity/:n/transitions", moveEntity],
   ["read", "GET", "/projects/:project/instructions", showInstructions],
   ["own", "PUT", "/projects/:project/instructions", instruct],
   ["read", "GET", "/screens", showScreens],
@@ -1155,6 +1278,11 @@ export const api = capsule({
     migrate: migrateSlot.required,
     memories: memoriesSlot.required,
     dropMemory: dropMemorySlot.required,
+    /** The records of the projects. */
+    entities: entitiesSlot.required,
+    makes: makesSlot.required,
+    showEntity: showEntitySlot.required,
+    changeEntity: changeEntitySlot.required,
     instructions: instructionsSlot.required,
     instruct: instructSlot.required,
     screens: screensSlot.required,

@@ -10,24 +10,31 @@ import type { Book } from "./slots";
 
 const dir = tag<string>({ label: "papers.dir" });
 
+/** A name such as "entity home topic/1" is one file, and never a path to another folder. */
+const fileOf = operation({
+  label: "papers.fileOf",
+  input: z.object({ name: z.string() }),
+  depends: { dir: dir.required },
+  run: ({ dir }, { input: { name } }) => join(dir, `${name.replaceAll("/", " ")}.json`),
+});
+
 const read = operation({
   label: "papers.read",
   input: z.object({ name: z.string() }),
-  depends: { dir: dir.required },
-  run: ({ dir }, { input: { name } }) =>
-    readFile(join(dir, `${name}.json`), "utf8").catch(() => undefined),
+  depends: { fileOf },
+  run: ({ fileOf }, { input }) => readFile(fileOf.run({ input }), "utf8").catch(() => undefined),
 });
 
 /** All of it or nothing: a reader never sees half a paper. */
 const write = operation({
   label: "papers.write",
   input: z.object({ name: z.string(), text: z.string() }),
-  depends: { dir: dir.required },
-  run: async ({ dir }, { input: { name, text }, random }) => {
+  depends: { dir: dir.required, fileOf },
+  run: async ({ dir, fileOf }, { input: { name, text }, random }) => {
     const half = join(dir, `.${random.uuid()}`);
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await writeFile(half, text, { mode: 0o600 });
-    await rename(half, join(dir, `${name}.json`));
+    await rename(half, fileOf.run({ input: { name } }));
   },
 });
 

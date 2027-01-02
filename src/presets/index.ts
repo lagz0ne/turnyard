@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 import { recordSlot } from "@/records/shape";
 import { bookSlot, listSlot, liveSlot } from "@/stores/slots";
 
+import { entitiesOf, modelOf } from "./flow";
 import { check, yamlTag } from "./form";
 import { instruct, instructionsOf, newestOf, wordsFor } from "./instructions";
 import { load, textOf } from "./load";
@@ -21,7 +22,7 @@ import {
   pinOf,
   projects,
 } from "./papers";
-import { type Pin, pinShape, type Preset, type Rights, type Seat } from "./shapes";
+import { type Model, type Pin, pinShape, type Preset, type Rights, type Seat } from "./shapes";
 import { SINCE, STARTERS, startersOf } from "./starters";
 import { summaryAt } from "./windows";
 
@@ -140,7 +141,8 @@ const save = operation({
 export type Shown = {
   readonly name: string;
   readonly version: number;
-  readonly start: string;
+  /** None: its work starts with records. */
+  readonly start?: string | undefined;
   readonly roles: readonly string[];
 };
 
@@ -214,15 +216,23 @@ const teamOf = operation({
 const seatOf = operation({
   label: "presets.seatOf",
   input: z.object({ pin: pinShape, role: z.optional(z.string()) }),
-  depends: { load, banksOf, agentOf, teamOf },
+  depends: { load, banksOf, agentOf, teamOf, entitiesOf },
   run: async (deps, { input: { pin, role } }): Promise<Seat | undefined> => {
-    const { load, banksOf, agentOf, teamOf } = deps;
-    const { roles, start, maxTries, maxDepth, memory } = await load.run({ input: pin });
-    const name = role ?? start;
+    const { load, banksOf, agentOf, teamOf, entitiesOf } = deps;
+    const whole = await load.run({ input: pin });
+    const { roles, start, maxTries, maxDepth, memory } = whole;
+    const name = role ?? start ?? "";
     const one = Object.hasOwn(roles, name) ? roles[name] : undefined;
     if (!one) return undefined;
 
-    const { agent, instructions: _text, memory: _banks, ...may } = one;
+    const {
+      agent,
+      instructions: _text,
+      memory: _banks,
+      scope: _scope,
+      maxParallel: _many,
+      ...may
+    } = one;
     const { preset, version, epoch, instructions } = pin;
     const rights: Rights = {
       preset,
@@ -234,6 +244,7 @@ const seatOf = operation({
       maxTries,
       maxDepth,
       memory: banksOf.run({ input: { role: one, memory } }),
+      entities: entitiesOf.run({ input: { preset: whole, role: name } }),
       team: teamOf.run({ input: { roles } }),
     };
     return { role: rights, ...agentOf.run({ input: { name: agent } }) };
@@ -241,17 +252,23 @@ const seatOf = operation({
 });
 
 /** Each project, and what it follows. */
-export type Following = { readonly project: string; readonly pin?: Pin | undefined };
+export type Following = {
+  readonly project: string;
+  readonly pin?: Pin | undefined;
+  /** The role that a message starts. None: its work starts with a record, or it follows no preset. */
+  readonly start?: string | undefined;
+};
 
 const following = operation({
   label: "presets.following",
-  depends: { named, followed },
-  run: async ({ named, followed }): Promise<readonly Following[]> =>
+  depends: { named, followed, load },
+  run: async ({ named, followed, load }): Promise<readonly Following[]> =>
     Promise.all(
-      named.run().map(async (project) => ({
-        project,
-        pin: await followed.run({ input: { project } }),
-      })),
+      named.run().map(async (project) => {
+        const pin = await followed.run({ input: { project } });
+        const { start } = pin ? await load.run({ input: pin }) : {};
+        return { project, pin, start };
+      }),
     ),
 });
 
@@ -331,9 +348,26 @@ const placed = operation({
 
     const instructions = (await newestOf.run({ input: { project } })) || undefined;
     const seat = await seatOf.run({ input: { pin: { ...pin, instructions }, role } });
-    if (!seat) return { kind: "no", why: `The preset "${pin.preset}" has no role "${role}".` };
+    if (!seat) {
+      const why =
+        role === undefined
+          ? `The preset "${pin.preset}" has no role that a message starts. Its work starts with a record: on the page Records, or with "turnyard entity ${project}". Or name a role.`
+          : `The preset "${pin.preset}" has no role "${role}".`;
+      return { kind: "no", why };
+    }
     if (agent === undefined) return { kind: "seat", ...seat };
     return { kind: "seat", role: seat.role, ...agentOf.run({ input: { name: agent } }) };
+  },
+});
+
+/** The rules for the records of a project. None: it follows no preset. */
+const model = operation({
+  label: "presets.model",
+  input: z.object({ project: z.string() }),
+  depends: { followed, load, modelOf },
+  run: async ({ followed, load, modelOf }, { input }): Promise<Model | undefined> => {
+    const pin = await followed.run({ input });
+    return pin && modelOf.run({ input: { preset: await load.run({ input: pin }), pin } });
   },
 });
 
@@ -437,6 +471,7 @@ export const presets = capsule({
     ended,
     placed,
     seatOf,
+    model,
     wordsFor,
     recall,
     memories: memoriesOf,

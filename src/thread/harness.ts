@@ -41,6 +41,7 @@ import {
   seated,
   wordsSlot,
 } from "./seats";
+import { serve, served } from "./serve";
 import {
   type Body,
   copiesShape,
@@ -1007,6 +1008,8 @@ export const harness = capsule({
     machines,
     press,
     stuck,
+    serve,
+    served,
   },
   hooks: {
     async start({ load, run, settle, next, closing, log, defer }) {

@@ -8,6 +8,7 @@ import { HOME } from "@/screens/shapes";
 
 import { Screen } from "./blocks";
 import { Logo, Why } from "./parts";
+import { ToRecords } from "./records";
 import { Start } from "./start";
 
 // The first screen. Its blocks come from the file of the screens, and what is here does not.
@@ -50,6 +51,7 @@ export function List() {
       {place === "top" ? <Start /> : null}
       <Screen name={HOME} />
       <nav className="foot" aria-label="Yours">
+        <ToRecords />
         <Link to="/secrets">Secrets</Link>
         <Link to="/screens">Screens{version ? ` · version ${version}` : ""}</Link>
       </nav>

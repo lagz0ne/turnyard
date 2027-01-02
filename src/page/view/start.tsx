@@ -14,7 +14,7 @@ const names: Readonly<Record<string, string>> = { claude: "Claude Code", codex: 
 export function Start() {
   const starts = useData(board.starts) ?? [];
   const following = useData(board.following) ?? [];
-  const ready = following.filter(({ preset }) => preset !== undefined);
+  const ready = following.filter(({ starts }) => starts);
   const waits = following.filter(({ preset }) => preset === undefined);
 
   // First each project as its preset says, and then with another agent.
@@ -59,6 +59,11 @@ export function Start() {
         <p className="quiet">
           No preset yet, so nothing starts there: {waits.map(({ project }) => project).join(", ")}.{" "}
           <Link to="/p">Select one</Link>
+        </p>
+      )}
+      {!ready.length && waits.length < following.length && (
+        <p className="quiet">
+          The work of your projects starts with a record. <Link to="/r">Create one</Link>
         </p>
       )}
       <Write to="" label="What do you want done?" busy={send.isPending}>

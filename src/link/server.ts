@@ -2,6 +2,7 @@ import type { Handler } from "@tinkered/bun";
 import { capsule, operation, tag, type Operation, type Scope } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import type { RecordAnswer, RecordAsk } from "@/entities/shapes";
 import type { Projects } from "@/host/projects";
 import type { Offer, Used } from "@/mediator/shapes";
 import { countSlot, type Sums } from "@/numbers/shape";
@@ -64,6 +65,10 @@ const laterSlot = tag<Op<Promise<string | undefined>, Later>>({ label: "link.lat
 
 const screenSlot = tag<Op<Promise<Wished>, { thread: string; wish: Wish }>>({
   label: "link.screen",
+});
+
+const entitySlot = tag<Op<Promise<RecordAnswer>, { thread: string; ask: RecordAsk }>>({
+  label: "link.entity",
 });
 
 const recallSlot = tag<Op<Promise<Recalled>, { thread: string; ask: Recall }>>({
@@ -344,6 +349,19 @@ const recall = operation({
   },
 });
 
+/** An agent there reads or changes the records of its project. */
+const entity = operation({
+  label: "link.callEntity",
+  input: asked,
+  depends: { worksOn: worksOnSlot.required, entity: entitySlot.required },
+  run: async ({ worksOn, entity }, { input: { host, body } }) => {
+    const input = asks.entity.parse(body);
+    const here = await worksOn.run({ input: { host } });
+    const no: RecordAnswer = { text: "This machine does not work on this thread.", good: false };
+    return Response.json(here.includes(input.thread) ? await entity.run({ input }) : no);
+  },
+});
+
 /** An agent there reads the screens, or wants to change one. */
 const screen = operation({
   label: "link.callScreen",
@@ -412,6 +430,7 @@ const calls: Readonly<Record<Call, Op<Promise<Response>, Asked>>> = {
   gone,
   later,
   recall,
+  entity,
   screen,
   secrets,
   use,
@@ -588,6 +607,7 @@ export const linkServer = capsule({
     gone: goneSlot.required,
     later: laterSlot.required,
     recall: recallSlot.required,
+    entity: entitySlot.required,
     screen: screenSlot.required,
     /** The secrets of a thread, and who sends a request with one. */
     secrets: mineSlot.required,

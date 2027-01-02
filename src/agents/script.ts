@@ -1,8 +1,9 @@
 import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import type { RecordAsk } from "@/entities/shapes";
 import type { Heard, Job, Said, Talk } from "@/host/agent";
-import { HANDOFF, recallSlot, screenSlot } from "@/host/tools";
+import { entitySlot, HANDOFF, recallSlot, screenSlot } from "@/host/tools";
 import type { Told } from "@/host/wishes";
 import type { Recall } from "@/presets/shapes";
 import type { Call, Line, Task, Thread } from "@/thread/shapes";
@@ -18,6 +19,8 @@ import { OURS } from "./words";
 //   keep lessons The tests need Docker     (a memory, in this bank)
 //   screen home [{"new-task": {"place": "top"}}]     (all blocks of this screen)
 //   tick 5s       (writes the time, five times in a second)
+//   create topic Its title     (a record; then `comment topic/1 Words`. In words, "\\n" starts a line)
+//   transition topic/1 close open Words     (the state that it knows is "open")
 //   context 5000  (its session has so many tokens now)
 //   handoff Words (when its session is full, the steps after this run in a fresh one)
 
@@ -32,7 +35,7 @@ type Act = { readonly verb: string; readonly rest: string };
 
 const verbs = [
   ...["say", "ask", "push", "give", "keep", "screen", "wait", "tick", "fail"],
-  ...["context", "handoff"],
+  ...["context", "handoff", "create", "transition", "comment"],
 ];
 
 /** The steps of a script. Words that are no script get one plain answer. */
@@ -93,6 +96,28 @@ const keep = operation({
   },
 });
 
+/** Makes a record, or changes one. */
+const write = operation({
+  label: "script.write",
+  input: z.object({ act: z.custom<Act>(), thread: z.string(), step: z.string() }),
+  depends: { entity: entitySlot.optional },
+  run: async function* ({ entity }, { input: { act, thread, step } }): AsyncGenerator<Said> {
+    const { verb, rest } = act;
+    const [record = "", ...words] = rest.replaceAll("\\n", "\n").split(" ");
+    const [transition = "", saw = "", ...why] = words;
+    const askOf = (): RecordAsk => {
+      const text = words.join(" ");
+      if (verb === "create") return { kind: "create", id: step, entity: record, title: text, text };
+      if (verb === "comment") return { kind: "comment", id: step, record, text };
+      return { kind: "transition", id: step, record, transition, saw, text: why.join(" ") };
+    };
+
+    const input = { thread, ask: askOf() };
+    const got = entity.present ? await entity.value.run({ input }) : undefined;
+    yield { kind: "did", name: verb, input: rest, end: got?.good ? "done" : "failed" };
+  },
+});
+
 /** Gives a screen these blocks, as an agent with the two tools does. */
 const draw = operation({
   label: "script.draw",
@@ -140,7 +165,7 @@ const act = operation({
     /** Who gets its work, when the script does not say it. */
     to: z.string(),
   }),
-  depends: { pace, keep, draw, handOff },
+  depends: { pace, keep, write, draw, handOff },
   run: async function* (deps, { input, clock }): AsyncGenerator<Said, void, Heard> {
     const { pace, keep, draw, handOff } = deps;
     const { verb, rest } = input.act;
@@ -174,6 +199,13 @@ const act = operation({
       }
       case "keep":
         yield* keep.run({ input: { rest, thread: input.thread, step: input.step } });
+        break;
+      case "create":
+      case "transition":
+      case "comment":
+        yield* deps.write.run({
+          input: { act: input.act, thread: input.thread, step: input.step },
+        });
         break;
       case "screen":
         yield* draw.run({ input: { rest, thread: input.thread } });
@@ -297,6 +329,7 @@ export const script = capsule({
   config: {
     pace,
     recall: recallSlot.optional,
+    entity: entitySlot.optional,
     screen: screenSlot.optional,
     wish: wishSlot.optional,
   },

@@ -75,6 +75,51 @@ export const handoffRight = z.strictObject({
   maxTotal: many,
 });
 
+/** As the names in a file, such as "inReview". */
+const wordShape = z
+  .string()
+  .check(
+    z.regex(
+      /^[a-z][a-zA-Z0-9-]{0,39}$/,
+      "a name starts with a small letter, and has only letters, numbers and -",
+    ),
+  );
+
+/** From which states to which one, such as "next, back -> building". With no state before it, the arrow
+ * makes the record. */
+const arrowShape = z
+  .string()
+  .check(
+    z.regex(
+      /^\s*([a-z][a-zA-Z0-9-]*(\s*,\s*[a-z][a-zA-Z0-9-]*)*\s+)?->\s*[a-z][a-zA-Z0-9-]*\s*$/,
+      'it needs one arrow, such as "next -> building", or "-> next" for a new record',
+    ),
+  );
+
+const entityShape = z.strictObject({
+  /** Each transition, with its arrow. */
+  flow: z.record(wordShape, arrowShape),
+  /** The states where a record is done. */
+  final: z.array(z.string()).check(z.minLength(1)),
+  /** For each state, the roles that start there. all: each line starts them. mention: a line that names
+   * them, as in "@reviewer". */
+  wake: z.optional(z.record(z.string(), z.record(z.string(), z.enum(["all", "mention"])))),
+  /** For each role, its transitions, and "read" and "comment". A transition that no role has is for a person
+   * only. */
+  rights: z.record(z.string(), z.array(z.string()).check(z.minLength(1))),
+  rules: z.optional(
+    z.record(
+      z.string(),
+      z.strictObject({
+        /** So many records agents may create with it, for each message of a person. */
+        maxTotal: z.optional(many),
+      }),
+    ),
+  ),
+});
+
+export type Entity = z.infer<typeof entityShape>;
+
 const roleShape = z.strictObject({
   /** A name of `turnyard.json`, or one of ours. */
   agent: z.string().check(z.minLength(1)),
@@ -101,24 +146,29 @@ const roleShape = z.strictObject({
   memory: z.optional(z.record(z.string(), z.enum(["read", "write"]))),
   screens: z.optional(screensRight),
   secrets: z.optional(secretsRight),
+  /** When a record starts it. record: each one has a thread of its own. project: one thread for all. */
+  scope: z.optional(z.enum(["record", "project"])),
+  /** So many records at the same time, when each one has a thread of its own. */
+  maxParallel: z.optional(many),
 });
-
-/** As the names in a file, such as "deadEnds". */
-const bankName = z.string().check(z.regex(/^[a-z][a-zA-Z0-9-]{0,39}$/));
 
 const nameShape = z.string().check(z.regex(/^[a-z][a-z0-9-]{0,39}$/));
 
 /** All of it, after each role got its defaults. */
 export const presetShape = z.strictObject({
   name: nameShape,
-  /** The role of a thread that a person starts. */
-  start: z.string(),
+  /** The role of a thread that a person starts. None: its work starts with records. */
+  start: z.optional(z.string()),
   /** Failed tries of a task, or of its check, before a person decides. */
   maxTries: many,
   /** How many threads deep work goes, from the words of a person. */
   maxDepth: z.optional(many),
   /** What agents can keep for later ones, by the name of the bank. */
-  memory: z.optional(z.record(bankName, bankShape)),
+  memory: z.optional(z.record(wordShape, bankShape)),
+  /** So many turns of agents on one record, before a person writes there again. */
+  maxTurns: z.optional(many),
+  /** What people and agents work on together, by its name: each one is a record with a state. */
+  entities: z.optional(z.record(nameShape, entityShape)),
   roles: z.record(nameShape, roleShape),
 });
 
@@ -228,6 +278,8 @@ export const planShape = z.object({
   ends: z.number(),
   /** These stop it. Each one must be over first. */
   open: z.array(z.object({ id: z.string(), title: z.string(), state: z.string() })),
+  /** These too: records that are in no final state, such as "topic/3". */
+  records: z.array(z.object({ key: z.string(), title: z.string(), state: z.string() })),
   /** Where the memories go. With no `to`, you must name a place for them first. */
   memory: z.array(z.object({ from: z.string(), count: z.number(), to: z.optional(z.string()) })),
   /** The places of the new preset. */
@@ -237,6 +289,47 @@ export const planShape = z.object({
 });
 
 export type Plan = z.infer<typeof planShape>;
+
+/** The arrows of an entity, ready to use. No `from`: it makes the record. */
+export const flowShape = z.record(
+  z.string(),
+  z.object({ from: z.array(z.string()), to: z.string() }),
+);
+
+export type Flow = z.infer<typeof flowShape>;
+
+/** All rules for the records of a project, from the version that it follows. */
+export type Model = {
+  /** Such as "cookout@2". */
+  readonly preset: string;
+  readonly epoch: number;
+  readonly maxTurns: number;
+  readonly entities: Readonly<
+    Record<
+      string,
+      {
+        readonly flow: Flow;
+        readonly final: readonly string[];
+        readonly wake: NonNullable<Entity["wake"]>;
+        readonly rights: Entity["rights"];
+        readonly maxTotal: Readonly<Record<string, number>>;
+      }
+    >
+  >;
+  /** For each role with a thread for each record: so many at the same time. */
+  readonly maxParallel: Readonly<Record<string, number>>;
+};
+
+/** What a role may do with the records of one entity. */
+export const entityRight = z.object({
+  flow: flowShape,
+  final: z.array(z.string()),
+  may: z.array(z.string()),
+  /** For each transition that creates. */
+  maxTotal: z.record(z.string(), many),
+});
+
+export type EntityRight = z.infer<typeof entityRight>;
 
 /** What a thread keeps of its role: all rights and limits, and no long text. A saved version never
  * changes, so this is always the same. */
@@ -256,6 +349,8 @@ export const rightsShape = z.object({
   memory: z.optional(z.record(z.string(), z.extend(bankShape, { may: z.enum(["read", "write"]) }))),
   screens: z.optional(screensRight),
   secrets: z.optional(secretsRight),
+  /** The records that it may see, by the name of their entity. */
+  entities: z.optional(z.record(z.string(), entityRight)),
   /** What each role of its preset may do, so that it gives work to one that can do it. */
   team: z.optional(
     z.record(

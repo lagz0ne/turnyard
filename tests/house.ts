@@ -19,6 +19,7 @@ import { npm } from "@/agents/npm";
 import { push } from "@/agents/push";
 import { script } from "@/agents/script";
 import { alarms } from "@/alarms";
+import { entities } from "@/entities";
 import { host } from "@/host";
 import { accounts } from "@/host/accounts";
 import { bases } from "@/host/bases";
@@ -532,9 +533,21 @@ export const makeHouse = async (
     server: name,
     count: counts.count,
   });
+  const items = entities({
+    book,
+    live: here.live,
+    limits: store.limits,
+    server: name,
+    model: kinds.model,
+    projects: ["home"],
+    serve: core.serve,
+    served: core.served,
+    state: core.state,
+  });
   const player = script({
     pace: options.pace ?? 0,
     recall: core.recall,
+    entity: items.ask,
     screen: core.screen,
     wish: wanted.tell,
   });
@@ -547,6 +560,7 @@ export const makeHouse = async (
     offer: others.offer,
     later: core.later,
     recall: core.recall,
+    entity: items.ask,
     screen: core.screen,
     mine: chest.mine,
     talk: shared.talk,
@@ -756,6 +770,7 @@ export const makeHouse = async (
     read: core.read,
     live: here.live,
     phones: doors.list,
+    records: items.list,
     alarms: wrong.all,
     limits: store.limits,
     server: name,
@@ -785,6 +800,10 @@ export const makeHouse = async (
     dropMemory: kinds.forget,
     instructions: kinds.instructions,
     instruct: kinds.instruct,
+    records: items.list,
+    makes: items.makes,
+    showRecord: items.show,
+    changeRecord: items.change,
     screens: walls.shown,
     screensFile: walls.file,
     guard: chest.guard,
@@ -830,6 +849,8 @@ export const makeHouse = async (
         "project.show": table.showProject,
         "project.instruct": table.instructAgents,
         "project.forget": table.forgetMemory,
+        "record.show": table.showRecord,
+        "record.write": table.writeRecord,
         "screens.file": table.screensFile,
         "screens.save": table.saveScreens,
         "screens.back": table.turnScreensBack,
@@ -906,6 +927,10 @@ export const makeHouse = async (
     dropMemory: kinds.forget,
     instructions: kinds.instructions,
     instruct: kinds.instruct,
+    entities: items.list,
+    makes: items.makes,
+    showEntity: items.show,
+    changeEntity: items.change,
     screens: walls.file,
     guard: chest.guard,
     secrets: chest.list,
@@ -960,6 +985,7 @@ export const makeHouse = async (
     offer: others.offer,
     later: core.later,
     recall: core.recall,
+    entity: items.ask,
     screen: core.screen,
     secrets: chest.mine,
     send: chest.send,
@@ -1033,6 +1059,7 @@ export const makeHouse = async (
     sealed,
     others,
     core,
+    items,
     player,
     work,
     tool,

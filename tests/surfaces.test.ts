@@ -5,7 +5,7 @@ import { makeTestClock } from "@tinkered/core/testing";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { makeHouse } from "./house";
-import { CREW, FREE, MAKERS } from "./rights";
+import { CREW, FREE, MAKERS, TOPICS } from "./rights";
 
 // The command line and the API, over a real port.
 
@@ -69,7 +69,9 @@ test("a new thread follows the preset of its project, in the role that you name"
 
 test("you read and save a preset", async () => {
   const { line, home } = await house();
-  expect((await line(["preset"])).out).toContain("chat@1  agent\n");
+  const presets = (await line(["preset"])).out;
+  expect(presets).toContain("chat@1  agent\n");
+  expect(presets).toContain("cookout@1  builder, reviewer");
   const text = (await line(["preset", "show", "project-chat"])).out;
   expect(text).toContain("maxParallel: 4");
 
@@ -277,6 +279,45 @@ test("a project moves to another preset, with a plan first", async () => {
   expect((await ask("POST", "/projects/home/migration", "{}")).status).toBe(400);
   const one = await line(["project", "home", "--preset", "chat", "--migrate", "--json"]);
   expect(JSON.parse(one.out)).toMatchObject({ to: "chat@1", ends: 1 });
+});
+
+test("records: create, read, write a line, change the state, and the list", async () => {
+  const { ask, line } = await house({ preset: TOPICS });
+  const entity = (...words: string[]) => line(["entity", "home", ...words]);
+  expect((await entity()).out).toBe("You can create: topic (open).\n");
+  expect((await line(["entity", "nowhere"])).out).toContain("has no records");
+
+  const made = await entity("topic", "Pay", "@builder\ncomment topic/1 Which bank?", "--id", "a");
+  expect(made).toMatchObject({ code: 0, out: "Written: topic/1.\n" });
+  // The same id is the same record.
+  await entity("topic", "Pay", "@builder\ncomment topic/1 Which bank?", "--id", "a");
+  await expect.poll(async () => (await entity()).out).toContain("    it needs you: ");
+  expect((await entity()).out.split("\n")[0]).toBe("topic/1  open  Pay");
+
+  const one = await entity("topic/1");
+  expect(one.code).toBe(10);
+  expect(one.out).toContain("2  builder (in home-topic-1-builder)\n    Which bank?\n");
+  expect(one.out).toContain("You can: answer (then answered), close (then closed).");
+  expect(one.out).toContain("A line can start: @builder, @reviewer.");
+
+  expect((await entity("topic/1", "The", "first", "one")).out).toBe("Written: topic/1.\n");
+  expect(await entity("topic/1", "--transition", "reopen")).toMatchObject({
+    code: 1,
+    note: expect.stringContaining('"reopen" is not for you there'),
+  });
+  expect((await entity("topic/1", "Done.", "--transition", "close", "--json")).out).toBe(
+    '{"record":"topic/1"}\n',
+  );
+  const closed = await entity("topic/1", "--json");
+  expect(closed.code).toBe(0);
+  expect(JSON.parse(closed.out).record).toMatchObject({ state: "closed", ways: [] });
+  expect(JSON.parse((await entity("--json")).out).records).toHaveLength(1);
+
+  expect(await entity("topic/9")).toMatchObject({ code: 1 });
+  expect((await ask("POST", "/projects/home/entities", "{}")).status).toBe(400);
+  const key = JSON.stringify({ text: `sk-ant-api03-${"a1B2".repeat(20)}` });
+  const path = "/projects/home/entities/topic/1/comments";
+  expect((await ask("POST", path, key)).status).toBe(422);
 });
 
 test("a task is done only when its check passes", async () => {

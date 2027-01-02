@@ -8,6 +8,8 @@ import { liveSlot } from "@/stores/slots";
 export const ALL = "threads";
 /** The list shows something new. Only a ring, for a loop that reads the list. */
 export const ROWS = "rows";
+/** Work that a record started is over in this thread. With no name: a ring for the loop that looks. */
+export const SERVED = "served";
 /** A run ended. */
 export const ENDS = "ends";
 
@@ -42,6 +44,8 @@ export const hintShape = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("pauses") }),
   /** A preset is new, or another one counts for a project. */
   z.object({ kind: z.literal("presets") }),
+  /** The records of a project changed. */
+  z.object({ kind: z.literal("records") }),
   /** Another version of the screens counts. */
   z.object({ kind: z.literal("screens") }),
   /** Text that still grows, of some threads together. */

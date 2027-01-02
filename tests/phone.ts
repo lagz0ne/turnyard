@@ -6,6 +6,7 @@ import { page } from "@/page";
 import { chest } from "@/page/chest";
 import { hand } from "@/page/hand";
 import { rack } from "@/page/rack";
+import { items } from "@/page/records";
 import { screens } from "@/page/screens";
 import { told } from "@/page/told";
 import { yard } from "@/page/yard";
@@ -59,6 +60,7 @@ export const makePhone = async (at: {
       page.api({ remote: ws.client }),
       yard,
       rack,
+      items,
       screens,
       chest,
       hand({

@@ -174,6 +174,46 @@ roles:
     instructions: Make.
 `;
 
+/** People and agents work on topics. A name starts an agent, and an answered topic starts the reviewer. */
+export const TOPICS = `name: team
+maxTries: 2
+maxTurns: 6
+defaults:
+  role:
+    agent: script
+    checkBefore: fails
+    skills: [any]
+    maxContext: none
+    handoff: { limit: 40000, maxTotal: 10 }
+    tools: ${all}
+entities:
+  topic:
+    flow:
+      open: -> open
+      answer: open -> answered
+      reopen: answered -> open
+      close: open, answered -> closed
+    final: [closed]
+    wake:
+      open: { builder: mention, reviewer: mention }
+      answered: { reviewer: all }
+    rights:
+      builder: [read, comment, open, answer]
+      reviewer: [read, comment, reopen, close]
+    rules:
+      open: { maxTotal: 2 }
+roles:
+  builder:
+    files: write
+    scope: record
+    maxParallel: 1
+    instructions: Build.
+  reviewer:
+    files: read
+    scope: project
+    instructions: Review.
+`;
+
 /** Each preset here has this name, and the projects of a test follow it. */
 export const NAME = "team";
 

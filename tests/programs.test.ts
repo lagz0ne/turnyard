@@ -6,6 +6,7 @@ import { z } from "zod/mini";
 
 import { closeAll, closers } from "./coder";
 import { makeHouse, paperIn } from "./house";
+import { TOPICS } from "./rights";
 
 // A program such as your CI: what its key allows, and how it hears that a thread needs it.
 
@@ -19,8 +20,11 @@ const open = async (options: Parameters<typeof makeHouse>[0] = {}) => {
     const { out } = await house.line(["keys", "--add", name, "--may", may, "--json"]);
     return z.object({ key: z.string() }).parse(JSON.parse(out)).key;
   };
-  const as = (key: string, method: string, path: string, body?: object) =>
-    house.ask(method, path, body && JSON.stringify(body), { authorization: `Bearer ${key}` });
+  const as = (key: string, method: string, path: string, body?: object, more = {}) =>
+    house.ask(method, path, body && JSON.stringify(body), {
+      authorization: `Bearer ${key}`,
+      ...more,
+    });
   return { ...house, keyOf, as };
 };
 
@@ -79,6 +83,36 @@ describe("the key of a program", () => {
     expect((await line(["keys", "--remove", "ci"])).out).toBe("The key of ci ended.\n");
     expect((await as(key, "GET", "/threads")).status).toBe(401);
     expect((await line(["keys", "--remove", "ci"])).note).toContain('There is no key "ci"');
+  });
+
+  test("creates a record and writes a line, but does not change its state", async () => {
+    const { line, keyOf, as } = await open({ preset: TOPICS });
+    const key = await keyOf("ci", "send,read");
+    const at = "/projects/home/entities";
+    const made = await as(key, "POST", at, { entity: "topic", title: "Build 7 failed" });
+    expect(await made.json()).toEqual({ record: "topic/1" });
+
+    const close = { transition: "close", saw: "open" };
+    expect((await as(key, "POST", `${at}/topic/1/transitions`, close)).status).toBe(403);
+    // The server writes the name of the key, not the one in the words.
+    const said = { text: "See the log.", by: "ann" };
+    expect((await as(key, "POST", `${at}/topic/1/comments`, said)).status).toBe(200);
+    expect((await as(key, "GET", `${at}/topic/1`)).status).toBe(200);
+    expect((await line(["entity", "home", "topic/1"])).out).toContain("2  ci\n    See the log.");
+  });
+
+  test("creates one record with the same key, and two programs can have the same one", async () => {
+    const { keyOf, as } = await open({ preset: TOPICS });
+    const keys = [await keyOf("ci", "send"), await keyOf("bot", "send")];
+    const once = { "idempotency-key": "build-7" };
+    const made = [];
+
+    for (const key of [...keys, ...keys]) {
+      const words = { entity: "topic", title: "Build 7 failed" };
+      made.push(await (await as(key, "POST", "/projects/home/entities", words, once)).json());
+    }
+
+    expect(made.map(({ record }) => record)).toEqual(["topic/1", "topic/2", "topic/1", "topic/2"]);
   });
 
   test("needs a name and a right", async () => {

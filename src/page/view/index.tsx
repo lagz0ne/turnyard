@@ -8,8 +8,10 @@ import type { Scope } from "@tinkered/core";
 import { useData } from "@tinkered/react";
 
 import { chest } from "@/page/chest";
+import { board } from "@/page/contract";
 import { groups, hand, link } from "@/page/hand";
 import { rack } from "@/page/rack";
+import { items } from "@/page/records";
 import { screens as sheets } from "@/page/screens";
 import { yard } from "@/page/yard";
 
@@ -19,17 +21,25 @@ import { Machines } from "./machines";
 import { Logo } from "./parts";
 import { Preset, Presets } from "./presets";
 import { Project } from "./project";
+import { Record, Records } from "./records";
 import { Secrets } from "./secrets";
 import { Sheets } from "./sheets";
 import { Thread } from "./thread";
 
 // The screens, and what each address shows.
 
+/** The name of the tab counts what needs you. */
+function Title() {
+  const threads = useData(groups({}))?.find(({ name }) => name === "needs you")?.rows.length ?? 0;
+  const records = useData(board.records)?.filter(({ need }) => need).length ?? 0;
+  const need = threads + records;
+  return <title>{need ? `(${need}) Turnyard` : "Turnyard"}</title>;
+}
+
 /** A phone shows the list or one thread. A wide screen shows both, side by side. */
 function Frame() {
-  const [state, all] = useData([link({}), groups({})]);
+  const state = useData(link({}));
   const home = useLocation({ select: ({ pathname }) => pathname === "/" });
-  const need = all?.find(({ name }) => name === "needs you")?.rows.length;
   if (state === "signed out") {
     return (
       <main className="out">
@@ -44,7 +54,7 @@ function Frame() {
 
   return (
     <>
-      <title>{need ? `(${need}) Turnyard` : "Turnyard"}</title>
+      <Title />
       {state === "down" ? (
         <p className="down" role="status">
           No connection. What you see can be old.
@@ -136,6 +146,23 @@ const project = createRoute({
   },
 });
 
+const records = createRoute({
+  getParentRoute: () => root,
+  path: "/r",
+  component: Records,
+});
+
+const record = createRoute({
+  getParentRoute: () => root,
+  path: "/r/$project/$entity/$n",
+  onEnter: ({ context, params: { project, entity, n } }) =>
+    void context.scope.settle(items.look, { input: { project, key: `${entity}/${n}` } }),
+  component: function One() {
+    const { project, entity, n } = record.useParams();
+    return <Record key={`${project} ${entity} ${n}`} name={`${entity}/${n}`} />;
+  },
+});
+
 export const screens = root.addChildren([
   list,
   thread,
@@ -146,4 +173,6 @@ export const screens = root.addChildren([
   screen,
   file,
   secrets,
+  records,
+  record,
 ]);

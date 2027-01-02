@@ -21,11 +21,20 @@ import { awaits, goesTo, homeOf, orderOf, ordersOf, step } from "./view";
 
 const given = { thread: z.custom<Thread>(), now: z.number() };
 
+/** What a new thread keeps of the one that gave its first work. A record is no thread. */
+const parentOf = operation({
+  label: "thread.parentOf",
+  input: z.custom<InputOf<"send">>(),
+  run: (_, { input: { order } }) =>
+    order && !order.record ? { thread: order.thread, save: order.save } : undefined,
+});
+
 /** A thread that has no lines yet. */
 export const newThread = operation({
   label: "thread.new",
   input: z.object({ id: z.string(), input: z.custom<InputOf<"send">>() }),
-  run: (_, { input: { id, input } }): Thread => ({
+  depends: { parentOf },
+  run: ({ parentOf }, { input: { id, input } }): Thread => ({
     id,
     rev: 0,
     title: input.task.text.split("\n", 1).join("").slice(0, 60),
@@ -40,7 +49,8 @@ export const newThread = operation({
     saved: (input.origin ?? input.order)?.save,
     base: input.role?.files === "read" ? (input.origin ?? input.order)?.save : undefined,
     origin: input.origin,
-    parent: input.order && { thread: input.order.thread, save: input.order.save },
+    parent: parentOf.run({ input }),
+    serves: input.serves,
     waiting: [],
     paused: false,
     last: 0,

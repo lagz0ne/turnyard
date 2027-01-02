@@ -18,6 +18,7 @@ import { npm } from "@/agents/npm";
 import { push } from "@/agents/push";
 import { script } from "@/agents/script";
 import { alarms } from "@/alarms";
+import { entities } from "@/entities";
 import { host } from "@/host";
 import { accounts } from "@/host/accounts";
 import { bases } from "@/host/bases";
@@ -281,7 +282,24 @@ await run(async ({ env, stdout, signal }) => {
     server: name,
     count: counts.count,
   });
-  const player = script({ pace: 40, recall: core.recall, screen: core.screen, wish: wanted.tell });
+  const items = entities({
+    book,
+    live,
+    limits: store.limits,
+    server: name,
+    model: kinds.model,
+    projects: names,
+    serve: core.serve,
+    served: core.served,
+    state: core.state,
+  });
+  const player = script({
+    pace: 40,
+    recall: core.recall,
+    entity: items.ask,
+    screen: core.screen,
+    wish: wanted.tell,
+  });
   const own = tools({
     wish: wanted.tell,
     asks: wanted.asksOf,
@@ -291,6 +309,7 @@ await run(async ({ env, stdout, signal }) => {
     offer: others.offer,
     later: core.later,
     recall: core.recall,
+    entity: items.ask,
     screen: core.screen,
     mine: chest.mine,
     talk: shared.talk,
@@ -523,6 +542,7 @@ await run(async ({ env, stdout, signal }) => {
     read: core.read,
     live,
     phones: doors.list,
+    records: items.list,
     alarms: wrong.all,
     limits: store.limits,
     server: name,
@@ -552,6 +572,10 @@ await run(async ({ env, stdout, signal }) => {
     dropMemory: kinds.forget,
     instructions: kinds.instructions,
     instruct: kinds.instruct,
+    records: items.list,
+    makes: items.makes,
+    showRecord: items.show,
+    changeRecord: items.change,
     screens: walls.shown,
     screensFile: walls.file,
     guard: chest.guard,
@@ -599,6 +623,8 @@ await run(async ({ env, stdout, signal }) => {
         "project.show": table.showProject,
         "project.instruct": table.instructAgents,
         "project.forget": table.forgetMemory,
+        "record.show": table.showRecord,
+        "record.write": table.writeRecord,
         "screens.file": table.screensFile,
         "screens.save": table.saveScreens,
         "screens.back": table.turnScreensBack,
@@ -675,6 +701,10 @@ await run(async ({ env, stdout, signal }) => {
     dropMemory: kinds.forget,
     instructions: kinds.instructions,
     instruct: kinds.instruct,
+    entities: items.list,
+    makes: items.makes,
+    showEntity: items.show,
+    changeEntity: items.change,
     screens: walls.file,
     guard: chest.guard,
     secrets: chest.list,
@@ -729,6 +759,7 @@ await run(async ({ env, stdout, signal }) => {
     offer: others.offer,
     later: core.later,
     recall: core.recall,
+    entity: items.ask,
     screen: core.screen,
     secrets: chest.mine,
     send: chest.send,
@@ -813,6 +844,7 @@ await run(async ({ env, stdout, signal }) => {
       sealed,
       others,
       core,
+      items,
       player,
       work,
       tool,

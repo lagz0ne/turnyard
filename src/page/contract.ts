@@ -2,6 +2,7 @@ import { data, remoteData, rpc } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { Alarm } from "@/alarms/shape";
+import { type Head, type Make, shownShape as recordShape, writeShape } from "@/entities/shapes";
 import { pausedShape } from "@/pauses";
 import { memoryShown, movesShape, planShape } from "@/presets/shapes";
 import { type Shown, shownShape } from "@/screens/shapes";
@@ -108,7 +109,8 @@ export const starts = data<readonly Start[]>({ label: "page.starts", initial: []
 const presetView = z.object({
   name: z.string(),
   version: z.number(),
-  start: z.string(),
+  /** None: its work starts with records. */
+  start: z.optional(z.string()),
   roles: z.readonly(z.array(z.string())),
 });
 
@@ -132,6 +134,8 @@ export type ProjectView = z.infer<typeof projectView>;
 export type Following = {
   readonly project: string;
   readonly preset?: string | undefined;
+  /** A message starts a thread there. If not, its work starts with a record. */
+  readonly starts: boolean;
   /** How many times it moved to another preset. A thread from before the last time ended. */
   readonly epoch: number;
 };
@@ -149,6 +153,11 @@ export const chats = data<boolean>({ label: "page.chats", initial: false });
 /** What is wrong with Turnyard itself. */
 export const alarms = data<readonly Alarm[]>({ label: "page.alarms", initial: [] });
 
+/** The records: each one that is not done, and the newest ones that are. */
+export const records = data<readonly Head[]>({ label: "page.records", initial: [] });
+/** What you can create. */
+export const makes = data<readonly Make[]>({ label: "page.makes", initial: [] });
+
 /** What you paused: "" for all new work, or a machine or an account. */
 export const paused = data<readonly string[]>({ label: "page.paused", initial: [] });
 
@@ -164,6 +173,8 @@ export const board = remoteData({
   issues,
   chats,
   alarms,
+  records,
+  makes,
   paused,
 });
 
@@ -191,15 +202,14 @@ const yardView = z.object({
 
 export type YardView = z.infer<typeof yardView>;
 
-const said = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("done") }),
-  z.object({
-    kind: z.literal("no"),
-    why: z.string(),
-    /** There is a key in the words. With `anyway`, they go. */
-    isKey: z.optional(z.literal(true)),
-  }),
-]);
+const refused = z.object({
+  kind: z.literal("no"),
+  why: z.string(),
+  /** There is a key in the words. With `anyway`, they go. */
+  isKey: z.optional(z.literal(true)),
+});
+
+const said = z.discriminatedUnion("kind", [z.object({ kind: z.literal("done") }), refused]);
 
 export type Said = z.infer<typeof said>;
 
@@ -296,6 +306,19 @@ export const api = rpc({
   },
   /** The words of a memory go, for good. */
   "project.forget": { input: z.object({ project: z.string(), id: z.int() }), output: said },
+  /** One record with all its lines. None: it is not there. */
+  "record.show": {
+    input: z.object({ project: z.string(), key: z.string() }),
+    output: z.nullable(recordShape),
+  },
+  /** You create one, change its state, or write a line. The same id twice is one line. */
+  "record.write": {
+    input: z.object({ project: z.string(), write: writeShape, anyway }),
+    output: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("done"), key: z.string() }),
+      refused,
+    ]),
+  },
   /** All screens as one text. */
   "screens.file": {
     input: z.object({}),

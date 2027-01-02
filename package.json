@@ -1,6 +1,6 @@
 {
   "name": "turnyard",
-  "version": "0.45.0",
+  "version": "0.46.0",
   "private": true,
   "license": "UNLICENSED",
   "bin": {
@@ -16,7 +16,7 @@
     "build": "bun compile --aot-allow-code-from-disk --external @anthropic-ai/claude-agent-sdk cmds/turnyard.ts --outfile dist/turnyard",
     "start": "bun cmds/turnyard.ts serve",
     "test": "bun --bun vp test run",
-    "model": "bun model/rules.ts && bun model/children.ts",
+    "model": "bun model/rules.ts && bun model/children.ts && bun model/records.ts",
     "check:plain": "bun --bun tinker check",
     "check:types": "bun check --no-script",
     "check:style": "vp fmt --check && vp lint",

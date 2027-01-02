@@ -7,6 +7,7 @@ import { renderUnicodeCompact } from "uqr";
 import { z } from "zod/mini";
 
 import { alarmShape } from "@/alarms/shape";
+import { type Entry, headShape, makeShape, shownShape as recordView } from "@/entities/shapes";
 import { sumsShape } from "@/numbers/shape";
 import { upTo } from "@/numbers/sums";
 import { ARCHIVE, memoryShown, planShape } from "@/presets/shapes";
@@ -87,6 +88,14 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
       --plan       another one is a migration: what does it do?
       --migrate    do it: the threads of the project end, and new ones follow the new preset
       --move <place>=<place>,...  where memories go that have no place there, or "archive"
+  turnyard entity <project>            its records: which one needs you, and what can you create?
+  turnyard entity <project> topic/3    one of them, with all its lines
+  turnyard entity <project> topic/3 <words>
+                                       write a line; "@reviewer" in it starts that role
+      --transition <name>  change its state, such as close; then the words are optional
+  turnyard entity <project> topic <title> [<words>]
+                                       create one; the words are its first line
+      --transition <name>  when more than one creates it    --id <id>  twice is one
   turnyard screens                     the file of your screens, for the page and the terminal
       --save <file>  this file is the next version
       --undo         take the last change back
@@ -1112,7 +1121,8 @@ const shownShape = z.object({
     z.object({
       name: z.string(),
       version: z.number(),
-      start: z.string(),
+      /** None: its work starts with a record. */
+      start: z.optional(z.string()),
       roles: z.array(z.string()),
     }),
   ),
@@ -1272,9 +1282,12 @@ const planText = operation({
   input: z.object({ plan: planShape, isDone: z.boolean() }),
   depends: { memoryText, nextCommand },
   run: ({ memoryText, nextCommand }, { input: { plan, isDone } }): string => {
-    const { project, from, to, ends, open } = plan;
-    if (open.length) {
-      const all = open.map(({ id, title, state }) => `  ${id}  ${state}  ${title}`);
+    const { project, from, to, ends, open, records } = plan;
+    if (open.length || records.length) {
+      const all = [
+        ...open.map(({ id, title, state }) => `  ${id}  ${state}  ${title}`),
+        ...records.map(({ key, title, state }) => `  ${key}  ${state}  ${title}`),
+      ];
       return [`${project}: from ${from} to ${to}. These must be over first:`, ...all].join("\n");
     }
 
@@ -1432,6 +1445,156 @@ const project = operation({
 
     note.write(help);
     return 2;
+  },
+});
+
+const entityFlags = z.object({ transition: flag, id: flag });
+
+const entitiesShape = z.object({ records: z.array(headShape), makes: z.array(makeShape) });
+
+/** The records of a project. */
+const listEntities = operation({
+  label: "cli.listEntities",
+  input: words,
+  depends: { call, pathOf, print },
+  run: async ({ call, pathOf, print }, { input: { args, flags } }) => {
+    const path = pathOf.run({ input: { parts: ["projects", args[0] ?? "", "entities"] } });
+    const all = entitiesShape.parse(await (await call.run({ input: { path } })).json());
+    const { records, makes } = all;
+
+    const lines = records.map(({ key, state, title, need, works, waits }) => {
+      const now = works.length ? `  (${works.map(({ role }) => role).join(", ")} works on it)` : "";
+      const soon = waits.length ? `  (${waits.join(", ")} waits for a place)` : "";
+      const head = `${key}  ${state}  ${title}${now}${soon}`;
+      return need === undefined ? head : `${head}\n    it needs you: ${need}`;
+    });
+    const ways = makes.map(({ entity, transition }) => `${entity} (${transition})`);
+    const can = ways.length
+      ? `You can create: ${ways.join(", ")}.`
+      : "The preset of this project has no records.";
+    const text = [...lines, can].join("\n");
+    print.run({ input: { text: flags.json ? JSON.stringify(all) : text } });
+    return 0;
+  },
+});
+
+const writerText = operation({
+  label: "cli.writerText",
+  input: z.custom<Entry["by"]>(),
+  run: (_, { input: by }) => {
+    switch (by.kind) {
+      case "person":
+        return by.name;
+      case "agent":
+        return `${by.role} (in ${by.thread})`;
+      case "turnyard":
+        return "Turnyard";
+    }
+  },
+});
+
+const oneEntityShape = z.object({ record: recordView });
+
+/** One record as the server has it. */
+const entityAt = operation({
+  label: "cli.entityAt",
+  input: z.object({ project: z.string(), key: z.string() }),
+  depends: { call, pathOf },
+  run: async ({ call, pathOf }, { input: { project, key } }) => {
+    const path = pathOf.run({
+      input: { parts: ["projects", project, "entities", ...key.split("/")] },
+    });
+    return oneEntityShape.parse(await (await call.run({ input: { path } })).json()).record;
+  },
+});
+
+/** One record with its lines. */
+const readEntity = operation({
+  label: "cli.readEntity",
+  input: words,
+  depends: { entityAt, writerText, print },
+  run: async ({ entityAt, writerText, print }, { input: { args, flags } }) => {
+    const [project = "", key = ""] = args;
+    const record = await entityAt.run({ input: { project, key } });
+    const { title, state, entries, need, ways, names } = record;
+
+    const lines = entries.map(({ n, by, transition, to, text }) => {
+      const way = transition === undefined ? "" : `  ${transition}: now ${to}`;
+      const words = text.trim() ? `\n    ${text.trim().replaceAll("\n", "\n    ")}` : "";
+      return `${n}  ${writerText.run({ input: by })}${way}${words}`;
+    });
+    const all = [
+      `${key}  ${state}  ${title}`,
+      ...lines,
+      ...(need === undefined ? [] : [`It needs you: ${need}`]),
+      ...(ways.length
+        ? [`You can: ${ways.map(({ name, to }) => `${name} (then ${to})`).join(", ")}.`]
+        : []),
+      ...(names.length ? [`A line can start: ${names.map((name) => `@${name}`).join(", ")}.`] : []),
+    ];
+    print.run({ input: { text: flags.json ? JSON.stringify({ record }) : all.join("\n") } });
+    return need === undefined ? 0 : NEEDS_YOU;
+  },
+});
+
+/** Where the words go, and what goes there. */
+const entityCall = operation({
+  label: "cli.entityCall",
+  input: words,
+  depends: { entityAt },
+  run: async ({ entityAt }, { input: { args, flags } }) => {
+    const [project = "", what = "", first = "", ...rest] = args;
+    const { transition } = entityFlags.parse(flags);
+    if (!what.includes("/")) {
+      return { parts: [], body: { entity: what, title: first, text: rest.join(" "), transition } };
+    }
+
+    const text = [first, ...rest].join(" ");
+    const at = what.split("/");
+    if (transition === undefined) return { parts: [...at, "comments"], body: { text } };
+    const { state: saw } = await entityAt.run({ input: { project, key: what } });
+    return { parts: [...at, "transitions"], body: { text, transition, saw } };
+  },
+});
+
+/** You create a record, write a line, or change the state. */
+const writeEntity = operation({
+  label: "cli.writeEntity",
+  input: words,
+  depends: { call, pathOf, entityCall, print, by },
+  run: async ({ call, pathOf, entityCall, print, by }, { input }) => {
+    const { args, flags } = input;
+    const { parts, body } = await entityCall.run({ input });
+    const path = pathOf.run({
+      input: { parts: ["projects", args[0] ?? "", "entities", ...parts] },
+    });
+    const { id } = entityFlags.parse(flags);
+    const asks = {
+      method: "POST",
+      path,
+      body: { ...body, by, anyway: flags.anyway },
+      headers: id === undefined ? undefined : { "idempotency-key": id },
+    };
+    const got = z
+      .object({ record: z.string() })
+      .parse(await (await call.run({ input: asks })).json());
+
+    const text = `Written: ${got.record}.`;
+    print.run({ input: { text: flags.json ? JSON.stringify(got) : text } });
+    return 0;
+  },
+});
+
+/** What you do with the records of a project. */
+const entity = operation({
+  label: "cli.entity",
+  input: words,
+  depends: { list: listEntities, read: readEntity, write: writeEntity },
+  run: ({ list, read, write }, { input }): Promise<number> => {
+    const { args, flags } = input;
+    if (args.length < 2) return list.run({ input });
+    const isRead = args.length === 2 && args[1]?.includes("/") && flags.transition === undefined;
+    return (isRead ? read : write).run({ input });
   },
 });
 
@@ -1868,6 +2031,7 @@ const commands = {
       json,
     },
   },
+  entity: { least: 1, options: { transition: text, id: text, anyway: yes, json } },
   secrets: { least: 0, options: { json } },
   secret: {
     least: 1,
@@ -1902,6 +2066,7 @@ const names = z.enum([
   "read",
   "preset",
   "project",
+  "entity",
   "screens",
   "secrets",
   "secret",
@@ -1961,6 +2126,7 @@ const command = operation({
     read,
     preset,
     project,
+    entity,
     screens,
     secrets,
     secret,

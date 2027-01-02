@@ -10,6 +10,7 @@ import { chest } from "@/page/chest";
 import { api } from "@/page/contract";
 import { blocks, groups, hand, link, pages } from "@/page/hand";
 import { endedBy, moved, rack } from "@/page/rack";
+import { items } from "@/page/records";
 import { filled, placeOf, screens as sheets } from "@/page/screens";
 import { yard } from "@/page/yard";
 import { WAITING } from "@/thread/numbers";
@@ -17,7 +18,7 @@ import type { Tap } from "@/thread/said";
 
 import { makeHouse, TOKEN } from "./house";
 import { enter, makePhone, makeShelf } from "./phone";
-import { CREW, FREE } from "./rights";
+import { CREW, FREE, TOPICS } from "./rights";
 
 // The page on a phone and the server, over a real port. Only the drawing is not here.
 
@@ -824,4 +825,76 @@ test("words with a key in them stop on the page, until you say that they go anyw
   expect(await send()).toMatchObject(held);
   expect(await send(true)).toMatchObject({ kind: "done" });
   await expect.poll(waiting).toEqual([text, text]);
+});
+
+test("a phone creates a record, sees what agents write in it, and closes it", async () => {
+  const { line, open } = await makeBoth({ preset: TOPICS });
+  const phone = await open();
+  const { scope } = phone;
+  const makes = hold(scope.resolve(page.board.makes));
+  const following = hold(scope.resolve(page.board.following));
+  const records = hold(scope.resolve(page.board.records));
+  const view = hold(scope.resolve(items.view));
+  await expect.poll(() => makes()?.map(({ project }) => project)).toContain("home");
+  expect(makes()?.[0]).toMatchObject({ entity: "topic", names: ["builder", "reviewer"] });
+  // No message starts a thread there.
+  expect(following()).toContainEqual({
+    project: "home",
+    starts: false,
+    preset: "team@1",
+    epoch: 0,
+  });
+
+  const write = (key: string, write: Parameters<typeof items.write.run>[1]["input"]["write"]) =>
+    scope.run(items.write, { input: { project: "home", key, write, anyway: false } });
+  const text = "@builder\ncomment topic/1 Which bank?";
+  const make = { kind: "create", entity: "topic", title: "Pay", text } as const;
+  expect(await write("", make)).toEqual({ kind: "done", key: "topic/1" });
+
+  await scope.run(items.look, { input: { project: "home", key: "topic/1" } });
+  // It hears each change while you look at it.
+  await expect.poll(view).toMatchObject({
+    title: "Pay",
+    state: "open",
+    entries: [{ text }, { by: { kind: "agent", role: "builder" }, text: "Which bank?" }],
+    need: expect.any(String),
+  });
+  await expect.poll(records).toMatchObject([{ key: "topic/1", need: expect.any(String) }]);
+
+  const close = { kind: "transition", record: "topic/1", transition: "close" } as const;
+  expect(await write("topic/1", { ...close, saw: "answered", text: "" })).toMatchObject({
+    kind: "no",
+  });
+  expect(await write("topic/1", { ...close, saw: "open", text: "Mine." })).toMatchObject({
+    kind: "done",
+  });
+  await expect.poll(view).toMatchObject({ state: "closed" });
+  await expect.poll(records).toMatchObject([{ key: "topic/1", isFinal: true }]);
+
+  await scope.run(items.look, { input: { project: "home", key: "topic/9" } });
+  expect(view()).toBe("gone");
+  expect((await line(["entity", "home", "topic/1"])).out).toContain("my phone  close: now closed");
+});
+
+test("a line for a record that got no answer counts once, and a key in it stops", async () => {
+  const { line, open } = await makeBoth({ preset: TOPICS });
+  const phone = await open();
+  const { scope } = phone;
+  await expect.poll(hold(scope.resolve(page.board.makes))).not.toBeNull();
+  await line(["entity", "home", "topic", "Pay"]);
+
+  const say = (text: string, anyway = false) => {
+    const write = { kind: "comment", record: "topic/1", text } as const;
+    return scope.run(items.write, { input: { project: "home", key: "topic/1", write, anyway } });
+  };
+  // The words are away, and the network too.
+  const first = say("Hello").catch(() => "no answer");
+  phone.cut();
+  if ((await first) === "no answer") await say("Hello");
+  const { out } = await line(["entity", "home", "topic/1", "--json"]);
+  expect(JSON.parse(out).record.entries).toHaveLength(2);
+
+  const key = `sk-ant-api03-${"a1B2".repeat(20)}`;
+  expect(await say(key)).toMatchObject({ kind: "no" });
+  expect(await say(key, true)).toMatchObject({ kind: "done" });
 });

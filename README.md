@@ -365,12 +365,13 @@ turnyard login linear --server
 - An agent sees the same tools for as long as the server runs.
 - The server needs MCP over HTTPS, or over HTTP on this machine. Its sign-in is one key. OAuth in the browser is not there yet.
 
-**Presets.** A preset is one file. It says which roles there are, what each one may do, and how much. What it does not say is not permitted. Four are there from the start:
+**Presets.** A preset is one file. It says which roles there are, what each one may do, and how much. What it does not say is not permitted. Five are there from the start:
 
 - **`chat`:** you and one agent. It gives no work away.
 - **`project-chat`:** you write in one thread, and it gives the work to others. They work, and it tells you what came of it.
 - **`mission`:** one goal. Its agent writes the road and a command that proves the end. Other threads do the legs.
 - **`master`:** one agent that [changes the screens](#change-the-screens) for you.
+- **`cookout`:** a builder and a reviewer. You [write in topics with them](#work-on-topics-with-several-agents), and name the one that must act.
 
 ```sh
 turnyard preset
@@ -542,6 +543,76 @@ turnyard hosts --look
 - **A thread that gets long** goes on in a fresh session, when its role has a `maxContext`. The thread shows both moments. With `none`, and in one very long step, the agent's program makes a summary by itself. With Claude Code, send `/compact` as a task to do it now.
 - **Subagents and background commands belong to the task.** You see each one start and end, and the steps of a subagent have its name in front. The task is done when they are done. What still runs ten minutes after the last words of the agent is stopped, and so is everything when the agent asks you something.
 - **Codex works alone:** it has no subagents here yet, and what still runs at its last words is stopped.
+
+## Work on topics with several agents
+
+You and several agents write in one topic, as people do in a chat. You name one, and it starts. Agents name each other too, so they can go on without you.
+
+```sh
+turnyard project shop \
+  --preset cookout
+
+# a topic, and its first line
+turnyard entity shop \
+  topic "Orders come twice" \
+  "@builder find out why, and fix it"
+
+# all topics: which one needs you?
+turnyard entity shop
+# one, with all its lines
+turnyard entity shop topic/1
+
+# write a line, or close it
+turnyard entity shop topic/1 \
+  "@reviewer please look"
+turnyard entity shop topic/1 \
+  --transition close "Thank you"
+```
+
+On the page, this is under "Records". One that needs you is at the top of your first screen, and it reaches your phone as a message.
+
+- **The builder ends with a line in the topic,** and names `@reviewer` when its work is ready. The reviewer answers there, and so on, until one of them closes the topic.
+- **They cannot go round for ever.** After `maxTurns` turns with no word from you, the topic waits for you.
+- **When nobody goes on, you hear it.** If an agent ends its work and writes nothing, its last words come into the topic.
+- **Each agent still has its thread.** Tap its name in a line to see what it did, or to answer its question.
+
+**Your own states.** "Topic" is only a name in the preset. Another preset can have tickets, with more states:
+
+```yaml
+maxTurns: 8
+entities:
+  ticket:
+    flow:
+      open: -> todo
+      start: todo -> doing
+      finish: doing -> done
+    final: [done]
+    wake:
+      todo: { builder: all }
+      doing: { builder: mention }
+    rights:
+      builder:
+        [read, comment, start, finish]
+roles:
+  builder:
+    scope: record
+    maxParallel: 2
+```
+
+| Field         | What                                                                                                              |
+| ------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `flow`        | Each transition: its name, from which states, to which state. With nothing before the arrow, it creates a record. |
+| `final`       | The states where the work is done.                                                                                |
+| `wake`        | Who starts when a line comes. `all`: with each line. `mention`: only when the line names the role, as `@builder`. |
+| `rights`      | What each role may do: `read`, `comment`, and transitions by name. You can do all.                                |
+| `rules`       | `open: { maxTotal: 5 }`: agents can create so many for each message of yours. Needed when a role may create.      |
+| `maxTurns`    | So many turns of agents in a row, and then the record needs you.                                                  |
+| `scope`       | `project`: the role has one thread for all records. `record`: a thread and a folder for each one.                 |
+| `maxParallel` | With `scope: record`: so many records at the same time.                                                           |
+
+- This is a part of a preset. The other fields of a role are as above, and `start` can be left out: then all work begins with a record.
+- To change the preset of a project, close its records first.
+- A program can create and comment, with a key for `send`: see [the calls](#give-it-work-from-a-program). It cannot change a state, because that can mean that you agree.
 
 ## A plain command as the agent
 
@@ -833,6 +904,19 @@ curl https://turnyard.example/threads/ci-481/tasks \
 The same `Idempotency-Key` twice is one task. So the program can send again when it got no answer.
 
 When the words have a key or password in them, the answer is 422, with `"isKey": true` and the reason. Nothing was sent. With `"anyway": true` in the body, it goes.
+
+**It can write in the records of a project too,** when its [preset has them](#work-on-topics-with-several-agents):
+
+```text
+GET  /projects/shop/entities
+POST /projects/shop/entities
+{ "entity": "topic",
+  "title": "Build 481 failed",
+  "text": "@builder see the log: …" }
+
+POST …/entities/topic/3/comments
+{ "text": "It passes now." }
+```
 
 **Turnyard calls your program** when a thread asks something, or when a task is over. Name the start of its address in `turnyard.json`, and start the server again:
 

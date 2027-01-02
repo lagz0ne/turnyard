@@ -48,12 +48,12 @@ function Places({ plan }: { plan: Plan }) {
 
 /** What a migration does, and the button that does it. */
 function Steps({ plan }: { plan: Plan }) {
-  const { project, from, to, ends, open } = plan;
+  const { project, from, to, ends, open, records } = plan;
   const migrate = useRun(rack.migrate);
-  if (open.length) {
+  if (open.length || records.length) {
     return (
       <>
-        <p>These threads must be over first:</p>
+        <p>These must be over first:</p>
         <ul>
           {open.map(({ id, title, state }) => (
             <li key={id}>
@@ -61,6 +61,11 @@ function Steps({ plan }: { plan: Plan }) {
                 {title}
               </Link>{" "}
               {state}
+            </li>
+          ))}
+          {records.map(({ key, title, state }) => (
+            <li key={key}>
+              <Link to="/r">{title}</Link> {key} · {state}
             </li>
           ))}
         </ul>

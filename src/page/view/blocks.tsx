@@ -10,6 +10,7 @@ import { yard } from "@/page/yard";
 
 import { Accounts, Hosts } from "./machines";
 import { Time, Why } from "./parts";
+import { Needy } from "./records";
 import { Start } from "./start";
 
 // The blocks of a screen, from the file of the screens. What stands above them is not in that file.
@@ -212,6 +213,7 @@ function Always({ hidden }: { hidden: readonly RowView[] }) {
     <div className="always">
       <Alarms />
       <Paused />
+      <Needy />
       {hidden.length ? (
         <Threads group={{ name: "needs you", rows: hidden, folded: false }} lines={2} />
       ) : null}

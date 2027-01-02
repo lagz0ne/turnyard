@@ -163,6 +163,8 @@ const orderShape = z.object({
   /** This thread was there before. */
   old: z.optional(z.boolean()),
   steers: z.optional(z.boolean()),
+  /** No thread gave it: a record of the project started it, and `thread` is the key of that one. */
+  record: z.optional(z.boolean()),
   /** Its words came into this task, which was at work. They end together. */
   into: z.optional(z.string()),
   /** It may be at work so long, as the preset writes it. None: for ever. */
@@ -185,6 +187,9 @@ const parentShape = z.object({
 });
 
 export type Parent = z.infer<typeof parentShape>;
+
+/** What a thread is for, when records started it: this one, or with no key each one of its project. */
+const servesShape = z.object({ record: z.optional(z.string()) });
 
 /** A call to the outside that happens at most once, such as a push. */
 const callShape = z.object({
@@ -479,6 +484,8 @@ export const threadShape = z.object({
   origin: z.optional(originShape),
   /** The thread that started it. */
   parent: z.optional(parentShape),
+  /** Records started it, and can give it more work. */
+  serves: z.optional(servesShape),
   /** Words of strangers come in, and everybody can read its answers, as with a GitHub issue. So its
    * agent sees no other thread. */
   outside: z.optional(z.boolean()),
@@ -597,6 +604,7 @@ export type Input =
       readonly origin?: Origin | undefined;
       /** Another thread gives this work. */
       readonly order?: Order | undefined;
+      readonly serves?: Thread["serves"];
       /** The account of its parent. */
       readonly account?: string | undefined;
       /** The machine for a thread that is new. None: the first one that can. */

@@ -16,8 +16,9 @@ export const url = tag<string>({ label: "messages.url" });
 export type Note = {
   /** The same one twice shows once. */
   readonly id: string;
-  /** None: it opens the list. */
+  /** What a tap opens: this thread, or this path of the page. None: the list. */
   readonly thread?: string;
+  readonly path?: string;
   readonly title: string;
   readonly text: string;
 };
@@ -60,7 +61,7 @@ export const sendNote = operation({
     { input: { box, key, note }, signal, log },
   ): Promise<Sent> => {
     const { endpoint, keys } = box;
-    const topic = topicOf.run({ input: note.thread ?? "" });
+    const topic = topicOf.run({ input: note.thread ?? note.path ?? "" });
     const call = await buildPushPayload(
       { data: note, options: { ttl: WAITS, urgency: "high", topic } },
       { endpoint, expirationTime: null, keys },

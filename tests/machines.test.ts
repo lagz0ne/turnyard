@@ -13,7 +13,7 @@ import { linkPacks } from "@/link/packs";
 
 import { closeAll, closers } from "./coder";
 import { makeHouse } from "./house";
-import { CREW, FREE, MASTER } from "./rights";
+import { CREW, FREE, MASTER, TOPICS } from "./rights";
 import { joinAs, makeShip } from "./ship";
 
 // A second machine: how it joins, how it gets work over HTTP, and what it can not do. The agent is a
@@ -198,6 +198,19 @@ describe("its work", () => {
     expect(out).not.toContain("Nothing");
     expect((await house.line(["read", "b"])).out).toMatch(/remember[^]*secrets Nothing/);
   });
+});
+
+test("an agent on another machine writes in a topic, as far as its rights go", async () => {
+  const { house, ship, send } = await makeYard({ preset: TOPICS });
+  await ship();
+  await house.line(["entity", "home", "topic", "Pay", "How do we pay?"]);
+  await send("a", "comment topic/1 By card", "--role", "builder", "--on", "ship");
+  await send("b", "transition topic/1 close open Done", "--role", "builder", "--on", "ship");
+
+  const { out } = await house.line(["entity", "home", "topic/1"]);
+  expect(out).toContain("By card");
+  expect(out).toContain("open");
+  expect(out).not.toContain("Done");
 });
 
 test("an agent on another machine changes a screen", async () => {

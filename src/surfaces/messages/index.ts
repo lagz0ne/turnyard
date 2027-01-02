@@ -8,7 +8,15 @@ import { mailboxShape } from "@/surfaces/mailbox";
 import { ROWS } from "@/thread/hint";
 
 import { changeKept, readKept } from "./kept";
-import { alarmsSlot, findNews, findSlot, type News, readSlot, stateSlot } from "./news";
+import {
+  alarmsSlot,
+  findNews,
+  findSlot,
+  type News,
+  readSlot,
+  recordsSlot,
+  stateSlot,
+} from "./news";
 import { sendNote, url, wire } from "./send";
 
 // Messages to your phone. A thread that needs you, or has no more work, tells you once: on the page
@@ -164,8 +172,8 @@ const tellPhones = operation({
     const kept = await readKept.run();
     if (!kept) return true;
 
-    const { key, thread, n, at, title, text } = news;
-    const note = { id: `${key} ${n}`, thread, title, text };
+    const { key, thread, path, n, at, title, text } = news;
+    const note = { id: `${key} ${n}`, thread, path, title, text };
     const all = await Promise.all(
       kept.boxes
         .filter((box) => box.at < at)
@@ -239,6 +247,7 @@ export const messages = capsule({
     phones: phonesSlot.required,
     /** What is wrong with Turnyard itself. */
     alarms: alarmsSlot.required,
+    records: recordsSlot.required,
     limits: limitsSlot.required,
     /** The name of this server: only one of them tells your phone. */
     server: serverName.required,

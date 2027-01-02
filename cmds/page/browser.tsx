@@ -8,6 +8,7 @@ import { page } from "@/page";
 import { chest } from "@/page/chest";
 import { hand } from "@/page/hand";
 import { rack } from "@/page/rack";
+import { items } from "@/page/records";
 import { screens as sheets } from "@/page/screens";
 import { told } from "@/page/told";
 import { screens } from "@/page/view";
@@ -26,6 +27,7 @@ const scope = await createScope({
     page.api({ remote: ws.client }),
     yard,
     rack,
+    items,
     sheets,
     chest,
     hand({

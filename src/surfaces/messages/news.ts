@@ -2,6 +2,7 @@ import { operation, resource, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { Alarm } from "@/alarms/shape";
+import type { Head } from "@/entities/shapes";
 import type { Row } from "@/stores/slots";
 import type { Body, Line, Thread } from "@/thread/shapes";
 import { awaits, orderOf } from "@/thread/view";
@@ -26,6 +27,11 @@ export const readSlot = tag<
 
 export const alarmsSlot = tag<Op<Promise<readonly Alarm[]>, void>>({ label: "messages.alarms" });
 
+/** The records of all projects. */
+export const recordsSlot = tag<Op<Promise<readonly Head[]>, { project?: string | undefined }>>({
+  label: "messages.records",
+});
+
 /** The line with the news is one of the last ones. */
 const LAST = 100;
 /** A message has room for about this many letters. */
@@ -34,8 +40,10 @@ const LONG = 300;
 export type News = {
   /** You hear each news of one key once. For a thread it is its id. */
   readonly key: string;
-  /** None: it is about all of them. */
+  /** None: it is about a record, or about all threads. */
   readonly thread?: string;
+  /** What a tap opens, when it is no thread. None: the list. */
+  readonly path?: string;
   /** The number of its line, and its time. */
   readonly n: number;
   readonly at: number;
@@ -143,12 +151,28 @@ const alarmNews = operation({
       .filter(({ key, n }) => n > from && n > (told[key] ?? 0)),
 });
 
+/** The records that wait for you. Each one comes again only after a new line. */
+const recordNews = operation({
+  label: "messages.recordNews",
+  input: z.object({ told: z.record(z.string(), z.number()), since: z.number() }),
+  depends: { records: recordsSlot.required, cut },
+  run: async ({ records, cut }, { input: { told, since } }): Promise<News[]> =>
+    (await records.run({ input: {} })).flatMap(
+      ({ project, key: name, title, need, last, changed }) => {
+        const key = `record ${project} ${name}`;
+        if (need === undefined || changed <= since || last <= (told[key] ?? 0)) return [];
+        const path = `/r/${encodeURIComponent(project)}/${name}`;
+        return [{ key, path, n: last, at: changed, title: cut.run({ input: title }), text: need }];
+      },
+    ),
+});
+
 /** All that you were not told, the oldest first. Nothing from before `since`. */
 export const findNews = operation({
   label: "messages.findNews",
   input: z.object({ told: z.record(z.string(), z.number()), since: z.number() }),
-  depends: { find: findSlot.required, looked, newsOf, alarmNews },
-  run: async ({ find, looked, newsOf, alarmNews }, { input }) => {
+  depends: { find: findSlot.required, looked, newsOf, alarmNews, recordNews },
+  run: async ({ find, looked, newsOf, alarmNews, recordNews }, { input }) => {
     const { told, since } = input;
     const rows = (await find.run({ input: {} })).filter(
       ({ id, rev, at, state }) =>
@@ -157,7 +181,11 @@ export const findNews = operation({
     const all = await Promise.all(
       rows.map((row) => newsOf.run({ input: { row, told: told[row.id] ?? 0 } })),
     );
-    const news = [...all.filter((one) => one !== undefined), ...(await alarmNews.run({ input }))];
+    const news = [
+      ...all.filter((one) => one !== undefined),
+      ...(await alarmNews.run({ input })),
+      ...(await recordNews.run({ input })),
+    ];
     return news.toSorted((a, b) => a.at - b.at);
   },
 });

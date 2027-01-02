@@ -4,6 +4,8 @@ import { makeTestClock, makeTestRandom } from "@tinkered/core/testing";
 import { z } from "zod/mini";
 
 import { script } from "@/agents/script";
+import { entities } from "@/entities";
+import type { RecordAsk } from "@/entities/shapes";
 import { host } from "@/host";
 import type { Job, Talk } from "@/host/agent";
 import { wishes } from "@/host/wishes";
@@ -51,8 +53,16 @@ type Core = ReturnType<typeof harness>;
 
 type ScreenOp = Core["screen"];
 type RecallOp = Core["recall"];
+type EntityOp = ReturnType<typeof entities>["ask"];
 
-type Now = { readonly scope: Scope.Handle; readonly core: Core };
+/** What the scripted agent can call. */
+type Calls = { readonly screen: ScreenOp; readonly recall: RecallOp; readonly entity: EntityOp };
+
+type Now = {
+  readonly scope: Scope.Handle;
+  readonly core: Core;
+  readonly items: ReturnType<typeof entities>;
+};
 
 type OpInput<K extends "next" | "wait" | "read" | "hostSays" | "grow"> = Parameters<
   Core[K]["run"]
@@ -196,10 +206,10 @@ export const makeWorld = async (
   let dies = false;
 
   /** What a machine does with its own hands: its agent and its folders. */
-  const makeHands = (life: Life, through: Through, screen: ScreenOp, recall: RecallOp) => {
+  const makeHands = (life: Life, through: Through, calls: Calls) => {
     /** The scripted agent, counted: two for one thread at one time is the worst fault of all. */
     const wanted = wishes();
-    const player = script({ screen, recall, wish: wanted.tell });
+    const player = script({ ...calls, wish: wanted.tell });
     const counted = operation({
       label: "cut.agent",
       input: jobInput,
@@ -357,13 +367,22 @@ export const makeWorld = async (
       input: z.custom<{ thread: string; wish: Wish }>(),
       run: (_, { input }) => wire(({ scope, core }) => scope.run(core.screen, { input })),
     });
+    const entity = operation({
+      label: "far.entity",
+      input: z.custom<{ thread: string; ask: RecordAsk }>(),
+      run: (_, { input }) => wire(({ scope, items }) => scope.run(items.ask, { input })),
+    });
     const live = operation({
       label: "far.live",
       input: z.custom<OpInput<"grow">>(),
       run: async () => undefined,
     });
 
-    const { made, parts } = makeHands({ dead: false }, (call) => call(), screen, recall);
+    const { made, parts } = makeHands({ dead: false }, (call) => call(), {
+      screen,
+      recall,
+      entity,
+    });
     const counts = numbers({ keep: unkept });
     const box = host({
       name,
@@ -534,7 +553,22 @@ export const makeWorld = async (
       server: "here",
       count: counts.count,
     });
-    const { made, parts: own } = makeHands(life, through, core.screen, core.recall);
+    const items = entities({
+      book,
+      live,
+      limits,
+      server: "here",
+      model: kinds.model,
+      projects: ["home"],
+      serve: core.serve,
+      served: core.served,
+      state: core.state,
+    });
+    const { made, parts: own } = makeHands(life, through, {
+      screen: core.screen,
+      recall: core.recall,
+      entity: items.ask,
+    });
     const box = host({
       name: mine,
       places,
@@ -548,14 +582,16 @@ export const makeWorld = async (
       grow: core.grow,
       count: counts.count,
     });
-    const parts = [store, counts, written, held, kinds, walls, core, box, ...own];
+    const all = [store, counts, written, held, kinds, walls, core, box, ...own];
+    // A project with no records has no work for them. Else each story with a cut would count their calls.
+    const parts = preset?.includes("entities:") ? [...all, items] : all;
     const scope = await createScope({
       clock: time.clock,
       random,
       // The stories with a cut reach nothing new. There are 1,700, so nobody records them.
       capsules: cut ? parts : [exits({ file: process.env.TINKER_EXITS }), ...parts],
     }).ready;
-    return { life, scope, core, held, through, kinds, walls };
+    return { life, scope, core, items, held, through, kinds, walls };
   };
 
   let now = await start();

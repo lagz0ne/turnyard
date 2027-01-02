@@ -404,6 +404,13 @@ const books: [name: string, fresh: () => Promise<() => ReturnType<typeof openBoo
 ];
 
 describe.each(books)("a book in %s", (_, fresh) => {
+  test("a name with a slash is one paper, and no path", async () => {
+    const { book } = await (await fresh())();
+    expect(await book.write({ name: "a/../b", was: undefined, text: "1" })).toBe(true);
+    expect(await book.read("a/../b")).toBe("1");
+    expect(await book.read("b")).toBeUndefined();
+  });
+
   test("a paper changes only from what it says", async () => {
     const again = await fresh();
     const { book } = await again();

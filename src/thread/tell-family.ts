@@ -1,9 +1,10 @@
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { threadsSlot } from "@/stores/slots";
+import { liveSlot, threadsSlot } from "@/stores/slots";
 
 import { change } from "./change";
+import { SERVED } from "./hint";
 import { seatSlot } from "./seats";
 import type { Child, Group, InputOf, Thread } from "./shapes";
 import { ordersOf } from "./view";
@@ -94,8 +95,8 @@ export const lettersOf = operation({
       });
     const backs = ordersOf
       .run({ input: { thread } })
-      .flatMap(({ thread: to, task, end, told }): Letter[] =>
-        end && !told ? [{ to, input: { kind: "back", child: id, task, end } }] : [],
+      .flatMap(({ thread: to, task, end, told, record }): Letter[] =>
+        end && !told && !record ? [{ to, input: { kind: "back", child: id, task, end } }] : [],
       );
     return [...gives, ...recalls, ...backs];
   },
@@ -125,13 +126,28 @@ export const heardOf = operation({
   },
 });
 
+/** Work that a record started is over, and the record does not know it yet. It gets no letter: it reads the
+ * end here, and then says that it heard it. */
+const tellRecords = operation({
+  label: "family.tellRecords",
+  input: z.object({ thread: z.custom<Thread>() }),
+  depends: { live: liveSlot.required, ordersOf },
+  run: async ({ live, ordersOf }, { input: { thread } }) => {
+    const orders = ordersOf.run({ input: { thread } });
+    if (!orders.some(({ record, end, told }) => record && end && !told)) return;
+    await live.say(SERVED, thread.id);
+    await live.say(SERVED, "");
+  },
+});
+
 /** Sends the letters of a thread. */
 export const tellFamily = operation({
   label: "family.tell",
   input: z.object({ thread: z.custom<Thread>() }),
-  depends: { threads: threadsSlot.required, lettersOf, heardOf, change },
+  depends: { threads: threadsSlot.required, lettersOf, heardOf, change, tellRecords },
   run: async (deps, { input: { thread }, clock }) => {
-    const { threads, lettersOf, heardOf, change } = deps;
+    const { threads, lettersOf, heardOf, change, tellRecords } = deps;
+    await tellRecords.run({ input: { thread } });
     const now = clock.currentTimeMillis();
 
     for (const letter of await lettersOf.run({ input: { thread, now } })) {

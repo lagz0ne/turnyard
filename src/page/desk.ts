@@ -10,6 +10,7 @@ import {
 import { z } from "zod/mini";
 
 import type { Alarm } from "@/alarms/shape";
+import type { Head, Make, Shown as OneRecord, Write } from "@/entities/shapes";
 import { piecesOf, taskOf } from "@/parts";
 import type { Paused } from "@/pauses";
 import type { Following, Kept, Shown } from "@/presets";
@@ -37,12 +38,14 @@ import {
   chats,
   issues,
   type LineView,
+  makes,
   PAGE,
   paused,
   pickId,
   following,
   presets,
   type ProjectView,
+  records,
   type RowView,
   type Said,
   screens,
@@ -196,6 +199,23 @@ const undoScreensSlot = tag<Back>({ label: "desk.undoScreens" });
 const resetScreensSlot = tag<Back>({ label: "desk.resetScreens" });
 
 const alarmsSlot = tag<Op<Promise<readonly Alarm[]>, void>>({ label: "desk.alarms" });
+
+const recordsSlot = tag<Op<Promise<readonly Head[]>, { project?: string | undefined }>>({
+  label: "desk.records",
+});
+
+const makesSlot = tag<Op<Promise<readonly Make[]>, void>>({ label: "desk.makes" });
+
+const showRecordSlot = tag<Op<Promise<OneRecord | undefined>, { project: string; key: string }>>({
+  label: "desk.showRecord",
+});
+
+const changeRecordSlot = tag<
+  Op<
+    Promise<{ kind: "done"; key: string } | { kind: "no"; why: string }>,
+    { project: string; by: string; write: Write }
+  >
+>({ label: "desk.changeRecord" });
 
 const withIssues = tag<boolean>({ label: "desk.issues" });
 const withChats = tag<boolean>({ label: "desk.chats" });
@@ -513,20 +533,56 @@ const seePauses = operation({
   },
 });
 
-/** How agents can work, and what each project follows, for each page. */
+/** A page shows so many records that are done. */
+const DONE = 50;
+
+/** The records, for each page. */
+const seeRecords = operation({
+  label: "desk.seeRecords",
+  depends: { all: recordsSlot.required, records: records.controller },
+  run: async ({ all, records }) => {
+    const heads = await all.run({ input: {} });
+    const done = heads.filter(({ isFinal }) => isFinal).slice(0, DONE);
+    records.set(heads.filter((head) => !head.isFinal || done.includes(head)));
+  },
+});
+
+const showRecord = operation({
+  label: "desk.showOneRecord",
+  input: api["record.show"].input,
+  depends: { show: showRecordSlot.required },
+  run: async ({ show }, { input }) => (await show.run({ input })) ?? null,
+});
+
+const writeRecord = operation({
+  label: "desk.writeRecord",
+  input: api["record.write"].input,
+  depends: { change: changeRecordSlot.required, viewer: viewer.required, keyIn },
+  run: async ({ change, viewer, keyIn }, { input: { project, write, anyway } }) => {
+    const text = write.kind === "create" ? `${write.title}\n${write.text}` : write.text;
+    const no = await keyIn.run({ input: { text, anyway } });
+    return no ?? change.run({ input: { project, by: viewer.name, write } });
+  },
+});
+
+/** How agents can work, what each project follows, and what you can create there, for each page. */
 const seePresets = operation({
   label: "desk.seePresets",
   depends: {
     all: presetsSlot.required,
     projects: followingSlot.required,
+    create: makesSlot.required,
     presets: presets.controller,
     following: following.controller,
+    makes: makes.controller,
   },
-  run: async ({ all, projects, presets, following }) => {
+  run: async ({ all, projects, create, presets, following, makes }) => {
     presets.set(await all.run());
+    makes.set(await create.run());
     following.set(
-      (await projects.run()).map(({ project, pin }) => ({
+      (await projects.run()).map(({ project, pin, start }) => ({
         project,
+        starts: start !== undefined,
         preset: pin && `${pin.preset}@${pin.version}`,
         epoch: pin?.epoch ?? 0,
       })),
@@ -705,6 +761,30 @@ const seeAlarms = operation({
   },
 });
 
+/** What each page shows as a whole, and not by its parts. */
+const sights = {
+  alarms: seeAlarms,
+  pauses: seePauses,
+  presets: seePresets,
+  screens: seeScreens,
+  records: seeRecords,
+};
+
+const seeOne = operation({
+  label: "desk.seeOne",
+  input: z.enum(["alarms", "pauses", "presets", "screens", "records"]),
+  depends: sights,
+  run: (see, { input }): Promise<void> => see[input].run(),
+});
+
+const seeAll = operation({
+  label: "desk.seeAll",
+  depends: sights,
+  run: async (see) => {
+    await Promise.all(Object.values(see).map((one) => one.run()));
+  },
+});
+
 /** Says to the pages which parts are old. They read these parts again. */
 const heard = operation({
   label: "desk.heard",
@@ -713,27 +793,16 @@ const heard = operation({
     old: board.invalidate,
     grows: grows.controller,
     grew,
-    seeAlarms,
-    seePauses,
-    seePresets,
-    seeScreens,
+    seeOne,
   },
-  run: async (
-    { old, grows, grew, seeAlarms, seePauses, seePresets, seeScreens },
-    { input }: { input: Hint },
-  ) => {
+  run: async ({ old, grows, grew, seeOne }, { input }: { input: Hint }) => {
     switch (input.kind) {
       case "pauses":
-        await seePauses.run();
-        return;
       case "presets":
-        await seePresets.run();
-        return;
       case "screens":
-        await seeScreens.run();
-        return;
       case "alarms":
-        await seeAlarms.run();
+      case "records":
+        await seeOne.run({ input: input.kind });
         return;
       case "row":
         await old.run({ input: { rows: { id: input.thread } } });
@@ -760,17 +829,10 @@ const heard = operation({
 /** Some words got lost: each page reads again what it shows. */
 const allOld = operation({
   label: "desk.allOld",
-  depends: { old: board.invalidate, lookAgain, seeAlarms, seePauses, seePresets, seeScreens },
-  run: async ({ old, lookAgain, seeAlarms, seePauses, seePresets, seeScreens }) => {
+  depends: { old: board.invalidate, lookAgain, seeAll },
+  run: async ({ old, lookAgain, seeAll }) => {
     const parts = { rows: {}, threads: {}, lines: {} };
-    await Promise.all([
-      old.run({ input: parts }),
-      lookAgain.run(),
-      seeAlarms.run(),
-      seePauses.run(),
-      seePresets.run(),
-      seeScreens.run(),
-    ]);
+    await Promise.all([old.run({ input: parts }), lookAgain.run(), seeAll.run()]);
   },
 });
 
@@ -829,6 +891,11 @@ export const desk = capsule({
     saveSecret: saveSecretSlot.required,
     removeSecret: removeSecretSlot.required,
     closeSecret: closeSecretSlot.required,
+    /** The records of the projects: a list, what you can create, one of them, and a change. */
+    records: recordsSlot.required,
+    makes: makesSlot.required,
+    showRecord: showRecordSlot.required,
+    changeRecord: changeRecordSlot.required,
     issues: withIssues.required,
     chats: withChats.required,
     alarms: alarmsSlot.required,
@@ -857,6 +924,8 @@ export const desk = capsule({
     showProject,
     instructAgents,
     forgetMemory,
+    showRecord,
+    writeRecord,
     screensFile,
     saveScreens,
     turnScreensBack,
@@ -869,10 +938,7 @@ export const desk = capsule({
     async start({ next, load, run, config }) {
       const words = { role: "worker", explain: "Says what changed to the pages" } as const;
       await run(lookAgain, {}, words);
-      await run(seeAlarms, {}, words);
-      await run(seePauses, {}, words);
-      await run(seePresets, {}, words);
-      await run(seeScreens, {}, words);
+      await run(seeAll, {}, words);
 
       load(issues, words).set(config.issues);
       load(chats, words).set(config.chats);

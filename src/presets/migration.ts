@@ -1,6 +1,7 @@
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { boardOf } from "@/entities/board";
 import { recordSlot } from "@/records/shape";
 import { listSlot } from "@/stores/slots";
 
@@ -62,9 +63,9 @@ const endsOf = operation({
 const planOf = operation({
   label: "migration.planOf",
   input: z.object({ project: z.string(), ends: z.custom<Ends>(), moves: movesShape }),
-  depends: { list: listSlot.required, nameOf, planMemory },
+  depends: { list: listSlot.required, nameOf, planMemory, boardOf },
   run: async (
-    { list, nameOf, planMemory },
+    { list, nameOf, planMemory, boardOf },
     { input: { project, ends, moves } },
   ): Promise<Planned> => {
     const { from, to } = ends;
@@ -73,16 +74,21 @@ const planOf = operation({
 
     const { kind: _kind, ...goes } = memory;
     const rows = await list.find({ project });
+    const { items } = await boardOf.run({ input: { project } });
+    const now = from.epoch ?? 0;
     const plan: Plan = {
       ...goes,
       project,
       from: nameOf.run({ input: from }),
       to: nameOf.run({ input: to }),
       // The others ended at an earlier migration.
-      ends: rows.filter(({ epoch }) => epoch === (from.epoch ?? 0)).length,
+      ends: rows.filter(({ epoch }) => epoch === now).length,
       open: rows
         .filter(({ state }) => state !== "rests")
         .map(({ id, title, state }) => ({ id, title, state })),
+      records: items
+        .filter(({ isFinal, epoch }) => !isFinal && epoch === now)
+        .map(({ key, title, state }) => ({ key, title, state })),
     };
     return { kind: "plan", plan };
   },
@@ -136,11 +142,13 @@ const write = operation({
 const openIn = operation({
   label: "migration.openIn",
   input: z.custom<Plan>(),
-  run: (_, { input: { open, memory, places } }) => {
+  run: (_, { input: { open, records, memory, places } }) => {
     const homeless = memory.filter(({ to }) => to === undefined);
     return [
       ...(open.length ? ["These threads are not over yet:"] : []),
       ...open.map(({ id, state }) => `${id}: ${state}`),
+      ...(records.length ? ["These records are not done yet:"] : []),
+      ...records.map(({ key, state }) => `${key}: ${state}`),
       ...homeless.map(
         ({ from, count }) =>
           `${count} memories of "${from}" need a place: ${[...places, ARCHIVE].join(", ")}.`,

@@ -6,6 +6,7 @@ import { afterEach, expect, test } from "vite-plus/test";
 import { z } from "zod/mini";
 
 import { about, noteOf } from "@/agents/words";
+import { entities } from "@/entities";
 import { newestOf, wordsOf } from "@/host/past";
 import { tools } from "@/host/tools";
 import { type Told, wishes } from "@/host/wishes";
@@ -22,7 +23,7 @@ import { memory } from "@/stores/memory";
 import { harness } from "@/thread/harness";
 import type { Effect, Call, Rule, Task, Word } from "@/thread/shapes";
 
-import { CREW, keep, KEEPER, makeKinds, makeRights, makeWalls, MASTER } from "./rights";
+import { CREW, keep, KEEPER, makeKinds, makeRights, makeWalls, MASTER, TOPICS } from "./rights";
 import { makeTracker } from "./tracker";
 import { makePapers } from "./world";
 
@@ -59,16 +60,21 @@ const tracked = serversShape.parse({
 
 const nameShape = z.object({ tools: z.array(z.object({ name: z.string() })) });
 
-type More = { servers: Servers; rights: Partial<Rights>; preset: string | undefined };
+type More = {
+  servers: Servers;
+  rights: Partial<Rights>;
+  preset: string | undefined;
+  plays?: string | undefined;
+};
 
 /** The role of the thread: the first one of this preset, or one with these rights. */
 const roleIn = async (
   scope: Scope.Handle,
   kinds: ReturnType<typeof makeKinds>,
-  { servers, rights, preset }: More,
+  { servers, rights, preset, plays }: More,
 ) => {
   await keep(scope, kinds, { text: preset, follows: preset && "crew" });
-  const seat = await scope.run(kinds.placed, { input: { project: "home" } });
+  const seat = await scope.run(kinds.placed, { input: { project: "home", role: plays } });
   if (preset && seat.kind === "seat") return seat.role;
 
   const all = makeRights();
@@ -82,12 +88,15 @@ const begin = async ({
   outside,
   rights = {},
   preset,
+  plays,
 }: {
   asks?: boolean;
   servers?: Servers;
   far?: typeof fetch;
   outside?: boolean;
   rights?: Partial<Rights>;
+  /** The role of its agent. None: the one that starts. */
+  plays?: string;
   /** The one of its project. Its first role is the one of the thread. */
   preset?: string;
 } = {}) => {
@@ -175,6 +184,17 @@ const begin = async ({
     isSealed: true,
     wire: fetch,
   });
+  const items = entities({
+    book,
+    live: store.live,
+    limits: store.limits,
+    server: "here",
+    model: kinds.model,
+    projects: ["home"],
+    serve: core.serve,
+    served: core.served,
+    state: core.state,
+  });
   const wanted = wishes();
   const others = mediator({ servers, wire: far, key: around.key, used: written.use });
   const own = tools({
@@ -186,6 +206,7 @@ const begin = async ({
     offer: others.offer,
     later: core.later,
     recall: core.recall,
+    entity: items.ask,
     screen: core.screen,
     mine: chest.mine,
     talk: around.talk,
@@ -203,6 +224,7 @@ const begin = async ({
       walls,
       chest,
       core,
+      items,
       wanted,
       others,
       own,
@@ -210,7 +232,7 @@ const begin = async ({
   }).ready;
   closers.push(() => scope.close());
   await scope.run(kinds.begin);
-  const role = await roleIn(scope, kinds, { servers, rights, preset });
+  const role = await roleIn(scope, kinds, { servers, rights, preset, plays });
   const thread = { id: "a", project: "home", outside, role };
   const server = createServer((ask, answer) => {
     void scope.run(own.serve, { input: { ask, answer, thread } });
@@ -267,7 +289,23 @@ const begin = async ({
     const words = { name, text: "a real key 4711", hosts: ["api.shop.test"], projects: ["home"] };
     return scope.run(chest.save, { input: { words, by: "you" } });
   };
-  return { put, state, writes, use, calls, url, say, ask, send, hears, act, keepSecret };
+  return {
+    put,
+    state,
+    writes,
+    use,
+    calls,
+    url,
+    say,
+    ask,
+    send,
+    hears,
+    act,
+    keepSecret,
+    scope,
+    core,
+    items,
+  };
 };
 
 test("an agent finds the tool, with the roles that it can name", async () => {
@@ -336,6 +374,62 @@ test.each([
   expect(tools.map(({ name }: { name: string }) => name)).toEqual(has);
   const fact = { bank: "lessons", text: "x", supersedes: [] };
   expect(await use("remember", fact)).toMatchObject({ isError: true });
+});
+
+test("the records of a project: the tools say what the preset allows, and a refusal says why", async () => {
+  const preset = TOPICS.replace("name: team", "name: crew");
+  const { ask, use, scope, items, core, state } = await begin({ preset, plays: "builder" });
+  const { tools } = (await ask("tools/list")).result;
+  const words = new Map<string, string>(
+    tools.map((one: { name: string; description: string }) => [one.name, one.description]),
+  );
+  expect([...words.keys()]).toEqual([
+    "create",
+    "transition",
+    "comment",
+    "list",
+    "read",
+    "take",
+    "later",
+  ]);
+  expect(words.get("create")).toContain(
+    "- topic. open: a new one -> open (at most 2 for each message of the person). answer: open -> answered. You can comment.",
+  );
+
+  // Its thread is there, and follows this preset.
+  const input = { thread: "a", id: "a 1", by: "you", text: "Hi", role: "builder" };
+  await scope.run(core.send, { input });
+  expect((await state("a"))?.role?.name).toBe("builder");
+  const write = { kind: "create", id: "1", entity: "topic", title: "Pay", text: "How?" } as const;
+  await scope.run(items.change, { input: { project: "home", by: "ann", write } });
+  const said = async (name: string, args: object) => {
+    const { content, isError } = await use(name, args);
+    return `${isError ? "no" : "ok"}: ${content[0].text}`;
+  };
+  expect(await said("list", {})).toContain("The records:\ntopic/1 · open · Pay");
+  expect(await said("read", { record: "topic/1" })).toContain('topic/1 is in "open"');
+  expect(await said("read", {})).toBe("no: Say what you want to read, as the tool describes it.");
+  expect(await said("comment", { record: "topic/1", text: "By card" })).toMatch(/^ok: Done\./);
+  const answer = { record: "topic/1", transition: "answer", saw: "open", text: "So." };
+  expect(await said("transition", answer)).toContain('ok: Done. topic/1 is in "answered".');
+  expect(await said("transition", answer)).toContain(
+    'no: NOT MOVED. "topic/1" went from "open" to "answered".',
+  );
+  const made = { entity: "topic", title: "Ship", text: "When?" };
+  expect(await said("create", made)).toContain('ok: Done. topic/2 is in "open".');
+  expect(await said("create", { entity: "topic" })).toMatch(/^no: /);
+});
+
+test("no records for an agent with no right to them, and none where strangers write", async () => {
+  const { ask, use } = await begin();
+  const { tools } = (await ask("tools/list")).result;
+  expect(tools.map(({ name }: { name: string }) => name)).not.toContain("create");
+  expect(await use("comment", { record: "topic/1", text: "Hi" })).toMatchObject({ isError: true });
+
+  const preset = TOPICS.replace("name: team", "name: crew");
+  const { use: strange } = await begin({ preset, plays: "builder", outside: true });
+  const got = await strange("comment", { record: "topic/1", text: "Hi" });
+  expect(got.content[0].text).toContain("Everybody can read and write in this thread");
 });
 
 test("an agent with the right reads the screens, and changes the ones that it may", async () => {

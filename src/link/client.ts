@@ -16,6 +16,7 @@ import {
   doneAnswer,
   findAnswer,
   laterAnswer,
+  entityAnswer,
   recallAnswer,
   screenAnswer,
   secretsAnswer,
@@ -399,6 +400,14 @@ const recall = operation({
     recallAnswer.parse(await call.run({ input: { name: "recall", body: input } })),
 });
 
+const entity = operation({
+  label: "linkClient.entity",
+  input: asks.entity,
+  depends: { call },
+  run: async ({ call }, { input }) =>
+    entityAnswer.parse(await call.run({ input: { name: "entity", body: input } })),
+});
+
 const screen = operation({
   label: "linkClient.screen",
   input: asks.screen,
@@ -456,6 +465,7 @@ export const linkClient = capsule({
     gone,
     later,
     recall,
+    entity,
     screen,
     secrets,
     use,

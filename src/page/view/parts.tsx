@@ -326,11 +326,14 @@ function Added({ to }: { to: string }) {
 export function Write({
   to,
   label,
+  first,
   children,
   busy,
 }: {
   to: string;
   label: string;
+  /** Above the words. */
+  first?: ReactNode;
   children: ReactNode;
   busy: boolean;
 }) {
@@ -338,6 +341,7 @@ export function Write({
   const change = useRun(hand.change);
   return (
     <div className="box">
+      {first}
       <textarea
         aria-label={label}
         placeholder={label}

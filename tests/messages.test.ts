@@ -10,7 +10,7 @@ import { told } from "@/page/told";
 import { makeHouse, paperIn } from "./house";
 import { makeMaker } from "./maker";
 import { enter, makePhone } from "./phone";
-import { FREE } from "./rights";
+import { FREE, TOPICS } from "./rights";
 
 // Messages to a phone, over real ports. Only the maker of the phone is ours.
 
@@ -240,4 +240,22 @@ test("a browser that has no messages, or where you said no", async () => {
   await phone.scope.run(told.arrive, { input: { thread: "shop" } });
   expect(phone.browser.closed).toEqual(["shop"]);
   expect(maker.got).toHaveLength(1);
+});
+
+test("a record that needs you rings once, and the work of its agents does not ring", async () => {
+  const { line, maker, signIn } = await makeAll({ preset: TOPICS });
+  const { scope } = await signIn();
+  await scope.run(told.turnOn);
+
+  await line(["entity", "home", "topic", "Pay", "@builder\ncomment topic/1 Which bank?"]);
+  const first = { path: "/r/home/topic/1", title: "Pay" };
+  await expect.poll(() => notes(maker)).toMatchObject([first]);
+  expect(notes(maker)[0]).not.toHaveProperty("thread");
+
+  // A new line makes it news again. The ends of the two tasks are none.
+  await line(["entity", "home", "topic/1", "@builder\nsay Hm"]);
+  await expect.poll(() => notes(maker)).toMatchObject([first, first]);
+  await line(["entity", "home", "topic", "Ship", "@builder\nsay Hm"]);
+  const second = { path: "/r/home/topic/2", title: "Ship" };
+  await expect.poll(() => notes(maker)).toMatchObject([first, first, second]);
 });

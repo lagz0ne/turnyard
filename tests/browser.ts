@@ -6,7 +6,7 @@ import { createServer } from "node:tls";
 
 import { chromium, type Page } from "playwright-core";
 
-import { CREW, MASTER, TEAM } from "./rights";
+import { CREW, MASTER, TEAM, TOPICS } from "./rights";
 
 // Uses the page of a program file as you would, on a screen as wide as a phone:
 // `bun tests/browser.ts dist/turnyard [folder for pictures]`. The server dies in the middle.
@@ -33,6 +33,7 @@ const projects = {
   shop: { accounts: ["work", "own"], machines: ["here", "desk"] },
   lab: { accounts: ["work"] },
   ours: { accounts: ["work"] },
+  talk: { accounts: ["work"] },
 };
 
 await Bun.write(join(home, "turnyard.json"), JSON.stringify({ projects }));
@@ -114,6 +115,51 @@ const family = async (page: Page, press: (name: string) => Promise<void>) => {
   await shows('Done, with "The shop".');
   await shows("rests");
   await look(page, "results");
+};
+
+/** You create a record, name an agent in it, and close it. */
+const records = async (page: Page, press: (name: string) => Promise<void>) => {
+  const shows = (text: string) => page.getByText(text).filter({ visible: true }).first().waitFor();
+  await Bun.write(join(home, "talk.yaml"), TOPICS.replace("name: team", "name: talk"));
+  await call("preset", "save", join(home, "talk.yaml"));
+  await call("project", "talk", "--preset", "talk");
+  await page.goto(url);
+  await page.getByRole("link", { name: "Records" }).click();
+  await shows("No records yet. Create one below.");
+  await look(page, "records-none");
+
+  await page.getByLabel("Title").fill("The shop takes an order twice");
+  await press("@builder");
+  const first = page.getByLabel("The first line. Name a role, and it starts");
+  must((await first.inputValue()) === "@builder ", "the name of the role");
+  const seen = "I press Pay two times, and I get two orders.";
+  const says = "Each tap makes its own order. One id for each order repairs it.";
+  await first.fill(`@builder ${seen}\ntransition topic/1 answer open ${says}\\nsay Seen`);
+  await press("Create");
+  await page.waitForURL(`${url}/r/talk/topic/1`);
+  await shows("answer: now answered");
+  await shows("nobody goes on with it");
+  await look(page, "record");
+
+  await page.getByLabel("Write a line").fill("Thank you, please build it.");
+  await press("Comment");
+  await shows("Thank you, please build it.");
+  await page.getByLabel("All records").click();
+  await page.getByRole("region", { name: "needs you" }).filter({ visible: true }).waitFor();
+  await call("entity", "talk", "topic", "Send a mail for each order");
+  await shows("Send a mail for each order");
+  await look(page, "records");
+  await page.getByLabel("All threads").click();
+  // The thread of an agent has the name of the record too.
+  const row = page.locator('a[href="/r/talk/topic/1"]').filter({ visible: true });
+  await row.waitFor();
+  await look(page, "records-home");
+
+  await row.click();
+  await press("close");
+  await shows("close: now closed");
+  await page.getByLabel("All records").click();
+  await page.getByRole("region", { name: "done" }).waitFor();
 };
 
 /** You select the preset of each project, read one, and save your own text as its next version. */
@@ -624,6 +670,7 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   await drawn(page, press);
   await planned(page);
   await memories(page, press);
+  await records(page, press);
   await deleted(page, press);
 };
 

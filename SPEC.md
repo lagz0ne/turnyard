@@ -40,6 +40,7 @@ It is for one person with coding work first. A team can come later.
 - **Screen:** what you see on the page and in the terminal. It is a list of **blocks**, and each block is a whole part, such as the list of threads.
 - **Secret:** a password or key that agents use and never see. **Stand-in:** a text in its place that opens nothing.
 - **Preset:** a file with the roles of a project, and what each one may do. **Role:** what one agent in it is for.
+- **Entity:** a kind of thing that the preset names, such as a topic or a ticket, with its states. **Record:** one of them, such as `topic/3`. People and agents write in it, and move it from state to state. **Transition:** one such move, with a name.
 
 ## 3. The rules
 
@@ -382,7 +383,7 @@ It runs on Tinker (Core, React, Bun) and TanStack Router.
 <!-- figure: surfaces -->
 
 - **We tell you once, in the right place.** You look at the thread or the list: nothing. You are on another page of ours: we wait until you leave it. You are away: the phone.
-- **Three things are worth a message:** a thread asks you something, all its work is done, or something is wrong with Turnyard itself.
+- **Four things are worth a message:** a thread asks you something, all its work is done, a record needs you, or something is wrong with Turnyard itself. The end of an agent's work on a record is none: the record says it.
 - **The first answer counts.** The buttons go away in the other places.
 - **Only you can say yes.** Other people in Slack or GitHub can give information.
 - **The list shows first what needs you,** then new results, then what runs, what waits, and the rest.
@@ -736,6 +737,15 @@ type Step =
 - **A long task goes on in a fresh session.** The preset says how long one session may get. Then the next one starts with a note of what was asked, done and decided.
 - **You can do all, in each thread.** The limits are for agents. Only you can say yes.
 
+**People and agents can work on one record together.** A preset can name entities, such as a topic. Each topic has a state, a title and lines. It is the to-do list of the project too.
+
+- **You write in it, and name a role:** "@reviewer, please look". That starts the agent of this role. It reads the new lines, does its work, and writes its answer there.
+- **An agent can name another one.** So a builder and a reviewer go on without you, until the topic is closed.
+- **The preset draws the states as a small machine:** each transition has a name, where it starts and where it ends. Nobody can do another one.
+- **The preset says who may do what:** read, comment, and each transition by its name. You can do all.
+- **They cannot go round for ever.** After `maxTurns` turns of agents with no word from you, the record waits for you.
+- **It tells you when nobody goes on.** An agent ended its turn, the record is not done, and no one is next: then it needs you, on the list and on your phone.
+
 **A project remembers, beyond one thread.** Two things reach a new agent: what you write, and what earlier agents kept.
 
 - **Instructions of the project:** your text, which each agent there reads after the one of its role. Such as: "the tests run with `bun run check`".
@@ -815,7 +825,73 @@ roles:
 - A thread of an issue or of Slack ends too. The next comment there hears it.
 - **The same for each preset:** only a person approves. Each text says who wrote it. Each task that was given has one result, and it goes to the giver. A machine with no free place only makes work wait.
 - A project can be stricter with `push`: `ask`, `yes` or `no`. A thread with the mark `outside` stays stricter too.
-- Four presets come with Turnyard: `chat`, `project-chat`, `mission` and `master`. The first three have the right `secrets`, and each thread needs your yes. You can change them, as your own. An update of Turnyard can bring a next version of them, but never after one that you saved. A project stays on its version.
+- Five presets come with Turnyard: `chat`, `project-chat`, `mission`, `master` and `cookout`, which has topics for a builder and a reviewer. The first three have the right `secrets`, and each thread needs your yes. You can change them, as your own. An update of Turnyard can bring a next version of them, but never after one that you saved. A project stays on its version.
+
+</details>
+
+<details><summary>Exact: entities and records</summary>
+
+```yaml
+maxTurns: 8
+entities:
+  topic:
+    flow:
+      open: -> open
+      answer: open -> answered
+      reopen: answered -> open
+      close: open, answered -> closed
+    final: [closed]
+    wake:
+      open: { builder: mention }
+      answered: { reviewer: all }
+    rights:
+      builder: [read, comment, answer]
+      reviewer: [read, reopen, close]
+    rules:
+      open: { maxTotal: 5 }
+roles:
+  builder:
+    scope: record
+    maxParallel: 2
+  reviewer:
+    scope: project
+```
+
+| Field | What it means |
+|---|---|
+| `flow` | The transitions: `name: from -> to`. With nothing before the arrow, it creates a record. |
+| `final` | The states where the work is done. Nothing goes out of them, and nobody starts there. You can still comment. |
+| `wake` | In each state, which roles a new line starts. `all`: each line, but not its own comment. `mention`: only a line with `@` and its name. |
+| `rights` | What a role may do: `read`, `comment`, and transitions by name. A role that is not here does not see the entity. |
+| `rules` | `maxTotal`: so many times can agents use this transition for each message of a person, in the whole project. Each transition that creates, and that a role may use, must have one. |
+| `maxTurns` | So many turns of agents in a row, with no line of a person. Then the record needs you. Your next line starts the count again. |
+| `scope` | `project`: one thread of this role for all records. `record`: its own thread and folder for each record. |
+| `maxParallel` | With `scope: record`: so many records at the same time. The others wait for a free place, and say so. |
+
+- `start` can be left out. Then no message starts a thread, and all work begins with a record.
+- **Refused when you save:** a state that no way reaches, or from where no way leads to a final one; a way out of a final state; a role in `wake` with no rights or no `scope`; rights without `read`; a limit that is missing, or that has no effect.
+- **A line never changes.** It has a number, who wrote it, when, the transition if there was one, and the words.
+- **A transition names the state that its writer saw.** When the record is in another one by now, it is refused, with the state of now and what is possible there.
+- Each write has an id. The same one twice is one line.
+- **One step in the book changes the record.** Its new lines go to their own paper after it. A server that stops between the two loses nothing, and another one goes on.
+- A line starts a role by the state after it. Who made a transition starts too, when the new state says `all` for its role.
+- **Who an agent names starts after its turn.** Its files are saved then, so a reviewer never looks at older ones. Who a person names starts at once.
+- **Lines that come while an agent works** start it one more time, for all of them together.
+- The agent gets its new lines as a task, each one with who wrote it. It has the tools `create`, `comment` and `transition`, and `list` and `read` know records too. Its last words go to its own thread, and not into the record.
+- **When an agent wrote nothing** in the record, or its work did not end well, Turnyard adds a line with its last words. So the record never goes silent.
+- While an agent asks you something in its thread, the record says that it works. The question comes to you from the thread.
+- A program with a key for `send` can create and comment. Only you, or an agent with the right, can change a state.
+- **A record belongs to the preset version of its project.** A migration waits until each record is final. After it you can read the old ones, and nobody writes there.
+- A thread of an issue or of Slack sees no records, because strangers write there.
+
+```text
+GET  /projects/shop/entities
+POST /projects/shop/entities
+GET  /projects/shop/entities/topic/3
+POST …/topic/3/comments
+POST …/topic/3/transitions
+     Idempotency-Key: ci-481
+```
 
 </details>
 
@@ -1326,12 +1402,12 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | 8. Presets | Say in one file which roles a project has, and what each one may do. |
 | 9. Migration | Move a project to another preset. |
 | 10. Memory | Let a project remember, beyond one thread. |
-| 11. Entities | The preset names a thing, such as a piece of work, its states, and who may move it. They are the to-do list too. |
+| 11. Entities | Work on one topic with several agents. The preset names its states, and who may move it. |
 | 12. Screens | Tell an agent what you want to see, and the page and the terminal change. |
 | 13. Secrets | Let an agent use a password or key that it never sees. |
 | 14. Password manager | Keep such a secret in the manager that you have already. |
 
-Steps 1 to 10, 12 and 13 are built. Step 14 waits: until then, Turnyard keeps each secret itself.
+Steps 1 to 10, 12 and 13 are built. Step 11 comes in four parts, and the first one is built: states, rights, lines, and who starts. Next: limits and owners, and a record that waits for another one; then checks; then records that are parts of another one. Step 14 waits: until then, Turnyard keeps each secret itself.
 
 **A step is done when its tests pass, not when it works once.** The tests stop each part at each point, and look if a task got lost.
 

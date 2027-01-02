@@ -1,6 +1,7 @@
 import { operation, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { wokenIn, wrongEntities } from "./flow";
 import { OWN, type Preset, presetShape, type Written, writtenShape } from "./shapes";
 
 // Reads the text of a preset. It refuses one that is not complete, and a line that can have no effect:
@@ -68,6 +69,7 @@ const DELEGATE = ["threads", "delivery", "approval", "maxParallel", "maxTotal"];
 const LATER = { role: ["checkBefore", "skills", "maxContext", "handoff"], delegate: ["timeout"] };
 
 const BANK = ["scope", "autoRecall", "ttl", "limit"];
+const ENTITY = ["flow", "final", "rights"];
 
 /** The fields of each right that is a part of its own. */
 const RIGHTS = {
@@ -78,21 +80,34 @@ const RIGHTS = {
 
 const parts = z.record(z.string(), z.looseObject({}));
 
+/** The fields that are not there, in each part of this name at the top. */
+const lessIn = operation({
+  label: "presets.lessIn",
+  input: z.object({
+    top: z.record(z.string(), z.unknown()),
+    part: z.string(),
+    fields: z.array(z.string()),
+  }),
+  run: (_, { input: { top, part, fields } }) =>
+    Object.entries(parts.safeParse(top[part]).data ?? {}).flatMap(([name, one]) =>
+      fields.filter((field) => !(field in one)).map((field) => `${part}.${name}.${field}`),
+    ),
+});
+
 /** The fields that it needs and does not have. */
 const missing = operation({
   label: "presets.missing",
   input: z.object({ all: z.custom<Filled>(), saved: z.optional(z.boolean()) }),
-  run: (_, { input: { all: filled, saved } }) => {
+  depends: { lessIn },
+  run: ({ lessIn }, { input: { all: filled, saved } }) => {
     const { roles, ...top } = filled;
 
     const later = saved ? { role: [], delegate: [] } : LATER;
-    const tops = ["name", "start", "maxTries"].filter((field) => !(field in top));
-
-    const banks = Object.entries(
-      parts.safeParse(Object.entries(top).find(([name]) => name === "memory")?.[1]).data ?? {},
-    ).flatMap(([name, bank]) =>
-      BANK.filter((field) => !(field in bank)).map((field) => `memory.${name}.${field}`),
-    );
+    // Its work starts with a message, with a record, or with both.
+    const needs = ["name", ...("entities" in top ? [] : ["start"]), "maxTries"];
+    const tops = needs.filter((field) => !(field in top));
+    const banks = lessIn.run({ input: { top, part: "memory", fields: BANK } });
+    const entities = lessIn.run({ input: { top, part: "entities", fields: ENTITY } });
 
     const all = Object.entries(roles).flatMap(([name, role]) => {
       const gives = parts.safeParse(role["delegate"]).data ?? {};
@@ -116,7 +131,7 @@ const missing = operation({
       ];
     });
 
-    return [...tops, ...banks, ...all].map((field) => `${field} is missing.`);
+    return [...tops, ...banks, ...entities, ...all].map((field) => `${field} is missing.`);
   },
 });
 
@@ -126,8 +141,11 @@ const whole = z.custom<Preset>();
 const depthsOf = operation({
   label: "presets.depthsOf",
   input: whole,
-  run: (_, { input: { start, roles } }) => {
-    const depths = new Map([[start, 0]]);
+  depends: { wokenIn },
+  run: ({ wokenIn }, { input: preset }) => {
+    const { start, roles } = preset;
+    const first = [...(start === undefined ? [] : [start]), ...wokenIn.run({ input: preset })];
+    const depths = new Map(first.map((name) => [name, 0]));
     for (const [name, at] of depths) {
       for (const [to, rule] of Object.entries(roles[name]?.delegate ?? {})) {
         if (rule.threads.includes("new") && !depths.has(to)) depths.set(to, at + 1);
@@ -194,7 +212,7 @@ const wrongNames = operation({
     const { start, roles } = preset;
     const tools = [...OWN, ...servers];
     const named = [
-      start,
+      ...(start === undefined ? [] : [start]),
       ...Object.values(roles).flatMap((role) => Object.keys(role.delegate ?? {})),
     ];
     const depths = depthsOf.run({ input: preset });
@@ -251,14 +269,16 @@ const wrongNotes = operation({
 const faults = operation({
   label: "presets.faults",
   input: z.object({ preset: whole, servers: z.array(z.string()) }),
-  depends: { wrongNames, wrongDepth, wrongBanks, wrongNotes, wrongLine },
-  run: ({ wrongNames, wrongDepth, wrongBanks, wrongNotes, wrongLine }, { input }) => {
+  depends: { wrongNames, wrongDepth, wrongBanks, wrongNotes, wrongLine, wrongEntities },
+  run: (deps, { input }) => {
+    const { wrongNames, wrongDepth, wrongBanks, wrongNotes, wrongLine, wrongEntities } = deps;
     const { preset } = input;
     return [
       ...wrongNames.run({ input }),
       ...wrongDepth.run({ input: preset }),
       ...wrongBanks.run({ input: preset }),
       ...wrongNotes.run({ input: preset }),
+      ...wrongEntities.run({ input: preset }),
       ...Object.entries(preset.roles).flatMap(([from, { delegate = {} }]) =>
         Object.keys(delegate).flatMap((to) => wrongLine.run({ input: { preset, from, to } })),
       ),

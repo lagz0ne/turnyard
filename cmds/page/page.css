@@ -829,6 +829,41 @@ aside > .write {
 .note {
   overflow-wrap: anywhere;
 }
+/* The lines of a record. */
+.entries {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 48rem;
+  margin-inline: auto;
+  padding: 16px var(--pad) 20px;
+}
+.entry {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.entry > p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  color: var(--mute);
+}
+.entry > p b,
+.entry > p a {
+  color: var(--ink);
+}
+.entry[data-by="person"] {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--card);
+}
+.names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
 /* The threads that this one started. */
 .shared {
   list-style: none;
@@ -1212,6 +1247,17 @@ textarea::placeholder {
   color: inherit;
   padding: 4px 0;
   font: 16px/1.4 var(--mono, ui-monospace, monospace);
+}
+.write .title {
+  width: 100%;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  padding: 4px 0;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 560;
 }
 .added {
   display: flex;

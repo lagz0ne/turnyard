@@ -9,7 +9,7 @@ import { records } from "@/records";
 import { memory } from "@/stores/memory";
 import type { Row } from "@/stores/slots";
 
-import { ALONE, CREW, makeKinds } from "./rights";
+import { ALONE, CREW, makeKinds, TOPICS } from "./rights";
 import { makePapers } from "./world";
 
 // The presets: what is refused at save, what a new thread gets, and that a version never changes.
@@ -124,18 +124,20 @@ roles:
     instructions: Work.
 `;
 
-test("a new Turnyard has four presets, and you select one for each project", async () => {
+test("a new Turnyard has five presets, and you select one for each project", async () => {
   const { list, place, select, follows, show } = await makeServer();
   expect(await list()).toEqual([
     { name: "chat", version: 1, start: "agent", roles: ["agent"] },
     { name: "project-chat", version: 1, start: "coordinator", roles: ["coordinator", "worker"] },
     { name: "mission", version: 1, start: "lead", roles: ["lead", "doer"] },
     { name: "master", version: 1, start: "master", roles: ["master"] },
+    // A record starts its roles, and no message does.
+    { name: "cookout", version: 1, start: undefined, roles: ["builder", "reviewer"] },
   ]);
 
   const no = await place();
   expect(no.kind === "no" && no.why).toBe(
-    'The project "home" has no preset yet, so nothing starts there. Select one on the page "Presets", or with: turnyard project home --preset <name>. There is: chat, project-chat, mission, master.',
+    'The project "home" has no preset yet, so nothing starts there. Select one on the page "Presets", or with: turnyard project home --preset <name>. There is: chat, project-chat, mission, master, cookout.',
   );
   expect(await select("chat")).toMatchObject({ kind: "kept", pin: { version: 1 }, isNew: true });
   expect(await follows()).toEqual(["home chat@1"]);
@@ -263,7 +265,7 @@ test.each([
   if (next.includes("giver")) return expect(got.kind).toBe("kept");
   expect(got).toMatchObject({ kind: "no" });
   expect(got.kind === "no" && got.why.join("\n")).toContain(why);
-  expect(await list()).toHaveLength(4);
+  expect(await list()).toHaveLength(5);
 });
 
 test.each([
@@ -464,6 +466,92 @@ test("you can take another role or another agent than the preset says", async ()
   expect(await place({ agent: "pi" })).toMatchObject({ kind: "seat", agent: "pi" });
 });
 
+test.each([
+  ["close: open, answered -> closed", "close: open -> closed", "", ""],
+  ["reopen: answered -> open", "read: answered -> open", '"read" is a right of its own', ""],
+  ["open: -> open", "open: closed -> open", "no transition creates it", ""],
+  ["answer: open -> answered", "answer: open - answered", "it needs one arrow", ""],
+  [
+    "final: [closed]",
+    "final: [closed, answered]",
+    '"answered" is final, and "reopen" leaves it.',
+    "",
+  ],
+  ["final: [closed]", "final: [closed, lost]", 'no way leads to "lost".', ""],
+  [
+    "reopen: answered -> open",
+    "lose: answered -> lost",
+    'no way leads from "lost" to a final state.',
+    "",
+  ],
+  ["answered: { reviewer: all }", "gone: { reviewer: all }", 'the flow has no state "gone".', ""],
+  [
+    "answered: { reviewer: all }",
+    "closed: { reviewer: all }",
+    "it is final, so nobody starts there.",
+    "",
+  ],
+  ["answered: { reviewer: all }", "answered: { boss: all }", 'there is no role "boss".', ""],
+  [
+    "builder: [read, comment, open, answer]",
+    "builder: [comment, open, answer]",
+    '"read" is missing.',
+    "",
+  ],
+  [
+    "builder: [read, comment, open, answer]",
+    "builder: [read, open, fly]",
+    'the flow has no transition "fly".',
+    "",
+  ],
+  [
+    "builder: [read, comment, open, answer]",
+    "boss: [read, open, answer]",
+    'rights: there is no role "boss".',
+    'starts "builder", which has no rights here.',
+  ],
+  ["open: { maxTotal: 2 }", "open: {}", "rules.open.maxTotal is missing.", ""],
+  [
+    "open: { maxTotal: 2 }",
+    "close: { maxTotal: 2 }",
+    "rules.close: no agent creates a record with it",
+    'an agent can create a record with "open"',
+  ],
+  ["open: { maxTotal: 2 }", "fly: { maxTotal: 2 }", 'rules: the flow has no transition "fly".', ""],
+  ["maxTurns: 6\n", "", "maxTurns is missing.", ""],
+  ["    maxParallel: 1\n", "", "roles.builder.maxParallel is missing.", ""],
+  [
+    "scope: project",
+    "scope: project\n    maxParallel: 2",
+    'only the scope "record" has more than one thread',
+    "",
+  ],
+  ["    scope: project\n", "", "so roles.reviewer.scope is missing.", ""],
+])("an entity with %j as %j says what is wrong", async (had, next, why, also) => {
+  const { save } = await makeServer();
+  const text = TOPICS.replace("name: team", "name: topics");
+  expect(text).toContain(had);
+
+  const got = await save(text.replace(had, next));
+  const said = got.kind === "no" ? got.why.join("\n") : "";
+  // The first one is right: nobody has to close an answered topic.
+  expect(got.kind).toBe(why ? "no" : "kept");
+  expect(said).toContain(why);
+  expect(said).toContain(also);
+});
+
+test("a preset where no record starts an agent needs no limits for that", async () => {
+  const { save } = await makeServer();
+  const text = TOPICS.replace("name: team", "name: topics").replace(/ {4}wake:\n(?: {6}.*\n)+/, "");
+  const got = await save(text);
+  expect(got.kind === "no" ? got.why : []).toEqual(
+    expect.arrayContaining([
+      "No record starts an agent, so maxTurns has no effect.",
+      "roles.reviewer.scope: no record starts this role, so it has no effect.",
+    ]),
+  );
+});
+
 test("new texts of the starters come once, and never over a text of yours", async () => {
   const papers = makePapers();
   const { save, show } = await makeServer(papers);
@@ -480,7 +568,13 @@ test("new texts of the starters come once, and never over a text of yours", asyn
   const [one, two] = await Promise.all([makeServer(papers), makeServer(papers)]);
   const names = async (server: typeof one) =>
     (await server.list()).map(({ name, version }) => `${name}@${version}`);
-  expect(await names(one)).toEqual(["chat@2", "project-chat@1", "mission@2", "master@1"]);
+  expect(await names(one)).toEqual([
+    "chat@2",
+    "project-chat@1",
+    "mission@2",
+    "master@1",
+    "cookout@1",
+  ]);
   expect(await names(two)).toEqual(await names(one));
   expect((await one.show("mission"))?.text).toBe(old.text);
   expect((await one.show("chat"))?.text).toBe(mine);
@@ -524,6 +618,7 @@ test("a project moves to another preset as a whole, and its threads end", async 
       to: "mission@1",
       ends: 2,
       open: [],
+      records: [],
       memory: [],
       places: ["decided", "deadEnds"],
       look: [],
