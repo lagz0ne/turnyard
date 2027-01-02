@@ -260,6 +260,33 @@ turnyard send shop-5 \
 - It has a shell, a tool for files, and the tools of Turnyard. It reads `AGENTS.md`, `CLAUDE.md` and the skills of your project.
 - It costs less than a large agent for a small task, because its prompt is short. It has no subagents and no web search.
 - It needs an API key of Anthropic or a proxy, as each agent that you bring. `TURNYARD_LOOP_MODEL` is its model.
+- **It can use a model of another maker.** DeepSeek, Kimi, Qwen and most others take calls in the form that OpenAI made. Give such a model a name in `turnyard.json`:
+
+  ```json
+  "agents": {
+    "deep": {
+      "agent": "loop",
+      "model": "deepseek/deepseek-v4.1-flash",
+      "calls": "codex",
+      "context": 128000
+    }
+  }
+  ```
+
+  Then sign in to the one that has the model, with its address and your key, and put the account into the project:
+
+  ```sh
+  turnyard login deep --agent codex \
+    --proxy https://api.router.example
+
+  turnyard send shop-6 \
+    --agent deep "Fix the slow search"
+  ```
+
+  You have this router already for Claude? Then `turnyard login deep --agent codex` alone changes what it pays for, and keeps its key.
+
+  `context` is how many tokens the agent lets its session have. Take no more than the model can read. When a session fills 70% of it, the agent writes a summary and goes on with that.
+
 - It runs on Linux. On a Mac, and when you run Turnyard from its source, it is not there.
 
 **Files, and a time.** The agent can read what you add, and the task starts when you say:

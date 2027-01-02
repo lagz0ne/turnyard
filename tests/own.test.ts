@@ -73,3 +73,23 @@ test("it gives work to another thread, and goes on after its container breaks", 
   expect(out).toContain("! It ended too early.");
   expect(out).toContain("- done. ");
 });
+
+test("a model of another maker works in it too", slow, async () => {
+  const deep = { agent: "loop", model: "deep/seek", calls: "codex", context: 20_000 };
+  const { model, folder, send } = await begin({
+    agent: "deep",
+    token: "sk-proj-false",
+    guests: { deep },
+  });
+
+  const { code, out } = await send("a", "run touch one; say Bye");
+
+  expect(out).toContain("- done. Bye");
+  expect(code).toBe(0);
+  expect(out).toMatch(/\(deep \d+\.\d+\.\d+, deep\/seek, on box, work pays\)/);
+  expect(await readdir(folder("a"))).toContain("one");
+  expect([...model.keys]).toEqual(["Bearer sk-proj-false"]);
+
+  await send("a", "say Again");
+  expect(model.heard()).toContain("run touch one");
+});

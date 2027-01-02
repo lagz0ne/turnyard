@@ -15,6 +15,7 @@ import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { afterEach, expect, test } from "vite-plus/test";
 
+import type { Coder } from "@/host/accounts";
 import { loop } from "@/loop";
 
 import { type Answer, makeMind } from "./mind";
@@ -39,13 +40,17 @@ type Options = {
   readonly work?: string;
   readonly dir?: string;
   readonly patience?: number;
+  /** Whose kind of model calls it makes. */
+  readonly calls?: Coder;
+  readonly context?: number;
 };
 
 /** The agent and who talks with it. `says` is all that it said. */
 const begin = async (answers: readonly (Answer | Response)[], options: Options = {}) => {
   const work = options.work ?? (await makeFolder());
   const dir = options.dir ?? (await makeFolder());
-  const mind = makeMind(answers);
+  const { calls = "claude", context } = options;
+  const mind = makeMind(answers, calls);
   const tracker = makeTracker({ key: "pass" });
   const wire = Object.assign(
     (...[to, more]: Parameters<typeof fetch>) => {
@@ -59,8 +64,9 @@ const begin = async (answers: readonly (Answer | Response)[], options: Options =
     work,
     dir,
     patience: options.patience ?? 20_000,
-    provider: { url: "http://gate", key: "pass" },
-    model: "claude-opus-5-6",
+    provider: { url: "http://gate", key: "pass", calls },
+    model: calls === "claude" ? "claude-opus-5-6" : "deep/seek",
+    context,
     wire,
   });
   const scope = createScope({
@@ -130,6 +136,13 @@ const textOf = (content: ToolCallContent | undefined) => {
   return inner?.type === "text" ? inner.text : "";
 };
 
+/** The messages of the agent. */
+const idsIn = (says: readonly SessionUpdate[]) =>
+  says.flatMap((one) => (one.sessionUpdate === "agent_message_chunk" ? [one.messageId] : []));
+
+/** The system prompt of a call. */
+const system = (text: unknown) => [{ type: "text", text }];
+
 /** What came of each call, in order. */
 const gaveIn = (says: readonly SessionUpdate[]) =>
   says.flatMap((one) => {
@@ -157,13 +170,15 @@ test("it says who it is, and does a task with its tools", async () => {
   expect(await it.prompt(id, "Make a.txt")).toEqual({ stopReason: "end_turn" });
 
   expect(await readFile(join(it.work, "a.txt"), "utf8")).toBe("hi\n");
+  const [first, second] = idsIn(it.says);
+  expect(first).not.toBe(second);
   expect(it.says).toMatchObject([
     { sessionUpdate: "agent_thought_chunk", content: { text: "I look first" } },
-    { sessionUpdate: "agent_message_chunk", messageId: "msg_1", content: { text: "I run it." } },
+    { sessionUpdate: "agent_message_chunk", messageId: first, content: { text: "I run it." } },
     { sessionUpdate: "usage_update", used: 3210 },
     { sessionUpdate: "tool_call", kind: "execute", title: "echo hi > a.txt" },
     { sessionUpdate: "tool_call_update", status: "completed" },
-    { sessionUpdate: "agent_message_chunk", messageId: "msg_2", content: { text: "It is there." } },
+    { sessionUpdate: "agent_message_chunk", messageId: second, content: { text: "It is there." } },
     { sessionUpdate: "usage_update", used: 3210 },
   ]);
   // The model gets its own words back as they were, with the thought.
@@ -179,7 +194,7 @@ test("it says who it is, and does a task with its tools", async () => {
           { type: "tool_use", name: "bash", input: { command: "echo hi > a.txt" } },
         ],
       },
-      { role: "user", content: [{ type: "tool_result", content: "(no words)", is_error: false }] },
+      { role: "user", content: [{ type: "tool_result", content: "(no words)" }] },
     ],
   });
   expect(it.mind.heads[0]?.get("authorization")).toBe("Bearer pass");
@@ -201,13 +216,15 @@ test("its system prompt has the words of Turnyard, the rules and the skills of t
 
   const [asked] = it.mind.asked;
   expect(asked).toMatchObject({
-    system: expect.stringContaining("You work on the tasks of a queue."),
+    system: system(expect.stringContaining("You work on the tasks of a queue.")),
     cache_control: { type: "ephemeral", ttl: "1h" },
   });
-  expect(asked).toMatchObject({ system: expect.stringContaining("in AGENTS.md:\n\nUse tabs.") });
   expect(asked).toMatchObject({
-    system: expect.stringMatching(
-      /- release \(\.agents\/skills\/release\/SKILL\.md\): For a release\.$/,
+    system: system(expect.stringContaining("in AGENTS.md:\n\nUse tabs.")),
+  });
+  expect(asked).toMatchObject({
+    system: system(
+      expect.stringMatching(/- release \(\.agents\/skills\/release\/SKILL\.md\): For a release\.$/),
     ),
   });
 });
@@ -349,18 +366,17 @@ test("a new program goes on with the session, also after a cut in the middle of 
   expect(await after.prompt(id, "Three")).toEqual({ stopReason: "end_turn" });
 
   expect(after.mind.asked[0]).toMatchObject({
-    system: expect.stringContaining("You work on the tasks of a queue."),
+    system: system(expect.stringContaining("You work on the tasks of a queue.")),
     messages: [
       { role: "user" },
       { role: "assistant", content: [{ text: "First." }] },
       { role: "user" },
       { role: "assistant", content: [{ type: "tool_use" }] },
-      { role: "user", content: [{ type: "tool_result", is_error: true }] },
-      { role: "user", content: [{ text: "Three" }] },
+      { role: "user", content: [{ type: "tool_result", is_error: true }, { text: "Three" }] },
     ],
   });
   const lines = (await readFile(story, "utf8")).trimEnd().split("\n");
-  expect(lines).toHaveLength(8);
+  expect(lines).toHaveLength(11);
   for (const line of lines) expect(() => JSON.parse(line)).not.toThrow();
 });
 
@@ -396,6 +412,7 @@ test("it says why the model did not end its answer", async () => {
     { blocks: [], why: "refusal" },
     Response.json(error, { status: 401 }),
     { blocks: [{ summary: "They want a.txt." }, { text: "I go on." }] },
+    { blocks: [{ text: "Yes." }] },
   ]);
   const id = await it.open();
 
@@ -408,9 +425,175 @@ test("it says why the model did not end its answer", async () => {
   // A call that was cut did not run, and nobody keeps it.
   expect(await readdir(it.work)).toEqual([]);
   expect(JSON.stringify(it.mind.asked.at(-1))).not.toContain("touch half");
+  // Only the model reads its summary.
   expect(it.says.slice(-3)).toMatchObject([
-    { sessionUpdate: "agent_message_chunk", content: { text: "I go on." } },
     { sessionUpdate: "compaction_update", status: "completed" },
+    { sessionUpdate: "agent_message_chunk", content: { text: "I go on." } },
     { sessionUpdate: "usage_update" },
   ]);
+
+  await it.prompt(id, "Six");
+  expect(it.mind.asked.at(-1)).toMatchObject({
+    context_management: { edits: [{ type: "compact_20260112" }] },
+    messages: expect.arrayContaining([
+      {
+        role: "assistant",
+        content: [
+          { type: "compaction", content: "They want a.txt." },
+          expect.objectContaining({ type: "text", text: "I go on." }),
+        ],
+      },
+    ]),
+  });
+});
+
+// Most other models have the form of calls that OpenAI made.
+
+const others = { calls: "codex", context: 20_000 } as const;
+
+test("a model of another maker does a task, and reads its own thoughts again", async () => {
+  const it = await begin(
+    [
+      { blocks: [{ thought: "I look first" }, { text: "I run it." }, bash("echo hi > a.txt")] },
+      { blocks: [file({ command: "view", path: "a.txt" })] },
+      { blocks: [{ text: "It is there." }] },
+    ],
+    others,
+  );
+
+  expect(await it.prompt(await it.open(), "Make a.txt")).toEqual({ stopReason: "end_turn" });
+
+  expect(gaveIn(it.says)).toEqual(["completed (no words)", "completed 1\thi\n2\t"]);
+  expect(it.says.slice(0, 3)).toMatchObject([
+    { sessionUpdate: "agent_thought_chunk", content: { text: "I look first" } },
+    { sessionUpdate: "agent_message_chunk", content: { text: "I run it." } },
+    { sessionUpdate: "usage_update", used: 100, size: 20_000 },
+  ]);
+  expect(it.mind.paths[0]).toBe("/v1/chat/completions");
+  expect(it.mind.heads[0]?.get("authorization")).toBe("Bearer pass");
+  expect(it.mind.asked[1]).toMatchObject({
+    model: "deep/seek",
+    max_tokens: 5000,
+    tools: expect.arrayContaining([
+      { type: "function", function: expect.objectContaining({ name: "bash" }) },
+      { type: "function", function: expect.objectContaining({ name: "turnyard_add" }) },
+    ]),
+    messages: [
+      { role: "system", content: expect.stringContaining("You work on the tasks of a queue.") },
+      { role: "user", content: "Make a.txt" },
+      {
+        role: "assistant",
+        content: "I run it.",
+        reasoning_content: "I look first",
+        tool_calls: [{ function: { name: "bash", arguments: '{"command":"echo hi > a.txt"}' } }],
+      },
+      { role: "tool", content: "(no words)" },
+    ],
+  });
+  expect(JSON.stringify(it.mind.asked[1])).not.toMatch(
+    /cache_control|bash_2025|context_management/,
+  );
+});
+
+test("a long session gets a summary, and a new program goes on with it", async () => {
+  const before = await begin(
+    [
+      { blocks: [bash("echo one")], read: 15_000 },
+      { blocks: [{ thought: "What matters" }, { text: "They want a.txt." }] },
+      { blocks: [{ text: "Done." }], read: 14_500 },
+    ],
+    others,
+  );
+  const id = await before.open();
+  await before.prompt(id, "Long words");
+
+  const [, asked, next] = before.mind.asked;
+  expect(asked).toMatchObject({ tool_choice: "none" });
+  expect(JSON.stringify(asked)).toContain("Write only the summary.");
+  expect(JSON.stringify(next)).toContain("A summary of this session so far:\\n\\nThey want a.txt.");
+  expect(JSON.stringify(next)).not.toContain("Long words");
+  expect(before.says).toContainEqual(
+    expect.objectContaining({ sessionUpdate: "compaction_update", status: "completed" }),
+  );
+  expect(JSON.stringify(before.says)).not.toContain("They want a.txt.");
+
+  // Its last answer was long again. So the next program starts with a summary, and the first one of
+  // these is a half, so nothing takes the place of the session.
+  const after = await begin(
+    [
+      { blocks: [{ text: "Hal" }], why: "max_tokens" },
+      { blocks: [{ text: "Fine." }], read: 14_500 },
+      { blocks: [{ text: "All is done." }] },
+      { blocks: [{ text: "Good." }] },
+    ],
+    { ...others, dir: before.dir, work: before.work },
+  );
+  await after.load(id);
+  expect(after.says).toMatchObject([{ content: { text: "Long words" } }]);
+  await after.prompt(id, "Two");
+  await after.prompt(id, "Three");
+
+  const [, two, , three] = after.mind.asked;
+  expect(JSON.stringify(two)).toContain("They want a.txt.");
+  expect(two).toMatchObject({ messages: { length: 4 } });
+  expect(three).toMatchObject({
+    messages: [
+      { role: "system" },
+      { role: "user", content: expect.stringContaining("All is done.") },
+      { role: "user", content: "Three" },
+    ],
+  });
+});
+
+test("it says what the provider of another model says, and a broken call is an error for the model", async () => {
+  const lines = (...parts: unknown[]) =>
+    new Response(parts.map((one) => `data: ${JSON.stringify(one)}\n\n`).join(""), {
+      headers: { "content-type": "text/event-stream" },
+    });
+  const half = { id: "c", choices: [{ index: 0, delta: { content: "I be" } }] };
+  const it = await begin(
+    [
+      Response.json({ error: { message: "No such model." } }, { status: 404 }),
+      lines(half, { error: { message: "It broke." } }),
+      { blocks: [{ name: "bash", input: '{"command": "touch' }] },
+      { blocks: [{ text: "Once more." }] },
+      { blocks: [], why: "refusal" },
+      { blocks: [bash("touch half")], why: "max_tokens" },
+    ],
+    others,
+  );
+  const id = await it.open();
+
+  await expect(it.prompt(id, "One")).rejects.toThrow("No such model.");
+  await expect(it.prompt(id, "Two")).rejects.toThrow("It broke.");
+  expect(await it.prompt(id, "Three")).toEqual({ stopReason: "end_turn" });
+  expect(gaveIn(it.says)).toEqual([expect.stringMatching(/^failed /)]);
+  expect(await it.prompt(id, "Four")).toEqual({ stopReason: "refusal" });
+  expect(await it.prompt(id, "Five")).toEqual({ stopReason: "max_tokens" });
+  expect(await readdir(it.work)).toEqual([]);
+});
+
+test("a stop ends a call of another model in the middle", async () => {
+  const gone = Promise.withResolvers<void>();
+  const endless = new ReadableStream<Uint8Array>({
+    start: (out) => {
+      const part = { id: "c", choices: [{ index: 0, delta: { content: "I begin" } }] };
+      out.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(part)}\n\n`));
+    },
+    cancel: () => gone.resolve(),
+  });
+  const headers = { "content-type": "text/event-stream" };
+  const it = await begin(
+    [new Response(endless, { headers }), { blocks: [{ text: "Yes." }] }],
+    others,
+  );
+  const id = await it.open();
+  const works = it.prompt(id, "Go");
+  await expect.poll(() => it.says.at(-1)).toMatchObject({ content: { text: "I begin" } });
+
+  await it.call.notify(methods.agent.session.cancel, { sessionId: id });
+
+  expect(await works).toEqual({ stopReason: "cancelled" });
+  await gone.promise;
+  expect(await it.prompt(id, "Are you there?")).toEqual({ stopReason: "end_turn" });
 });

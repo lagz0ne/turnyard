@@ -159,6 +159,8 @@ const begin = async (
   }).ready;
   closers.push(() => scope.close());
 
+  const change = (name: string, agent: string) =>
+    scope.run(signIns.change, { input: { name, agent } });
   const save = (
     name: string,
     token: string,
@@ -187,7 +189,7 @@ const begin = async (
   const bare = (hosts: string[]) => scope.run(door.openWay, { input: { hosts } });
   const read = (name: string) => scope.run(signIns.read, { input: { name } });
   const enter = (name: string) => scope.run(signIns.enter, { input: { name } });
-  return { home, save, open, call, bare, wait, leave, read, enter, news };
+  return { home, save, change, open, call, bare, wait, leave, read, enter, news };
 };
 
 test("an account with models pays for no other one", async () => {
@@ -505,12 +507,25 @@ test("the gate hears what each answer says about the account", async () => {
 
 test("a proxy is for one agent", async () => {
   const { url, got } = makeProvider(() => Response.json({}));
-  const { save, open, call } = await begin("http://127.0.0.1:9");
+  const { save, open, call, change, read } = await begin("http://127.0.0.1:9");
   expect(await save("work", "door-key", { url, agent: "pi" })).toEqual({ kind: "bad token" });
   expect(await save("work", "door-key", { url, agent: "codex" })).toEqual({ kind: "saved" });
 
   const { pass } = await open("work", "a", "codex");
   expect((await call(pass, "/v1/responses")).status).toBe(200);
+  expect((await call(pass, "/v1/chat/completions")).status).toBe(200);
+  expect((await call(pass, "/v1/files")).status).toBe(403);
+
+  // The same proxy, with the same key, can change to the calls of the other one.
+  expect(await change("work", "pi")).toEqual({ kind: "bad agent" });
+  expect(await change("none", "claude")).toEqual({ kind: "no proxy" });
+  expect(await change("work", "claude")).toEqual({ kind: "saved" });
+  expect(await read("work")).toEqual({
+    kind: "proxy",
+    url,
+    key: "door-key",
+    agent: "claude",
+  });
   expect(got[0]?.headers.get("authorization")).toBe("Bearer door-key");
 });
 

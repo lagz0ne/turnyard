@@ -127,19 +127,28 @@ const put = operation({
   },
 });
 
-const save = operation({
-  label: "accounts.save",
-  input: z.object({ name: z.string(), token: z.string(), proxy: proxyIn }),
-  depends: { dir: dir.required, fileOf, put, writeClosed },
-  run: async ({ dir, fileOf, put, writeClosed }, { input: { name, token, proxy }, random }) => {
-    if (!nameShape.safeParse(name).success) return { kind: "bad name" } as const;
-    const file = fileOf.run({ input: { token: token.trim(), proxy } });
-    if (file === undefined) return { kind: "bad token" } as const;
-
+const write = operation({
+  label: "accounts.write",
+  input: z.object({ name: z.string(), file: z.string() }),
+  depends: { dir: dir.required, put, writeClosed },
+  run: async ({ dir, put, writeClosed }, { input: { name, file }, random }) => {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const half = join(dir, `.${random.uuid()}`);
     await writeClosed.run({ input: { path: half, name: `accounts/${name}`, text: file } });
     await put.run({ input: { half, name } });
+  },
+});
+
+const save = operation({
+  label: "accounts.save",
+  input: z.object({ name: z.string(), token: z.string(), proxy: proxyIn }),
+  depends: { fileOf, write },
+  run: async ({ fileOf, write }, { input: { name, token, proxy } }) => {
+    if (!nameShape.safeParse(name).success) return { kind: "bad name" } as const;
+    const file = fileOf.run({ input: { token: token.trim(), proxy } });
+    if (file === undefined) return { kind: "bad token" } as const;
+
+    await write.run({ input: { name, file } });
     return { kind: "saved" } as const;
   },
 });
@@ -183,6 +192,26 @@ const readKey = operation({
     if (file.startsWith("{")) return { kind: "proxy", ...proxyShape.parse(JSON.parse(file)) };
     const agent = file.startsWith("sk-ant-") ? "claude" : "codex";
     return { kind: file.startsWith("sk-ant-oat") ? "plan" : "key", token: file, agent };
+  },
+});
+
+/** A proxy that you have already pays for the calls of another agent from now on. Its key stays. */
+const change = operation({
+  label: "accounts.change",
+  input: z.object({ name: z.string(), agent: z.string() }),
+  depends: { readKey, write },
+  run: async ({ readKey, write }, { input: { name, agent } }) => {
+    const known = z.enum(coders).safeParse(agent).data;
+    if (!known) return { kind: "bad agent" } as const;
+
+    const got = await readKey.settle({ input: { name } });
+    if (got.status !== "success" || got.value.kind !== "proxy") {
+      return { kind: "no proxy" } as const;
+    }
+
+    const { kind: _, ...proxy } = got.value;
+    await write.run({ input: { name, file: JSON.stringify({ ...proxy, agent: known }) } });
+    return { kind: "saved" } as const;
   },
 });
 
@@ -231,5 +260,5 @@ export const accounts = capsule({
     pass: planSlots.pass.required,
     far: farSlot.optional,
   },
-  exports: { save, enter, read, works },
+  exports: { save, change, enter, read, works },
 });

@@ -660,13 +660,23 @@ type Step =
 **Our own loop,** `loop`
 
 - It is a small ACP agent in the same program file, so each machine on Linux has it. Nothing else in Turnyard knows it.
+- The AI SDK speaks with the model, so each provider has the same form here. The loop, the tools, the session and the rights are ours.
 - Loop: ask the model, do its calls one after the other, tell it what came of them, until it wants none.
-- Tools: one shell that stays, the file tool of Claude as its maker describes it, and our tools.
+- Tools: one shell that stays, a file tool, and our tools. Claude gets the first two by the names that its maker taught it. Each other model gets them with a description.
 - Its session is one file that only grows. The provider's cache and the thoughts of the model stay good.
 - `system` has its own short text, ours, `AGENTS.md` and `CLAUDE.md`, and the names of the project's skills.
-- When the session gets long, the provider makes a summary, and the thread shows a line.
+- When the session gets long, Claude's provider makes a summary, and the thread shows a line. For each other model the loop asks for one itself, when the session fills 70% of `context`. Half a summary never takes the place of the session.
 - A command has ten minutes. The model gets the first 8,000 and the last 16,000 bytes of its words.
 - It never takes another model by itself.
+- A model of another maker is an agent with its own name. All four lines are needed:
+
+```json
+{ "agents": { "deep": {
+  "agent": "loop",
+  "model": "deepseek/deepseek-v4.1",
+  "calls": "codex",
+  "context": 128000 } } }
+```
 
 **Prompts and skills**
 
@@ -951,7 +961,7 @@ model
 | Our `gate` | Checks the pass, picks the account, counts, uses the backup, stops. |
 | CLIProxyAPI | Signs in to the plans, renews, and sends the call. |
 
-- `turnyard login` keeps an API key, the token of `claude setup-token`, or the address and key of a proxy with the name of the account there. The files stay on this machine, readable only for the host program.
+- `turnyard login` keeps an API key, the token of `claude setup-token`, or the address and key of a proxy with the name of the account there. A proxy pays for the calls of one agent, `--agent claude` or `codex`. You can change that later, and it keeps its key. The files stay on this machine, readable only for the host program.
 - The container has no network at all. The gate is a socket file in it, and a small forwarder makes it an address.
 - A runner makes the container: `docker`, or `bwrap`, which starts one in milliseconds. Both use the image that Docker made, and both have the walls of section 13.
 - The host reads the programs of its agents each minute, so they stay in memory and a start does not wait for the disk.

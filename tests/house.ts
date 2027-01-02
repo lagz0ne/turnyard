@@ -309,7 +309,11 @@ export const makeRunner = (
 export const makeGuests = (all: Record<string, unknown> = {}, loop?: string) =>
   guests({
     all: guestsShape.parse(all).yours,
-    own: { command: loop ? [loop] : undefined, model: "claude-opus-5-6" },
+    own: {
+      command: loop ? [loop] : undefined,
+      model: "claude-opus-5-6",
+      loops: guestsShape.parse(all).loops,
+    },
     which: (name) => Bun.which(name),
   });
 

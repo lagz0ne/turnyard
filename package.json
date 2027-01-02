@@ -1,6 +1,6 @@
 {
   "name": "turnyard",
-  "version": "0.42.0",
+  "version": "0.43.0",
   "private": true,
   "license": "UNLICENSED",
   "bin": {
@@ -24,8 +24,9 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.16.1",
+    "@ai-sdk/anthropic": "4.0.129",
+    "@ai-sdk/openai-compatible": "3.0.112",
     "@anthropic-ai/claude-agent-sdk": "0.3.358",
-    "@anthropic-ai/sdk": "1.25.0",
     "@block65/webcrypto-web-push": "2.0.0",
     "@modelcontextprotocol/client": "2.6.0",
     "@nats-io/transport-node": "3.5.0",
@@ -37,6 +38,7 @@
     "@tinkered/bun": "^0.63.0",
     "@tinkered/core": "^0.63.0",
     "@tinkered/react": "^0.63.0",
+    "ai": "7.1.23",
     "markdown-to-jsx": "9.12.2",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",

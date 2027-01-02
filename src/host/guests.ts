@@ -33,8 +33,21 @@ const namedShape = z.strictObject({ agent: z.string(), model: z.optional(z.strin
 
 export type Named = z.infer<typeof namedShape>;
 
-const oneShape = z.union([guestShape, namedShape], {
-  error: "It needs `command` for a program of yours, or `agent` for another name of an agent.",
+/** Our own small agent with a model of another maker. Its provider has OpenAI's form of calls, as most of
+ * them have. */
+const loopShape = z.strictObject({
+  agent: z.literal("loop"),
+  model: z.string(),
+  calls: z.literal("codex"),
+  /** So many tokens this model can read. Before that, the agent makes its session short. */
+  context: z.int().check(z.minimum(16_000)),
+});
+
+export type Loop = z.infer<typeof loopShape>;
+
+const oneShape = z.union([guestShape, loopShape, namedShape], {
+  error:
+    "It needs `command` for a program of yours, or `agent` for another name of an agent. `loop` can have `model`, `calls: codex` and `context`, all three.",
 });
 
 const allShape = z.record(z.string().check(z.regex(/^[a-z0-9][a-z0-9-]*$/)), oneShape).check(
@@ -52,37 +65,57 @@ const allShape = z.record(z.string().check(z.regex(/^[a-z0-9][a-z0-9-]*$/)), one
   ),
 );
 
-/** Your programs, and the other names that you gave. */
+/** Your programs, our own agent with other models, and the other names that you gave. */
 export const guestsShape = z.pipe(
   allShape,
   z.transform((all) => {
     const each = Object.entries(all);
     const yours = each.flatMap(([name, one]) => ("command" in one ? [[name, one] as const] : []));
-    const named = each.flatMap(([name, one]) => ("command" in one ? [] : [[name, one] as const]));
-    return { yours: Object.fromEntries(yours), named: Object.fromEntries(named) };
+    const loops = each.flatMap(([name, one]) => ("context" in one ? [[name, one] as const] : []));
+    const named = each.flatMap(([name, one]) =>
+      "command" in one || "context" in one ? [] : [[name, one] as const],
+    );
+    return {
+      yours: Object.fromEntries(yours),
+      loops: Object.fromEntries(loops),
+      named: Object.fromEntries(named),
+    };
   }),
 );
 
 const yours = tag<Guests>({ label: "guests.yours" });
 
-/** Our own small agent: how it starts, and its model. None: it is not on this machine. */
-const own = tag<{ readonly command: string[] | undefined; readonly model: string }>({
-  label: "guests.own",
-});
+/** Our own small agent: how it starts, its model, and the other names with other models. None: it is not
+ * on this machine. */
+const own = tag<{
+  readonly command: string[] | undefined;
+  readonly model: string;
+  readonly loops: Readonly<Record<string, Loop>>;
+}>({ label: "guests.own" });
 
 /** Our own agent comes in the same way as yours. */
 const all = resource({
   label: "guests.all",
   depends: { yours: yours.required, own: own.required },
-  factory: ({ yours, own: { command, model } }): Guests => {
+  factory: ({ yours, own: { command, model, loops } }): Guests => {
     if (!command) return yours;
 
     const env = {
-      ANTHROPIC_BASE_URL: "{url}",
-      ANTHROPIC_AUTH_TOKEN: "{pass}",
+      TURNYARD_LOOP_URL: "{url}",
+      TURNYARD_LOOP_PASS: "{pass}",
       TURNYARD_LOOP_MODEL: "{model}",
     };
-    return { ...yours, loop: { command, calls: "claude", model, env } };
+    const others = Object.entries(loops).map(([name, { model, calls, context }]) => {
+      const more = { TURNYARD_LOOP_CALLS: calls, TURNYARD_LOOP_CONTEXT: String(context) };
+      return [name, { command, calls, model, env: { ...env, ...more } }] as const;
+    });
+    const mine = {
+      command,
+      calls: "claude",
+      model,
+      env: { ...env, TURNYARD_LOOP_CALLS: "claude" },
+    };
+    return { ...yours, ...Object.fromEntries(others), loop: { ...mine, calls: "claude" } };
   },
 });
 

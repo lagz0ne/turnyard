@@ -180,6 +180,24 @@ test("login keeps a token that only you can read", async () => {
   });
   expect(await opened(home, "work")).toBe("sk-ant-oat01-false");
 
+  // A proxy has one key for each form of calls, so nobody needs to give it again.
+  expect(await callWith("", "login", "mine", "--agent", "codex")).toEqual({
+    code: 0,
+    note: "",
+    out: '"mine" pays for the calls of codex now.\n',
+  });
+  expect(await opened(home, "mine")).toBe(
+    '{"url":"http://127.0.0.1:8317","key":"door-key","as":"work","agent":"codex"}',
+  );
+  expect(await callWith("", "login", "mine", "--agent", "pi")).toMatchObject({
+    code: 2,
+    note: "An account pays for the calls of claude or codex.\n",
+  });
+  expect(await callWith("", "login", "work", "--agent", "codex")).toMatchObject({
+    code: 2,
+    note: '"work" is no proxy on this machine. Only a proxy can pay for both.\n',
+  });
+
   // The key for an MCP server lies in another place, so no model call can use it.
   expect(await callWith("tracker-key\n", "login", "tracker", "--server")).toMatchObject({
     code: 0,

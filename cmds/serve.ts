@@ -142,11 +142,11 @@ await run(async ({ env, stdout, signal }) => {
 
   const mine = guests({
     all: settings.data.agents.yours,
-    own: { command: LOOP, model: loopModel },
+    own: { command: LOOP, model: loopModel, loops: settings.data.agents.loops },
     which: (name) => Bun.which(name, { PATH }),
   });
-  const { yours, named } = settings.data.agents;
-  const known = [...AGENTS, ...Object.keys({ ...yours, ...named })];
+  const { yours, loops, named } = settings.data.agents;
+  const known = [...AGENTS, ...Object.keys({ ...yours, ...loops, ...named })];
   const error = `TURNYARD_AGENT: there is no agent "${agent}". There is: ${known.join(", ")}.`;
   z.enum(known, { error }).parse(agent);
 

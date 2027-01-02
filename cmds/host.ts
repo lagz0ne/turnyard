@@ -92,7 +92,7 @@ await run(async ({ env, stdout, signal }) => {
 
   const mine = guests({
     all: settings.data.agents.yours,
-    own: { command: LOOP, model: loopModel },
+    own: { command: LOOP, model: loopModel, loops: settings.data.agents.loops },
     which: (name) => Bun.which(name, { PATH }),
   });
   const { url, name, key } = server;

@@ -250,4 +250,13 @@ test("an agent of yours cannot have the name of one of ours", () => {
     false,
   ]);
   expect(named("opencode")).toBe(true);
+
+  // Our own agent with a model of another maker needs all that is not the same for each model.
+  const own = (more: object) =>
+    guestsShape.safeParse({ deep: { agent: "loop", ...more } }).data ?? "no";
+  const whole = { model: "deep/seek", calls: "codex", context: 20_000 };
+  expect(own(whole)).toMatchObject({ loops: { deep: whole }, named: {}, yours: {} });
+  expect(own({ model: "claude-haiku-5-5" })).toMatchObject({ loops: {}, named: { deep: {} } });
+  expect(own({ model: "deep/seek", calls: "codex" })).toBe("no");
+  expect(own({ ...whole, context: 10 })).toBe("no");
 });

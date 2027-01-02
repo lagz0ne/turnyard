@@ -58,7 +58,7 @@ const PATIENCE = 4 * 60_000;
 /** An agent needs only these. With them it cannot read or change the account. */
 const paths = {
   claude: ["/v1/messages", "/v1/messages/count_tokens"],
-  codex: ["/v1/responses"],
+  codex: ["/v1/responses", "/v1/chat/completions"],
 };
 
 /** These are about one connection, or they are the sign-in, so they do not go on. */

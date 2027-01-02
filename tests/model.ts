@@ -161,6 +161,26 @@ export const sendParts = (events: readonly { readonly type: string }[], pace: nu
   return new Response(body, { headers: { "content-type": "text/event-stream" } });
 };
 
+/** An answer in the form of OpenAI, which most providers have. */
+export const sendChunks = (deltas: readonly object[], finish_reason: string, read: number) => {
+  const usage = {
+    prompt_tokens: read,
+    completion_tokens: 20,
+    total_tokens: read + 20,
+    prompt_tokens_details: { cached_tokens: 60 },
+  };
+  const choices = [
+    ...deltas.map((delta) => ({ choices: [{ index: 0, delta, finish_reason: null }] })),
+    { choices: [{ index: 0, delta: {}, finish_reason }], usage },
+  ];
+  const lines = choices.map((one) => {
+    const chunk = { id: "c", object: "chat.completion.chunk", created: 1, model: "m", ...one };
+    return `data: ${JSON.stringify(chunk)}\n\n`;
+  });
+  const headers = { "content-type": "text/event-stream" };
+  return new Response(`${lines.join("")}data: [DONE]\n\n`, { headers });
+};
+
 /** The pace of `spell`: a model that writes word by word. */
 export const SPELL = 100;
 
@@ -240,6 +260,55 @@ const streamOf = (
   return sendParts(events, pace);
 };
 
+const chatShape = z.object({
+  model: z.string(),
+  tools: z.optional(z.array(z.object({ function: z.object({ name: z.string() }) }))),
+  messages: z.array(
+    z.looseObject({
+      role: z.string(),
+      content: z.optional(z.nullable(z.union([z.string(), z.array(block)]))),
+    }),
+  ),
+});
+
+/** A call in the form of OpenAI, as Claude would read it. */
+const readChat = (call: unknown): z.infer<typeof bodyShape> => {
+  const { model, tools = [], messages } = chatShape.parse(call);
+  const own = messages.flatMap(({ role, content }) => {
+    if (role === "system") return [];
+    return [{ role: role === "tool" ? "user" : role, content: content ?? "" }];
+  });
+  const system = messages.find(({ role }) => role === "system")?.content;
+  return { model, tools: tools.map((one) => one.function), messages: own, system };
+};
+
+const chatOf = ({ thought, text, uses }: ReturnType<typeof answerOf>) => {
+  const tool_calls = uses.map(({ name, input }, index) => {
+    const said = { name, arguments: JSON.stringify(input) };
+    return { index, id: crypto.randomUUID(), type: "function", function: said };
+  });
+  const deltas = [
+    ...(thought ? [{ reasoning_content: thought }] : []),
+    ...(text ? [{ content: text }] : []),
+    ...(uses.length ? [{ tool_calls }] : []),
+  ];
+  return sendChunks(deltas, uses.length ? "tool_calls" : "stop", 100);
+};
+
+type Read = {
+  readonly body: z.infer<typeof bodyShape>;
+  readonly tell: (said: ReturnType<typeof answerOf>, pace: number) => Response;
+};
+
+/** Both forms of a call, by the address. */
+const reads: Readonly<Record<string, (call: unknown) => Read>> = {
+  "/v1/messages": (call) => {
+    const body = bodyShape.parse(call);
+    return { body, tell: (said, pace) => streamOf(body.model, said, pace) };
+  },
+  "/v1/chat/completions": (call) => ({ body: readChat(call), tell: (said) => chatOf(said) }),
+};
+
 /** A model that takes its time over its last words: `slowly Bye`. */
 const thinkOver = (step: string) => Bun.sleep(step.startsWith("slowly") ? 1000 : 0);
 
@@ -274,11 +343,10 @@ export const makeModel = () => {
     port: 0,
     hostname: "127.0.0.1",
     fetch: async (request) => {
-      if (new URL(request.url).pathname !== "/v1/messages") {
-        return Response.json({ input_tokens: 1 });
-      }
+      const read = reads[new URL(request.url).pathname];
+      if (!read) return Response.json({ input_tokens: 1 });
 
-      const body = bodyShape.parse(await request.json());
+      const { body, tell } = read(await request.json());
       const key = keyOf(request);
       keys.add(key);
       const trouble = troubleOf(refused.has(key), plans.get(key));
@@ -302,7 +370,7 @@ export const makeModel = () => {
       await thinkOver(step);
       const { uses, ...said } = answerOf(step);
       const fit = uses.map((use) => fitTo(names, use));
-      return streamOf(body.model, { ...said, uses: fit }, paceOf(step));
+      return tell({ ...said, uses: fit }, paceOf(step));
     },
   });
   return {

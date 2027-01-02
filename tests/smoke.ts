@@ -51,10 +51,21 @@ if (agent === "claude") {
   must((await call("", "setup", "codex")).code === 0, "setup codex");
   must((await call("sk-ant-api03-false", "login", "work")).code === 0, "login");
   must((await call("sk-proj-false", "login", "openai")).code === 0, "login for Codex");
+
+  must((await call("a-key", "login", "router", "--proxy", model.url)).code === 0, "a router");
+  must((await call("", "login", "router", "--agent", "codex")).code === 0, "its other calls");
 }
 
-const projects = { home: { accounts: ["work", "openai"], machines: ["here", "desk"] } };
-await writeFile(join(home, "turnyard.json"), JSON.stringify({ projects }));
+const projects = {
+  home: { accounts: ["work", "openai"], machines: ["here", "desk"] },
+  ...(agent === "claude" && { other: { accounts: ["router"] } }),
+};
+
+const agents = {
+  deep: { agent: "loop", model: "deep/seek", calls: "codex", context: 128_000 },
+};
+
+await writeFile(join(home, "turnyard.json"), JSON.stringify({ projects, agents }));
 
 const startFar = async () => {
   const machine = Bun.spawn([join(process.cwd(), file), "host"], {
@@ -155,6 +166,11 @@ try {
     must(other.out.includes("(codex ") && other.code === 0, "a task for Codex");
     const own = await call("", "send", "c", "--agent", "loop", "--wait", words);
     must(own.out.includes("(loop ") && own.code === 0, "a task for our own agent");
+
+    must((await call("", "project", "other", "--preset", "chat")).code === 0, "another preset");
+    const to = ["--project", "other", "--agent", "deep", "--wait"];
+    const deep = await call("", "send", "d", ...to, words);
+    must(deep.out.includes(", deep/seek, ") && deep.code === 0, "a model of another maker");
   }
   must((await readdir(home)).includes("turnyard.db"), "its data");
 

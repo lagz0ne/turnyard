@@ -1,6 +1,9 @@
-import { sendParts } from "./model";
+import type { Coder } from "@/host/accounts";
 
-// A model that gives the answers of a list, one for each call. It costs nothing.
+import { sendChunks, sendParts } from "./model";
+
+// A model that gives the answers of a list, one for each call. It costs nothing. It speaks as Claude
+// does, or as most other models do.
 
 type Block =
   | { readonly text: string }
@@ -12,6 +15,8 @@ export type Answer = {
   readonly blocks: readonly Block[];
   /** Why it stops. None: it wants its calls, or it is done. */
   readonly why?: string;
+  /** So much it read, in tokens. */
+  readonly read?: number;
 };
 
 const partsOf = (block: Block, id: string) => {
@@ -40,6 +45,36 @@ const partsOf = (block: Block, id: string) => {
     start: { type: "tool_use", id, name: block.name, input: {} },
     deltas: [{ type: "input_json_delta", partial_json: JSON.stringify(block.input) }],
   };
+};
+
+const WHY: Readonly<Record<string, string>> = {
+  max_tokens: "length",
+  refusal: "content_filter",
+};
+
+/** The same answer, in the form of OpenAI. */
+const sayAsOthers = ({ blocks, why, read = 100 }: Answer, count: number) => {
+  const calls = blocks.filter((block) => "name" in block);
+  const usual = calls.length ? "tool_calls" : "stop";
+
+  const deltas = blocks.flatMap((block): object[] => {
+    if ("text" in block) return [{ content: block.text }];
+    if ("thought" in block) return [{ reasoning_content: block.thought }];
+
+    if (!("name" in block)) return [];
+
+    const index = calls.indexOf(block);
+    const id = `call_${count}_${index}`;
+    const said = typeof block.input === "string" ? block.input : JSON.stringify(block.input);
+
+    return [
+      { tool_calls: [{ index, id, type: "function", function: { name: block.name } }] },
+      { tool_calls: [{ index, function: { arguments: said.slice(0, 5) } }] },
+      { tool_calls: [{ index, function: { arguments: said.slice(5) } }] },
+    ];
+  });
+
+  return sendChunks(deltas, why ? (WHY[why] ?? why) : usual, read);
 };
 
 const sayAll = ({ blocks, why }: Answer, count: number) => {
@@ -85,15 +120,20 @@ const sayAll = ({ blocks, why }: Answer, count: number) => {
 };
 
 /** `asked` has each call, as the provider reads it. */
-export const makeMind = (answers: readonly (Answer | Response)[]) => {
+export const makeMind = (answers: readonly (Answer | Response)[], calls: Coder = "claude") => {
+  const say = calls === "claude" ? sayAll : sayAsOthers;
+  const paths: string[] = [];
   const asked: unknown[] = [];
   const heads: Headers[] = [];
+
   const answer = async (ask: Request) => {
     asked.push(await ask.json());
+    paths.push(new URL(ask.url).pathname);
     heads.push(ask.headers);
+
     const next = answers[asked.length - 1];
     if (!next) return new Response("There is no answer left.", { status: 400 });
-    return next instanceof Response ? next : sayAll(next, asked.length);
+    return next instanceof Response ? next : say(next, asked.length);
   };
-  return { asked, heads, answer };
+  return { asked, heads, paths, answer };
 };

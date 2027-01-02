@@ -14,11 +14,12 @@ import {
 import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { context, model, provider, wire } from "./mind";
 import { rules } from "./rules";
 import { patience, work } from "./shell";
 import { dir, makeStory, openStory, type Story } from "./story";
-import { model, type Over, provider, turn, type Word } from "./talk";
-import { type Gave, type Kit, openKit, type Server, wire } from "./tools";
+import { type Over, turn, type Word } from "./talk";
+import { type Gave, type Kit, openKit, type Server } from "./tools";
 
 // Our own small agent. It speaks ACP as each other agent does, so nothing else in Turnyard knows it.
 // It runs in the container of its thread, and has only a pass for the gate.
@@ -77,8 +78,9 @@ const contentOf = operation({
 const updateOf = operation({
   label: "loop.updateOf",
   input: z.object({ word: z.custom<Word>() }),
-  depends: { contentOf },
-  run: ({ contentOf }, { input: { word } }): SessionUpdate => {
+  depends: { contentOf, context: context.optional },
+  run: ({ contentOf, context }, { input: { word } }): SessionUpdate => {
+    const size = context.present ? context.value : 1_000_000;
     switch (word.kind) {
       case "text": {
         const content = { type: "text" as const, text: word.text };
@@ -106,22 +108,11 @@ const updateOf = operation({
           content: contentOf.run({ input: { gave: word.gave, path: word.shown.title } }),
         };
       case "size":
-        return { sessionUpdate: "usage_update", used: word.tokens, size: 1_000_000 };
+        return { sessionUpdate: "usage_update", used: word.tokens, size };
       case "short":
         return { sessionUpdate: "compaction_update", compactionId: word.id, status: "completed" };
     }
   },
-});
-
-/** The words of a person in an old session. Who loads it looks for what it heard. */
-const heardIn = operation({
-  label: "loop.heardIn",
-  input: z.object({ story: z.custom<Story>() }),
-  run: (_, { input: { story } }) =>
-    story.messages.flatMap(({ role, content }) => {
-      if (role !== "user" || typeof content === "string") return [];
-      return content.flatMap((block) => (block.type === "text" ? [block.text] : []));
-    }),
 });
 
 /** A turn of one session, until its end or a stop. */
@@ -206,7 +197,6 @@ const speak = operation({
     rules,
     makeStory,
     openStory,
-    heardIn,
     open,
     answer,
     version: version.required,
@@ -234,7 +224,8 @@ const speak = operation({
         const story = await deps.openStory.run({ input: { id: sessionId } });
         if (!story) throw RequestError.resourceNotFound(sessionId);
 
-        for (const text of deps.heardIn.run({ input: { story } })) {
+        // Who loads it looks for what it heard.
+        for (const text of story.heard) {
           const content = { type: "text" as const, text };
           const update = { sessionUpdate: "user_message_chunk" as const, content };
           await client.notify(methods.client.session.update, { sessionId, update });
@@ -265,6 +256,8 @@ export const loop = capsule({
     /** The gate, and the pass for it. */
     provider: provider.required,
     model: model.required,
+    /** So many tokens the model can read. None: its provider makes a long session short. */
+    context: context.optional,
     wire: wire.required,
   },
   exports: { speak },

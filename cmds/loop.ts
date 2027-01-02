@@ -8,34 +8,42 @@ import { createScope } from "@tinkered/core";
 import { version } from "root/package.json";
 import { z } from "zod/mini";
 
+import { coders } from "@/host/accounts";
 import { loop } from "@/loop";
 
 // `turnyard loop`: our own small agent. Turnyard starts it in the container of a thread, and talks with
 // it by ACP on its input and output. It is not for a person.
 
 const envShape = z.object({
-  ANTHROPIC_BASE_URL: z.url(),
-  ANTHROPIC_AUTH_TOKEN: z.string(),
+  TURNYARD_LOOP_URL: z.url(),
+  TURNYARD_LOOP_PASS: z.string(),
   TURNYARD_LOOP_MODEL: z.string(),
+  TURNYARD_LOOP_CALLS: z.enum(coders),
+  TURNYARD_LOOP_CONTEXT: z.optional(z.coerce.number()),
 });
+
+// Its output is the line to Turnyard, so the AI SDK writes no advice for a person.
+Object.assign(globalThis, { AI_SDK_LOG_WARNINGS: false });
 
 const TEN_MINUTES = 600_000;
 
 await run(async ({ env, exit, signal }) => {
-  const { ANTHROPIC_BASE_URL: url, ANTHROPIC_AUTH_TOKEN: key, ...rest } = envShape.parse(env);
-  const own = loop({
+  const own = envShape.parse(env);
+  const { TURNYARD_LOOP_URL: url, TURNYARD_LOOP_PASS: key, TURNYARD_LOOP_CALLS: calls } = own;
+  const small = loop({
     version,
     work: process.cwd(),
     dir: join(homedir(), ".loop"),
     patience: TEN_MINUTES,
-    provider: { url, key },
-    model: rest.TURNYARD_LOOP_MODEL,
+    provider: { url, key, calls },
+    model: own.TURNYARD_LOOP_MODEL,
+    context: own.TURNYARD_LOOP_CONTEXT,
     wire: fetch,
   });
 
-  const scope = createScope({ signal, capsules: [own] });
+  const scope = createScope({ signal, capsules: [small] });
   const line = ndJsonStream(Writable.toWeb(process.stdout), Bun.stdin.stream());
-  void scope.run(own.speak, { input: { line }, signal }).then(
+  void scope.run(small.speak, { input: { line }, signal }).then(
     () => exit(0),
     () => exit(1),
   );

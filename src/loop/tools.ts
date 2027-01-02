@@ -1,15 +1,13 @@
-import type Anthropic from "@anthropic-ai/sdk";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { operation, tag } from "@tinkered/core";
+import { operation } from "@tinkered/core";
+import { jsonSchema, tool, type ToolSet } from "ai";
 import { z } from "zod/mini";
 
 import { type Edit, edit, editShape } from "./files";
+import { FILES, mind, SHELL, wire } from "./mind";
 import { again, bash } from "./shell";
 
 // What the agent can do: a shell, the file tool, and the tools of the MCP servers that it was given.
-
-/** Only a start file has the network. */
-export const wire = tag<typeof fetch>({ label: "loop.wire" });
 
 /** A server of tools, as the session names it. */
 export type Server = {
@@ -22,7 +20,7 @@ type Far = { readonly client: Client; readonly tool: string };
 
 export type Kit = {
   /** All tools, as the model reads them. */
-  readonly tools: Anthropic.Beta.BetaToolUnion[];
+  readonly tools: ToolSet;
   /** Whose tool it is, by the name that the model has for it. */
   readonly far: ReadonlyMap<string, Far>;
   readonly close: () => Promise<void>;
@@ -32,13 +30,10 @@ export type Kit = {
 export const openKit = operation({
   label: "loop.openKit",
   input: z.object({ servers: z.custom<readonly Server[]>() }),
-  depends: { wire: wire.required },
-  run: async ({ wire }, { input: { servers } }): Promise<Kit> => {
+  depends: { wire: wire.required, mind },
+  run: async ({ wire, mind }, { input: { servers } }): Promise<Kit> => {
     const far = new Map<string, Far>();
-    const tools: Kit["tools"] = [
-      { type: "bash_20250124", name: "bash" },
-      { type: "text_editor_20250728", name: "str_replace_based_edit_tool" },
-    ];
+    const tools: ToolSet = { ...mind.tools };
     const clients = servers.map(() => new Client({ name: "turnyard-loop", version: "1" }));
 
     for (const [i, { name, url, headers }] of servers.entries()) {
@@ -49,13 +44,12 @@ export const openKit = operation({
         requestInit: { headers: headers.map((one) => [one.name, one.value]) },
       });
       await client.connect(line);
-      for (const tool of (await client.listTools()).tools) {
-        const own = `${name}_${tool.name}`;
-        far.set(own, { client, tool: tool.name });
-        tools.push({
-          name: own,
-          description: tool.description ?? "",
-          input_schema: { ...tool.inputSchema, type: "object" },
+      for (const one of (await client.listTools()).tools) {
+        const own = `${name}_${one.name}`;
+        far.set(own, { client, tool: one.name });
+        tools[own] = tool({
+          description: one.description ?? "",
+          inputSchema: jsonSchema({ ...one.inputSchema, type: "object" }),
         });
       }
     }
@@ -83,7 +77,7 @@ export type Shown = {
   readonly title: string;
 };
 
-export type Use = Pick<Anthropic.Beta.BetaToolUseBlock, "id" | "name" | "input">;
+export type Use = { readonly id: string; readonly name: string; readonly input: unknown };
 
 const bashShape = z.union([
   z.object({ command: z.string() }),
@@ -101,11 +95,11 @@ const readUse = operation({
     | { kind: "bash"; command: string | undefined }
     | { kind: "edit"; edit: Edit }
     | { kind: "other"; args: Record<string, unknown> } => {
-    if (use.name === "bash") {
+    if (use.name === SHELL) {
       const known = bashShape.parse(use.input);
       return { kind: "bash", command: "command" in known ? known.command : undefined };
     }
-    if (use.name === "str_replace_based_edit_tool") {
+    if (use.name === FILES) {
       return { kind: "edit", edit: editShape.parse(use.input) };
     }
     return { kind: "other", args: z.record(z.string(), z.unknown()).parse(use.input) };

@@ -1,25 +1,13 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { operation, resource, tag } from "@tinkered/core";
+import { operation } from "@tinkered/core";
+import { type FinishReason, type LanguageModelUsage, type ModelMessage, streamText } from "ai";
+import type { TextStreamPart, ToolSet } from "ai";
 import { z } from "zod/mini";
 
+import { context, mind } from "./mind";
 import { closeCalls, type Story, tellStory } from "./story";
-import { type Gave, giveUse, type Kit, type Shown, showUse, type Use, wire } from "./tools";
+import { type Gave, giveUse, type Kit, type Shown, showUse, type Use } from "./tools";
 
 // The loop: ask the model, do what it wants, tell it what came of it, until it wants nothing more.
-
-/** The address and the key for the model. */
-export const provider = tag<{ readonly url: string; readonly key: string }>({
-  label: "loop.provider",
-});
-
-export const model = tag<string>({ label: "loop.model" });
-
-const client = resource({
-  label: "loop.client",
-  depends: { provider: provider.required, wire: wire.required },
-  factory: ({ provider: { url, key }, wire }) =>
-    new Anthropic({ baseURL: url, authToken: key, apiKey: null, fetch: wire }),
-});
 
 /** What it says while it works. */
 export type Word =
@@ -29,73 +17,112 @@ export type Word =
   | { readonly kind: "gave"; readonly use: Use; readonly shown: Shown; readonly gave: Gave }
   /** Its context is so long now. */
   | { readonly kind: "size"; readonly tokens: number }
-  /** The provider made the context short. */
+  /** A summary took the place of what was before. */
   | { readonly kind: "short"; readonly id: string };
 
 export type Over = "end_turn" | "max_tokens" | "refusal";
 
-/** The newest parts of the interface that we use, each by its name there. */
-const BETAS = [
-  "compact-2026-01-12",
-  "thinking-binding-controls-2026-08-01",
-  "thinking-display-updates-2026-08-18",
-];
+/** One answer of the model. */
+type Answer = {
+  readonly id: string;
+  readonly messages: readonly ModelMessage[];
+  readonly uses: readonly Use[];
+  readonly why: FinishReason;
+  readonly tokens: number;
+};
 
-const MOST = 64_000;
+type Heard = {
+  readonly id: string;
+  readonly uses: Use[];
+  /** The parts of its text that are a summary. They are for the model, and not for a person. */
+  readonly summaries: Set<string>;
+  why: FinishReason;
+  usage: LanguageModelUsage | undefined;
+};
 
-/** What one piece of an answer says. */
+/** Claude makes a long session short by itself, and says it in this way. */
+const summaryShape = z.looseObject({
+  anthropic: z.looseObject({ type: z.literal("compaction") }),
+});
+
+/** What a piece of an answer says to a person. A summary is only for the model. */
 const wordsOf = operation({
   label: "loop.wordsOf",
-  input: z.object({
-    event: z.custom<Anthropic.Beta.BetaRawMessageStreamEvent>(),
-    id: z.string(),
-  }),
-  run: (_, { input: { event, id } }): Word[] => {
-    if (event.type !== "content_block_delta") return [];
+  input: z.object({ part: z.custom<TextStreamPart<ToolSet>>(), heard: z.custom<Heard>() }),
+  run: (_, { input: { part, heard } }): Word[] => {
+    const { id, summaries } = heard;
+    if (part.type === "text-start" && summaryShape.safeParse(part.providerMetadata).success) {
+      summaries.add(part.id);
+      return [{ kind: "short", id }];
+    }
+    if (part.type === "text-delta" && !summaries.has(part.id)) {
+      return [{ kind: "text", id, text: part.text }];
+    }
+    const isThought = part.type === "reasoning-delta" && part.text !== "";
+    return isThought ? [{ kind: "thought", text: part.text }] : [];
+  },
+});
 
-    const { delta } = event;
-    if (delta.type === "text_delta") return [{ kind: "text", id, text: delta.text }];
-    const isThought = delta.type === "thinking_delta" && delta.thinking !== "";
-    return isThought ? [{ kind: "thought", text: delta.thinking }] : [];
+/** Keeps what the answer wants, and how it ended. */
+const hear = operation({
+  label: "loop.hear",
+  input: z.object({ part: z.custom<TextStreamPart<ToolSet>>(), heard: z.custom<Heard>() }),
+  run: (_, { input: { part, heard } }) => {
+    if (part.type === "error") throw part.error;
+    if (part.type === "tool-call") {
+      heard.uses.push({ id: part.toolCallId, name: part.toolName, input: part.input });
+    }
+    if (part.type === "finish-step") {
+      heard.why = part.finishReason;
+      heard.usage = part.usage;
+    }
   },
 });
 
 /** One call of the model. Its text grows. */
 const ask = operation({
   label: "loop.ask",
-  input: z.object({ story: z.custom<Story>(), kit: z.custom<Kit>() }),
-  depends: { client, wordsOf, model: model.required },
+  input: z.object({
+    system: z.string(),
+    messages: z.custom<readonly ModelMessage[]>(),
+    tools: z.custom<ToolSet>(),
+    /** It may use its tools. */
+    works: z.boolean(),
+  }),
+  depends: { mind, hear, wordsOf },
   run: async function* (
-    { client, wordsOf, model },
-    { input: { story, kit }, signal },
-  ): AsyncGenerator<Word, Anthropic.Beta.BetaMessage> {
-    const stream = client.beta.messages.stream(
-      {
-        model,
-        max_tokens: MOST,
-        system: story.system,
-        tools: kit.tools,
-        messages: story.messages,
-        // A person can need more than five minutes for an answer.
-        cache_control: { type: "ephemeral", ttl: "1h" },
-        thinking: {
-          type: "adaptive",
-          display: "updates",
-          // Our tools can change between two runs, and the account too.
-          block_binding: { prefix_mismatch_behavior: "drop_block" },
-        },
-        output_config: { effort: "medium" },
-        context_management: { edits: [{ type: "compact_20260112" }] },
-        betas: BETAS,
-      },
-      { signal },
-    );
-    let id = "";
-    for await (const event of stream) {
-      if (event.type === "message_start") id = event.message.id;
-      yield* wordsOf.run({ input: { event, id } });
+    { mind, hear, wordsOf },
+    { input: { system, messages, tools, works }, signal, random },
+  ): AsyncGenerator<Word, Answer> {
+    const answer = streamText({
+      model: mind.model,
+      maxOutputTokens: mind.most,
+      system,
+      tools,
+      toolChoice: works ? "auto" : "none",
+      messages: [...messages],
+      providerOptions: mind.options,
+      abortSignal: signal,
+      // We throw it ourselves. Nothing may write on our line to Turnyard.
+      onError: () => undefined,
+    });
+    const id = random.uuid();
+    const heard: Heard = {
+      id,
+      uses: [],
+      summaries: new Set(),
+      why: "other",
+      usage: undefined,
+    };
+    for await (const part of answer.stream) {
+      hear.run({ input: { part, heard } });
+      yield* wordsOf.run({ input: { part, heard } });
     }
-    return stream.finalMessage();
+    signal.throwIfAborted();
+
+    const said = (await answer.response).messages.filter(({ role }) => role === "assistant");
+    const { uses, why, usage } = heard;
+    return { id, messages: said, uses, why, tokens: usage?.inputTokens ?? 0 };
   },
 });
 
@@ -112,7 +139,7 @@ const giveAll = operation({
     { showUse, giveUse, tellStory },
     { input: { story, kit, uses } },
   ): AsyncGenerator<Word, void> {
-    const content: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+    const content: Extract<ModelMessage, { role: "tool" }>["content"] = [];
     for (const use of uses) {
       const shown = showUse.run({ input: { use } });
       yield { kind: "call", use, shown };
@@ -120,24 +147,53 @@ const giveAll = operation({
       const gave = await giveUse.run({ input: { use, kit } });
       yield { kind: "gave", use, shown, gave };
 
-      const { text, good } = gave;
-      content.push({ type: "tool_result", tool_use_id: use.id, content: text, is_error: !good });
+      const output = { type: gave.good ? "text" : "error-text", value: gave.text } as const;
+      content.push({ type: "tool-result", toolCallId: use.id, toolName: use.name, output });
     }
-    await tellStory.run({ input: { story, message: { role: "user", content } } });
+    await tellStory.run({ input: { story, line: { role: "tool", content } } });
   },
 });
 
-/** What an answer says beside its words. */
-const aside = operation({
-  label: "loop.aside",
-  input: z.object({ answer: z.custom<Anthropic.Beta.BetaMessage>() }),
-  run: (_, { input: { answer } }): Word[] => {
-    const { usage, content, id } = answer;
-    const { input_tokens, cache_read_input_tokens, cache_creation_input_tokens } = usage;
-    const tokens =
-      input_tokens + (cache_read_input_tokens ?? 0) + (cache_creation_input_tokens ?? 0);
-    const isShort = content.some(({ type }) => type === "compaction");
-    return [...(isShort ? [{ kind: "short", id } as const] : []), { kind: "size", tokens }];
+/** From this part of its room on, the session gets a summary. */
+const FULL = 0.7;
+
+const SUMMARY = `This session is nearly as long as you can read. Write a summary, which takes the place of all before it. It is for you, so that you can go on with the work and nothing is lost:
+
+- what the person asked for, in their words where the words matter;
+- what you did and what you found, with the names of files and commands;
+- what does not work yet, and what you tried;
+- the next step.
+
+Write only the summary.`;
+
+/** Makes the session short, when its provider does not do that and the model can read little more. */
+const shorten = operation({
+  label: "loop.shorten",
+  input: z.object({ story: z.custom<Story>(), kit: z.custom<Kit>() }),
+  depends: { ask, tellStory, context: context.optional },
+  run: async function* (
+    { ask, tellStory, context },
+    { input: { story, kit } },
+  ): AsyncGenerator<Word, void> {
+    const { system, messages, tokens } = story;
+    if (!context.present || tokens < context.value * FULL) return;
+
+    const asked = [...messages, { role: "user", content: SUMMARY } as const];
+    const talk = ask.run({ input: { system, messages: asked, tools: kit.tools, works: false } });
+    const words: string[] = [];
+    let next = await talk.next();
+    while (!next.done) {
+      if (next.value.kind === "text") words.push(next.value.text);
+      next = await talk.next();
+    }
+    // With half a summary the work would be lost. So it tries again at the next call.
+    if (next.value.why !== "stop" || !words.length) return;
+
+    const text = `A summary of this session so far:\n\n${words.join("")}\n\nGo on from there.`;
+    await tellStory.run({
+      input: { story, line: { instead: [{ role: "user", content: [{ type: "text", text }] }] } },
+    });
+    yield { kind: "short", id: next.value.id };
   },
 });
 
@@ -147,31 +203,36 @@ export const turn = operation({
   input: z.object({
     story: z.custom<Story>(),
     kit: z.custom<Kit>(),
-    words: z.custom<Anthropic.Beta.BetaTextBlockParam[]>(),
+    words: z.custom<readonly { readonly type: "text"; readonly text: string }[]>(),
   }),
-  depends: { ask, aside, giveAll, tellStory, closeCalls },
+  depends: { ask, giveAll, shorten, tellStory, closeCalls },
   run: async function* (
-    { ask, aside, giveAll, tellStory, closeCalls },
+    { ask, giveAll, shorten, tellStory, closeCalls },
     { input: { story, kit, words } },
   ): AsyncGenerator<Word, Over> {
     await closeCalls.run({ input: { story } });
-    await tellStory.run({ input: { story, message: { role: "user", content: words } } });
+    yield* shorten.run({ input: { story, kit } });
+    await tellStory.run({ input: { story, line: { role: "user", content: [...words] } } });
     for (;;) {
-      const answer = yield* ask.run({ input: { story, kit } });
-      yield* aside.run({ input: { answer } });
-      const { content, stop_reason: why } = answer;
-      if (why === "refusal") return "refusal";
+      const { system, messages } = story;
+      const answer = yield* ask.run({
+        input: { system, messages, tools: kit.tools, works: true },
+      });
+      const { uses, why, tokens } = answer;
+      yield { kind: "size", tokens };
+      if (why === "content-filter") return "refusal";
 
-      const uses = content.filter((block) => block.type === "tool_use");
       // A call that was cut in the middle must not run, so the session forgets such an answer.
-      const isCut = why === "max_tokens" || why === "model_context_window_exceeded";
+      const isCut = why === "length";
       if (isCut && uses.length) return "max_tokens";
 
-      await tellStory.run({ input: { story, message: { role: "assistant", content } } });
+      for (const line of answer.messages) await tellStory.run({ input: { story, line } });
+      await tellStory.run({ input: { story, line: { tokens } } });
       if (isCut) return "max_tokens";
-      if (why !== "tool_use") return "end_turn";
+      if (!uses.length) return "end_turn";
 
       yield* giveAll.run({ input: { story, kit, uses } });
+      yield* shorten.run({ input: { story, kit } });
     }
   },
 });

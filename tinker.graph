@@ -1,12 +1,14 @@
 # tinker.graph 6
+accounts.change exits{bad agent,no proxy,saved} faults{} reads{} writes{} calls{accounts.readKey,accounts.write} uses{} needs{await} tables{} tree{if accounts.readKey || if accounts.write} own{3} depth{2} reach{8} weight{16}
 accounts.enterPlan exits{bad name,not in,saved} faults{?} reads{} writes{} calls{?,accounts.put} uses{} needs{await,node,random,signal,tag:?} tables{} tree{if ? if(accounts.put)} own{2} depth{3} reach{2} weight{7}
 accounts.fileOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if &&} own{2} depth{1} reach{0} weight{2}
 accounts.isFolder exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,node} tables{} tree{.catch ??} own{0} depth{1} reach{0} weight{0}
 accounts.put exits{value} faults{} reads{} writes{} calls{accounts.isFolder} uses{} needs{await,node} tables{} tree{.map(accounts.isFolder) if} own{1} depth{2} reach{1} weight{2}
 accounts.read exits{chatgpt,gate,key,plan,proxy} faults{?} reads{} writes{} calls{?,accounts.isFolder,accounts.readKey} uses{} needs{await,tag:?} tables{} tree{accounts.isFolder if(? if) accounts.readKey} own{3} depth{2} reach{6} weight{15}
 accounts.readKey exits{gate,key,plan,proxy} faults{?} reads{} writes{} calls{seal.readClosed,slot:accounts.far} uses{} needs{await} tables{} tree{seal.readClosed if(?: if) if ?: ?:} own{8} depth{2} reach{4} weight{11}
-accounts.save exits{bad name,bad token,saved} faults{} reads{} writes{} calls{accounts.fileOf,accounts.put,seal.writeClosed} uses{} needs{await,node,random} tables{} tree{if accounts.fileOf if seal.writeClosed accounts.put} own{2} depth{2} reach{5} weight{6}
+accounts.save exits{bad name,bad token,saved} faults{} reads{} writes{} calls{accounts.fileOf,accounts.write} uses{} needs{await} tables{} tree{if accounts.fileOf if accounts.write} own{2} depth{2} reach{6} weight{6}
 accounts.works exits{value} faults{} reads{} writes{} calls{accounts.read} uses{} needs{await} tables{} tree{.map(accounts.read) .flatMap(?:) .filter} own{2} depth{3} reach{7} weight{35}
+accounts.write exits{value} faults{} reads{} writes{} calls{accounts.put,seal.writeClosed} uses{} needs{await,node,random} tables{} tree{seal.writeClosed accounts.put} own{0} depth{2} reach{4} weight{2}
 acp.allow exits{value} faults{} reads{} writes{} calls{} uses{} needs{@agentclientprotocol/sdk} tables{} tree{??(.find .find) if} own{1} depth{1} reach{0} weight{1}
 acp.callOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{@agentclientprotocol/sdk} tables{} tree{?? ?: ?:(??) ?? ||} own{3} depth{1} reach{0} weight{3}
 acp.commonOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{@agentclientprotocol/sdk} tables{} tree{&&} own{1} depth{0} reach{0} weight{1}
@@ -738,40 +740,41 @@ linkPacks.read exits{value} faults{} reads{} writes{} calls{linkPacks.call} uses
 linkPacks.write exits{value} faults{} reads{} writes{} calls{linkPacks.call} uses{} needs{await} tables{} tree{linkPacks.call} own{0} depth{1} reach{1} weight{2}
 linkSecrets.send exits{ask,got} faults{} reads{} writes{} calls{frames.unpacked} uses{} needs{await,given} tables{} tree{|| if frames.unpacked if} own{3} depth{3} reach{1} weight{21}
 loop.again exits{value} faults{} reads{} writes{} calls{} uses{loop.shell} needs{await,given} tables{} tree{} own{0} depth{0} reach{0} weight{0}
-loop.answer exits{value} faults{} reads{} writes{} calls{loop.play} uses{loop.sessions} needs{@agentclientprotocol/sdk,await,page} tables{} tree{if loop.play if if && ?: ||} own{6} depth{7} reach{24} weight{233}
-loop.aside exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? ?? .some ?:} own{1} depth{1} reach{0} weight{1}
-loop.ask exits{value} faults{} reads{} writes{} calls{loop.wordsOf} uses{loop.client} needs{@anthropic-ai/sdk,await,signal} tables{} tree{for(if loop.wordsOf)} own{3} depth{2} reach{1} weight{11}
+loop.answer exits{value} faults{} reads{} writes{} calls{loop.play} uses{loop.sessions} needs{@agentclientprotocol/sdk,await,page} tables{} tree{if loop.play if if && ?: ||} own{6} depth{7} reach{26} weight{250}
+loop.ask exits{value} faults{} reads{} writes{} calls{loop.hear,loop.wordsOf} uses{loop.mind} needs{ai,await,page,random,signal} tables{} tree{?: fn for(loop.hear loop.wordsOf) .filter ??} own{2} depth{2} reach{2} weight{19}
 loop.bash exits{value} faults{} reads{} writes{} calls{loop.begin,loop.wordsIn} uses{loop.shell} needs{await,bun,given,node,page,signal} tables{} tree{loop.begin setTimeout fn || if loop.wordsIn ?? ||} own{3} depth{2} reach{2} weight{8}
 loop.begin exits{value} faults{} reads{} writes{} calls{} uses{} needs{given,node} tables{} tree{if .on .on .on(if)} own{3} depth{2} reach{0} weight{3}
 loop.callFar exits{value} faults{} reads{} writes{} calls{} uses{} needs{@modelcontextprotocol/client,@modelcontextprotocol/core,await,signal} tables{} tree{.flatMap(?:) ||} own{3} depth{2} reach{0} weight{3}
-loop.closeCalls exits{value} faults{} reads{} writes{} calls{loop.tellStory} uses{} needs{@anthropic-ai/sdk,await} tables{} tree{|| if .flatMap(?:) if loop.tellStory} own{5} depth{2} reach{1} weight{5}
+loop.closeCalls exits{value} faults{} reads{} writes{} calls{loop.tellStory} uses{} needs{@ai-sdk/provider-utils,await} tables{} tree{|| if .flatMap(if) if loop.tellStory} own{5} depth{2} reach{2} weight{11}
 loop.contentOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:(??)} own{1} depth{1} reach{0} weight{1}
-loop.doUse exits{value} faults{} reads{} writes{} calls{loop.again,loop.bash,loop.callFar,loop.edit,loop.readUse} uses{} needs{@anthropic-ai/sdk,await} tables{} tree{loop.readUse switch(case(?:(loop.again loop.bash)) case(loop.edit) case(if loop.callFar))} own{5} depth{5} reach{10} weight{81}
+loop.doUse exits{value} faults{} reads{} writes{} calls{loop.again,loop.bash,loop.callFar,loop.edit,loop.readUse} uses{} needs{await} tables{} tree{loop.readUse switch(case(?:(loop.again loop.bash)) case(loop.edit) case(if loop.callFar))} own{5} depth{5} reach{10} weight{81}
 loop.edit exits{value} faults{} reads{} writes{} calls{loop.insert,loop.replace,loop.view} uses{} needs{await,node} tables{} tree{switch(case(loop.view) case case(loop.replace) case(loop.insert))} own{1} depth{4} reach{3} weight{27}
-loop.giveAll exits{value} faults{} reads{} writes{} calls{loop.giveUse,loop.showUse,loop.tellStory} uses{} needs{@anthropic-ai/sdk,await} tables{} tree{for(loop.showUse loop.giveUse) loop.tellStory} own{1} depth{6} reach{14} weight{131}
+loop.giveAll exits{value} faults{} reads{} writes{} calls{loop.giveUse,loop.showUse,loop.tellStory} uses{} needs{await} tables{} tree{for(loop.showUse loop.giveUse ?:) loop.tellStory} own{3} depth{6} reach{15} weight{139}
 loop.giveUse exits{value} faults{} reads{} writes{} calls{loop.doUse} uses{} needs{await} tables{} tree{loop.doUse if && ?: ||} own{4} depth{5} reach{11} weight{85}
-loop.heardIn exits{value} faults{} reads{} writes{} calls{} uses{} needs{@anthropic-ai/sdk} tables{} tree{.flatMap(|| if .flatMap(?:))} own{6} depth{3} reach{0} weight{6}
+loop.hear exits{value} faults{} reads{} writes{} calls{} uses{} needs{ai} tables{} tree{if if if} own{3} depth{1} reach{0} weight{3}
 loop.insert exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,node} tables{} tree{|| if ?:} own{3} depth{1} reach{0} weight{3}
 loop.makeStory exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,node,random} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 loop.open exits{value} faults{} reads{} writes{} calls{loop.openKit,loop.optionsOf,loop.serversOf} uses{loop.sessions} needs{await} tables{} tree{loop.serversOf loop.openKit loop.optionsOf} own{0} depth{3} reach{3} weight{8}
-loop.openKit exits{value} faults{} reads{} writes{} calls{} uses{} needs{@modelcontextprotocol/client,@modelcontextprotocol/core,await} tables{} tree{.map for(if .map for(??)) fn(.map(.catch))} own{5} depth{3} reach{0} weight{5}
-loop.openStory exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,node} tables{} tree{.catch if if .map} own{2} depth{1} reach{0} weight{2}
+loop.openKit exits{value} faults{} reads{} writes{} calls{} uses{loop.mind} needs{@ai-sdk/provider-utils,@modelcontextprotocol/client,@modelcontextprotocol/core,await} tables{} tree{.map for(if .map for(??)) fn(.map(.catch))} own{5} depth{3} reach{0} weight{5}
+loop.openStory exits{value} faults{} reads{} writes{} calls{loop.takeLine} uses{} needs{await,node} tables{} tree{.catch if if if for(loop.takeLine)} own{4} depth{3} reach{1} weight{15}
 loop.optionsOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
-loop.play exits{value} faults{} reads{} writes{} calls{loop.textOf,loop.turn,loop.updateOf} uses{} needs{await,given} tables{} tree{loop.textOf loop.turn for(if loop.updateOf)} own{3} depth{7} reach{23} weight{227}
-loop.readUse exits{bash,edit,other} faults{} reads{} writes{} calls{} uses{} needs{@anthropic-ai/sdk} tables{} tree{if(?:) if} own{4} depth{2} reach{0} weight{4}
+loop.play exits{value} faults{} reads{} writes{} calls{loop.textOf,loop.turn,loop.updateOf} uses{} needs{await,given} tables{} tree{loop.textOf loop.turn for(if loop.updateOf)} own{3} depth{7} reach{25} weight{244}
+loop.readUse exits{bash,edit,other} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if(?:) if} own{4} depth{2} reach{0} weight{4}
 loop.replace exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,node} tables{} tree{?: if(?:)} own{4} depth{2} reach{0} weight{4}
 loop.rules exits{value} faults{} reads{} writes{} calls{loop.skills} uses{} needs{@agentclientprotocol/sdk,await,node} tables{} tree{?? .flatMap(?:) .map(.catch) .flatMap(?:) loop.skills} own{4} depth{3} reach{1} weight{12}
 loop.serversOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{@agentclientprotocol/sdk} tables{} tree{.flatMap(&& ?:)} own{3} depth{2} reach{0} weight{3}
-loop.showUse exits{edit,execute,other,read} faults{} reads{} writes{} calls{loop.readUse} uses{} needs{@anthropic-ai/sdk} tables{} tree{loop.readUse if if(??) if ?:} own{4} depth{2} reach{1} weight{8}
+loop.shorten exits{value} faults{} reads{} writes{} calls{loop.ask,loop.tellStory} uses{} needs{await} tables{} tree{|| if loop.ask while(if) || if loop.tellStory} own{7} depth{2} reach{5} weight{32}
+loop.showUse exits{edit,execute,other,read} faults{} reads{} writes{} calls{loop.readUse} uses{} needs{} tables{} tree{loop.readUse if if(??) if ?:} own{4} depth{2} reach{1} weight{8}
 loop.skills exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,node} tables{} tree{for(.catch for(.catch &&(.some) if)) ?:} own{8} depth{3} reach{0} weight{8}
-loop.speak exits{value} faults{} reads{} writes{} calls{loop.answer,loop.heardIn,loop.makeStory,loop.open,loop.openStory,loop.rules} uses{loop.sessions} needs{@agentclientprotocol/sdk,await} tables{} tree{.onRequest .onRequest(loop.rules loop.makeStory loop.open) .onRequest(loop.openStory if loop.heardIn for loop.open) .onRequest(fn loop.answer) .onNotification} own{4} depth{8} reach{34} weight{366}
-loop.tellStory exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,node} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+loop.speak exits{value} faults{} reads{} writes{} calls{loop.answer,loop.makeStory,loop.open,loop.openStory,loop.rules} uses{loop.sessions} needs{@agentclientprotocol/sdk,await} tables{} tree{.onRequest .onRequest(loop.rules loop.makeStory loop.open) .onRequest(loop.openStory if for loop.open) .onRequest(fn loop.answer) .onNotification} own{4} depth{8} reach{35} weight{393}
+loop.takeLine exits{value} faults{} reads{} writes{} calls{} uses{} needs{@ai-sdk/provider-utils} tables{} tree{if if || if .flatMap(?:)} own{6} depth{2} reach{0} weight{6}
+loop.tellStory exits{value} faults{} reads{} writes{} calls{loop.takeLine} uses{} needs{await,node} tables{} tree{loop.takeLine} own{0} depth{2} reach{1} weight{6}
 loop.textOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{@agentclientprotocol/sdk} tables{} tree{.flatMap(?:)} own{2} depth{2} reach{0} weight{2}
-loop.turn exits{value} faults{} reads{} writes{} calls{loop.aside,loop.ask,loop.closeCalls,loop.giveAll,loop.tellStory} uses{} needs{@anthropic-ai/sdk,await} tables{} tree{loop.closeCalls loop.tellStory for(loop.ask loop.aside if .filter || && if loop.tellStory if if loop.giveAll)} own{11} depth{7} reach{19} weight{211}
-loop.updateOf exits{value} faults{} reads{} writes{} calls{loop.contentOf} uses{} needs{@anthropic-ai/sdk} tables{} tree{switch(case case case case(?: loop.contentOf) case case)} own{3} depth{2} reach{1} weight{6}
+loop.turn exits{value} faults{} reads{} writes{} calls{loop.ask,loop.closeCalls,loop.giveAll,loop.shorten,loop.tellStory} uses{} needs{await} tables{} tree{loop.closeCalls loop.shorten loop.tellStory for(loop.ask if && if for(loop.tellStory) loop.tellStory if if loop.giveAll loop.shorten)} own{12} depth{7} reach{21} weight{226}
+loop.updateOf exits{value} faults{} reads{} writes{} calls{loop.contentOf} uses{} needs{} tables{} tree{?: switch(case case case case(?: loop.contentOf) case case)} own{4} depth{2} reach{1} weight{7}
 loop.view exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,node} tables{} tree{if(.map(?:) ||) ?? ?: .map ?:} own{7} depth{3} reach{0} weight{7}
 loop.wordsIn exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,node} tables{} tree{.catch if if} own{2} depth{1} reach{0} weight{2}
-loop.wordsOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{@anthropic-ai/sdk} tables{} tree{if if && ?:} own{4} depth{1} reach{0} weight{4}
+loop.wordsOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{ai} tables{} tree{&& if && if && ?:} own{6} depth{1} reach{0} weight{6}
 mediator.act exits{value} faults{} reads{} writes{} calls{mediator.callTool,mediator.ruleOf} uses{} needs{await} tables{} tree{if mediator.ruleOf if mediator.callTool if .map(?:) ?:} own{6} depth{2} reach{5} weight{19}
 mediator.callTool exits{no,result} faults{?} reads{} writes{} calls{mediator.connect,slot:records.used} uses{} needs{@modelcontextprotocol/client,await,page,signal} tables{} tree{slot:records.used mediator.connect if(&&) catch(if)} own{5} depth{2} reach{3} weight{10}
 mediator.connect exits{value} faults{?} reads{} writes{} calls{slot:mediator.key} uses{} needs{@modelcontextprotocol/client,await,given} tables{} tree{?? slot:mediator.key fn ?: catch(.some(||) ?:)} own{5} depth{2} reach{1} weight{5}
@@ -1508,7 +1511,7 @@ view src/term/thread.tsx#Lines reads{?} runs{}
 view src/term/thread.tsx#Menu reads{?} runs{seat.act}
 view src/term/thread.tsx#Story reads{?} runs{}
 view src/term/thread.tsx#Thread reads{?} runs{}
-capsule accounts exports{enter=accounts.enterPlan,read=accounts.read,save=accounts.save,works=accounts.works} governs{} config{close,dir,enter,far,open,pass} hooks{}
+capsule accounts exports{change=accounts.change,enter=accounts.enterPlan,read=accounts.read,save=accounts.save,works=accounts.works} governs{} config{close,dir,enter,far,open,pass} hooks{}
 capsule acp exports{work=acp.work} governs{} config{box,find,listen,load} hooks{}
 capsule acts exports{all=acts.all,drop=acts.drop,note=acts.note,sweep=acts.sweep} governs{} config{objects,temp} hooks{start}
 capsule agree exports{check=agree.check,key=agree.key,mustBeOpen=agree.mustBeOpen} governs{} config{book} hooks{}
@@ -1556,7 +1559,7 @@ capsule linkKeys exports{read=linkKeys.read} governs{} config{key,url,wire} hook
 capsule linkPacks exports{done=linkPacks.done,find=linkPacks.find,read=linkPacks.read,write=linkPacks.write} governs{} config{key,url,wire} hooks{}
 capsule linkSecrets exports{send=linkSecrets.send} governs{} config{key,url,wire} hooks{}
 capsule lock exports{} governs{} config{file} hooks{start}
-capsule loop exports{speak=loop.speak} governs{} config{dir,model,patience,provider,version,wire,work} hooks{}
+capsule loop exports{speak=loop.speak} governs{} config{context,dir,model,patience,provider,version,wire,work} hooks{}
 capsule mediator exports{act=mediator.act,list=mediator.list,look=mediator.look,offer=mediator.offer,use=mediator.use} governs{} config{key,servers,used,wire} hooks{}
 capsule memory exports{again=memory.again,limits=memory.limits,list=memory.list,live=memory.live,queue=memory.queue,threads=memory.threads,timers=memory.timers} governs{} config{yard} hooks{}
 capsule messages exports{here=messages.here,hush=messages.hush,key=messages.key,want=messages.want} governs{} config{alarms,book,find,limits,live,phones,read,server,state,url,wire} hooks{start}
@@ -1669,4 +1672,4 @@ copy .flatMap(||(past.wordsOf)) host.past tools.callRead
 outside . files{1} lines{37}
 outside docs files{10} lines{737}
 outside model files{16} lines{2388}
-outside tests files{85} lines{19380}
+outside tests files{85} lines{19693}

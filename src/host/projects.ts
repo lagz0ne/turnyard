@@ -54,7 +54,7 @@ export const settingsShape = z.strictObject({
   /** The limits of an account on this machine, or at the gate that has its key. */
   accounts: z._default(z.record(z.string(), accountShape), {}),
   /** The agents that you bring to this machine. */
-  agents: z._default(guestsShape, { yours: {}, named: {} }),
+  agents: z._default(guestsShape, { yours: {}, loops: {}, named: {} }),
   /** The MCP servers of other people. Only the server reads this. */
   servers: z._default(serversShape, {}),
   /** The addresses that hear about threads, such as "https://ci.example.com". */

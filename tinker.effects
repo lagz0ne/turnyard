@@ -1,4 +1,7 @@
 # tinker.effects 1
+accounts.change bad agent writes{}
+accounts.change no proxy writes{}
+accounts.change saved writes{}
 accounts.enterPlan bad name writes{}
 accounts.enterPlan not in writes{}
 accounts.enterPlan saved writes{}
@@ -18,6 +21,7 @@ accounts.save bad name writes{}
 accounts.save bad token writes{}
 accounts.save saved writes{}
 accounts.works value writes{}
+accounts.write value writes{}
 acp.allow value writes{}
 acp.callOf value writes{}
 acp.commonOf value writes{}
@@ -842,7 +846,6 @@ linkSecrets.send ask writes{}
 linkSecrets.send got writes{}
 loop.again value writes{}
 loop.answer value writes{}
-loop.aside value writes{}
 loop.ask value writes{}
 loop.bash value writes{}
 loop.begin value writes{}
@@ -853,7 +856,7 @@ loop.doUse value writes{}
 loop.edit value writes{}
 loop.giveAll value writes{}
 loop.giveUse value writes{}
-loop.heardIn value writes{}
+loop.hear value writes{}
 loop.insert value writes{}
 loop.makeStory value writes{}
 loop.open value writes{}
@@ -867,12 +870,14 @@ loop.readUse other writes{}
 loop.replace value writes{}
 loop.rules value writes{}
 loop.serversOf value writes{}
+loop.shorten value writes{}
 loop.showUse edit writes{}
 loop.showUse execute writes{}
 loop.showUse other writes{}
 loop.showUse read writes{}
 loop.skills value writes{}
 loop.speak value writes{}
+loop.takeLine value writes{}
 loop.tellStory value writes{}
 loop.textOf value writes{}
 loop.turn value writes{}
