@@ -22,7 +22,7 @@ import {
   projects,
 } from "./papers";
 import { type Pin, pinShape, type Preset, type Rights, type Seat } from "./shapes";
-import { NEWEST, STARTERS, startersOf } from "./starters";
+import { SINCE, STARTERS, startersOf } from "./starters";
 
 // The presets of all servers. Each version is a paper of its own, and it never changes.
 
@@ -184,7 +184,7 @@ const seatOf = operation({
     const one = Object.hasOwn(roles, name) ? roles[name] : undefined;
     if (!one) return undefined;
 
-    const { files, tools, delegate, agent, screens } = one;
+    const { files, tools, delegate, agent, screens, secrets } = one;
     const { preset, version, epoch, instructions } = pin;
     const rights: Rights = {
       preset,
@@ -199,6 +199,7 @@ const seatOf = operation({
       maxDepth,
       memory: banksOf.run({ input: { role: one, memory } }),
       screens,
+      secrets,
     };
     return { role: rights, ...agentOf.run({ input: { name: agent } }) };
   },
@@ -323,7 +324,7 @@ const isAway = operation({
   label: "presets.isAway",
   input: z.object({ name: z.string(), had: z.custom<Index>() }),
   run: (_, { input: { name, had } }) =>
-    had.begun === true && (name !== NEWEST || (had.starters ?? 1) >= STARTERS),
+    had.begun === true && (had.starters ?? 1) >= (SINCE.get(name) ?? 1),
 });
 
 const bring = operation({

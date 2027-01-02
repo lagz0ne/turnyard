@@ -5,6 +5,7 @@ import { ScopeProvider } from "@tinkered/react";
 import { createRoot } from "react-dom/client";
 
 import { page } from "@/page";
+import { chest } from "@/page/chest";
 import { hand } from "@/page/hand";
 import { rack } from "@/page/rack";
 import { screens as sheets } from "@/page/screens";
@@ -26,6 +27,7 @@ const scope = await createScope({
     yard,
     rack,
     sheets,
+    chest,
     hand({
       shelf: localStorage,
       paste: navigator.clipboard,

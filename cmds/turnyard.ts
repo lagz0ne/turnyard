@@ -7,6 +7,7 @@ import { createScope } from "@tinkered/core";
 import { version } from "root/package.json";
 
 import { cli } from "@/surfaces/cli";
+import { paste } from "@/surfaces/paste";
 
 import { envShape } from "./env";
 
@@ -45,9 +46,10 @@ else {
       stderr,
       terminal: process.stderr.isTTY,
       by: given.USER,
+      stdin: process.stdin,
     });
 
-    const scope = createScope({ signal, capsules: [line] });
+    const scope = createScope({ signal, capsules: [paste, line] });
     void scope.run(line.command, { input: { argv: [...args] }, signal }).then(
       (code) => exit(code),
       () => exit(1),

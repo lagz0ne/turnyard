@@ -7,6 +7,7 @@ import type { Offer, Used } from "@/mediator/shapes";
 import { countSlot, type Sums } from "@/numbers/shape";
 import type { Recall, Recalled } from "@/presets/shapes";
 import type { Wish, Wished } from "@/screens/shapes";
+import { mineSlot, sendSlot } from "@/secrets/shapes";
 import type { Row } from "@/stores/slots";
 import type { Fact } from "@/thread/crew";
 import type { Gone } from "@/thread/gone";
@@ -17,6 +18,7 @@ import { homeOf } from "@/thread/view";
 
 import { callBase, doneSlot, findSlot as packSlot, readSlot as pieceSlot, writeSlot } from "./base";
 import { asks, type Call, LONG, VERSION, VERSION_HEADER } from "./contract";
+import { callSecret } from "./secret";
 
 // The server's side of the link. Each call names its machine by its key, and never in words. A
 // machine reaches only the projects that name it, and writes only to the threads that it has.
@@ -359,6 +361,29 @@ const screen = operation({
   },
 });
 
+/** The thread, when this machine works on it. */
+const working = operation({
+  label: "link.working",
+  input: z.object({ host: z.string(), thread: z.string() }),
+  depends: { worksOn: worksOnSlot.required, state: stateSlot.required },
+  run: async ({ worksOn, state }, { input: { host, thread } }) => {
+    const here = await worksOn.run({ input: { host } });
+    return here.includes(thread) ? state.run({ input: { thread } }) : undefined;
+  },
+});
+
+/** What an agent there may know of the secrets. */
+const secrets = operation({
+  label: "link.callSecrets",
+  input: asked,
+  depends: { working, mine: mineSlot.required },
+  run: async ({ working, mine }, { input: { host, body } }) => {
+    const { thread } = asks.secrets.parse(body);
+    const who = await working.run({ input: { host, thread } });
+    return Response.json({ secrets: who ? await mine.run({ input: { who } }) : [] });
+  },
+});
+
 const use = operation({
   label: "link.callUse",
   input: asked,
@@ -388,6 +413,7 @@ const calls: Readonly<Record<Call, Op<Promise<Response>, Asked>>> = {
   later,
   recall,
   screen,
+  secrets,
   use,
 };
 
@@ -458,15 +484,19 @@ const refuse = operation({
   },
 });
 
+/** A call that is no JSON. `over`: the server closes, and a long one must end. */
+const wayShape = z.object({
+  host: z.string(),
+  request: z.instanceof(Request),
+  project: z.string(),
+  rest: z.array(z.string()),
+  over: z.instanceof(AbortSignal),
+});
+
 /** Git for one project. */
 const callGit = operation({
   label: "link.callGit",
-  input: z.object({
-    host: z.string(),
-    request: z.instanceof(Request),
-    project: z.string(),
-    rest: z.array(z.string()),
-  }),
+  input: wayShape,
   depends: { maySee, git: gitSlot.required, no },
   run: async ({ maySee, git, no }, { input: { host, request, project, rest } }) => {
     const may = maySee.run({ input: { host, project } });
@@ -478,23 +508,32 @@ const callGit = operation({
 /** A packed base of one project. */
 const callPack = operation({
   label: "link.callPack",
-  input: z.object({
-    host: z.string(),
-    request: z.instanceof(Request),
-    project: z.string(),
-    rest: z.array(z.string()),
-  }),
+  input: wayShape,
   depends: { maySee, callBase, no },
-  run: ({ maySee, callBase, no }, { input: { host, ...input } }) =>
+  run: async ({ maySee, callBase, no }, { input: { host, ...input } }) =>
     maySee.run({ input: { host, project: input.project } })
       ? callBase.run({ input })
       : no.run({ input: { status: 404, why: "There is no such base." } }),
+});
+
+/** A request with a secret in it. `project`: here it is the thread. */
+const callOut = operation({
+  label: "link.callOut",
+  input: wayShape,
+  depends: { working, callSecret, no },
+  run: async (deps, { input: { host, request, project: thread, over } }) => {
+    const who = await deps.working.run({ input: { host, thread } });
+    if (who) return deps.callSecret.run({ input: { request, who, over } });
+    const why = "This machine does not work on this thread.";
+    return deps.no.run({ input: { status: 403, why } });
+  },
 });
 
 /** The calls that are no JSON. */
 const ways = new Map([
   ["git", callGit],
   ["base", callPack],
+  ["secret", callOut],
 ]);
 
 /** A new machine with its code. */
@@ -514,6 +553,9 @@ const callJoin = operation({
 
 /** The saves of a machine come as one body. Nothing of it is read before the machine is known. */
 const LARGE = 4 * 1024 ** 3;
+
+/** A server that closes lets a request with a secret go on for this time. */
+const LAST = 3000;
 
 export const linkServer = capsule({
   label: "link",
@@ -547,6 +589,9 @@ export const linkServer = capsule({
     later: laterSlot.required,
     recall: recallSlot.required,
     screen: screenSlot.required,
+    /** The secrets of a thread, and who sends a request with one. */
+    secrets: mineSlot.required,
+    send: sendSlot.required,
     use: useSlot.required,
     git: gitSlot.required,
     /** The packed bases. */
@@ -558,6 +603,9 @@ export const linkServer = capsule({
   hooks: {
     async start({ config, next, closing, log }): Promise<Handler> {
       await next();
+
+      const over = new AbortController();
+      closing.addEventListener("abort", () => setTimeout(() => over.abort(), LAST), { once: true });
 
       const answerTo = async (request: Request, scope: Scope.Handle, parts: readonly string[]) => {
         const say = (status: number, why: string) => scope.run(no, { input: { status, why } });
@@ -574,7 +622,7 @@ export const linkServer = capsule({
         const host = await scope.run(config.known, { input: { header } });
         if (host === undefined) return say(401, "The server does not know this machine.");
         if (!isKnown) return scope.run(refuse, { input: { host, version } });
-        const at = { host, request, project, rest };
+        const at = { host, request, project, rest, over: over.signal };
         const large = ways.get(name);
         if (large) return scope.run(large, { input: at });
 

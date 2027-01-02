@@ -276,6 +276,8 @@ type Program = {
   readonly tell: (task: Task, around?: { before?: string; after?: string }) => Promise<void>;
   /** Words of ours. They have a name too, so that we hear when it reads them. */
   readonly say: (text: string, word: Word) => Promise<void>;
+  /** From then on its container ends, and the program with it. */
+  readonly until: AbortSignal;
 };
 
 const start = operation({
@@ -321,6 +323,7 @@ const start = operation({
         await write(`${before}${text}${after}`, word);
       },
       say: write,
+      until,
     };
   },
 });
@@ -375,7 +378,11 @@ const listen = operation({
   input: z.object({ program: z.custom<Program>(), hearing: z.custom<Hearing>() }),
   depends: { hear, stopWorks },
   run: async ({ hear, stopWorks }, { input: { program, hearing }, clock }) => {
-    const next = program.messages.next();
+    const next = program.messages.next().catch((error: unknown) => {
+      // We ended it. So it has no more words, and that is no fault.
+      if (program.until.aborted) return { done: true, value: undefined } as const;
+      throw error;
+    });
     const { end, limit } = hearing;
     const quiet = new AbortController();
     const late = end

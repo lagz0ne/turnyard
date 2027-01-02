@@ -215,7 +215,13 @@ const threadOf = operation({
 const send = operation({
   label: "hand.send",
   /** `isNew`: these words start a new thread, also when they have a name. */
-  input: z.object({ for: z.string(), start: startShape, isNew: z.optional(z.boolean()) }),
+  input: z.object({
+    for: z.string(),
+    start: startShape,
+    isNew: z.optional(z.boolean()),
+    /** You saw that there is a key in these words, and want to send them. */
+    anyway: z.optional(z.boolean()),
+  }),
   depends: { drafts, change, clear, threadOf, sentOf, call: api["thread.send"] },
   run: async (
     { drafts, change, clear, threadOf, sentOf, call },
@@ -230,7 +236,7 @@ const send = operation({
     const thread = threadOf.run({ input: { ...input, text, id } });
 
     const sent = await sentOf.run({ input: { draft, thread, id, start: input.start } });
-    const got = await call.run({ input: sent });
+    const got = await call.run({ input: { ...sent, anyway: input.anyway } });
     if (got.kind === "done") clear.run({ input: { for: input.for } });
     return { ...got, thread };
   },

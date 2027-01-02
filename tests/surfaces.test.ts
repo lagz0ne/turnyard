@@ -480,3 +480,52 @@ test("a page that comes back goes on after its last line, and a quiet line stays
     setTimeout(() => clearInterval(timer), 500);
   });
 });
+
+test("you keep a secret from a pipe, and nobody shows its text again", async () => {
+  const { ask, line, records } = await house();
+  expect((await line(["secrets"])).out).toBe("No secrets yet.\n");
+
+  const places = ["--host", "api.shop.test", "--project", "home"];
+  const pipe = "a real key 4711\n";
+  const keep = await line(["secret", "SHOP_KEY", ...places], { pipe });
+  expect(keep).toMatchObject({ code: 0, out: "SHOP_KEY is kept, for api.shop.test.\n" });
+  expect((await line(["secrets"])).out).toBe("SHOP_KEY\n    for api.shop.test, in home\n");
+
+  const more = ["secret", "SHOP_KEY", "--keep", "--host", "pay.shop.test"];
+  expect((await line(more)).out).toBe("SHOP_KEY is changed, for pay.shop.test.\n");
+  const { out } = await line(["secrets", "--json"]);
+  expect(JSON.parse(out).secrets).toMatchObject([{ hosts: ["pay.shop.test"], by: "ann" }]);
+  expect(out + JSON.stringify(await records())).not.toContain("4711");
+
+  const wrong = await line(["secret", "shop", ...places], { pipe });
+  expect(wrong).toMatchObject({ code: 1, note: expect.stringContaining("only big letters") });
+  expect((await ask("PUT", "/secrets/SHOP_KEY", "[]")).status).toBe(400);
+
+  const close = ["secret", "SHOP_KEY", "--close"];
+  expect((await line(close)).out).toBe("Each yes for SHOP_KEY is over.\n");
+  expect((await line(["secret", "SHOP_KEY", "--remove"])).out).toContain("SHOP_KEY is gone.");
+  for (const last of ["--close", "--remove"]) {
+    expect((await line(["secret", "SHOP_KEY", last])).code).toBe(1);
+  }
+});
+
+test("a task, an answer and a change with a key in them stop, until you say anyway", async () => {
+  const { ask, line } = await house();
+  // Made up, in the form of GitHub.
+  const text = `say ghp_${"aB3d".repeat(9)}`;
+  const stops = { code: 1, note: expect.stringContaining("a token of GitHub") };
+
+  const held = await line(["send", "a", text]);
+  expect(held).toMatchObject(stops);
+  expect(held.note).toContain("--anyway");
+  expect((await line(["list"])).out).not.toContain("ghp_");
+  expect((await line(["send", "a", text, "--anyway", "--wait"])).code).toBe(0);
+
+  const got = await ask("POST", "/threads/b/tasks", JSON.stringify({ text }));
+  expect(got.status).toBe(422);
+  expect(await got.json()).toEqual({ isKey: true, why: expect.stringContaining("not sent") });
+
+  await line(["send", "b", "ask Which?; say Bye", "--wait"]);
+  expect(await line(["answer", "b", text])).toMatchObject(stops);
+  expect((await line(["answer", "b", text, "--anyway", "--wait"])).code).toBe(0);
+});

@@ -7,6 +7,7 @@ import { z } from "zod/mini";
 import { JOINT, type Offer, type Used } from "@/mediator/shapes";
 import { deliveryShape, type Recall, type Recalled, type Rights } from "@/presets/shapes";
 import { type Wish, type Wished, wishShape } from "@/screens/shapes";
+import { hostShape, mineSlot, nameShape, NEW } from "@/secrets/shapes";
 import type { Row } from "@/stores/slots";
 import {
   type Call,
@@ -100,6 +101,8 @@ const WHICH = {
 const MEMORY = ["remember", "recall"];
 const CHANGES = "change-screen";
 const SCREENS = ["screens", CHANGES];
+const ASKS = "new-secret";
+const SECRETS = ["secrets", ASKS];
 
 /** What its preset says about one role. */
 const describeRole = operation({
@@ -383,6 +386,54 @@ ${BLOCKS}`,
   },
 });
 
+/** What an agent reads about the two tools for passwords and keys. */
+const describeSecrets = operation({
+  label: "tools.describeSecrets",
+  input: z.custom<NonNullable<Rights["secrets"]>>(),
+  run: (_, { input: { use, approval, maxCalls } }) => {
+    const which = use.includes("any") ? "each one" : use.join(", ");
+    const yes =
+      approval === "required"
+        ? " The person must say yes one time for each thread: your first request asks by itself, and waits for the answer."
+        : "";
+    return [
+      {
+        name: "secrets",
+        description: `The passwords and keys that you can use, each with its name, its addresses and its stand-in. You never see the real text. Your programs find the stand-in in their environment, such as $SHOP_KEY. Use it as if it were the key: in a header, in the address or in the body of an HTTPS request. Turnyard puts the real text in on the way out, and only for the addresses of this secret. For all other addresses the stand-in opens nothing. You can use: ${which}.${yes} At most ${maxCalls} requests to these addresses for each start of you. It does not work for a database, SSH, or a request that you sign with the key. Never ask the person to write a key into this thread.`,
+        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      },
+      {
+        name: ASKS,
+        description:
+          "Asks the person for a password or a key that is not in `secrets` yet. They type it into a closed field, so nobody sees it here. You wait for that, and then you have its stand-in.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            name: {
+              type: "string",
+              description:
+                "Its name in your environment, such as SHOP_KEY: big letters, numbers and _.",
+            },
+            hosts: {
+              type: "array",
+              items: { type: "string" },
+              description:
+                "Only the addresses that need it, such as api.shop.example, with no https:// and no path.",
+            },
+            why: {
+              type: "string",
+              description:
+                "For the person: what you need it for, and where they find it. One or two short sentences.",
+            },
+          },
+          required: ["name", "hosts", "why"],
+          additionalProperties: false,
+        },
+      },
+    ];
+  },
+});
+
 const otherShape = z.object({
   name: z.string(),
   arguments: z._default(z.record(z.string(), z.unknown()), {}),
@@ -621,18 +672,66 @@ const callOther = operation({
   },
 });
 
-const NO_OTHERS = ["list", "read", "take", "later", ...MEMORY, ...SCREENS];
+/** The secrets that it can use now. */
+const callSecrets = operation({
+  label: "tools.callSecrets",
+  input: z.object({ thread: z.custom<Caller>() }),
+  depends: { mine: mineSlot.required, resultOf },
+  run: async ({ mine, resultOf }, { input: { thread } }) => {
+    const all = await mine.run({ input: { who: thread } });
+    const lines = all.map(({ name, hosts, standIn, isOpen }) => {
+      const open = isOpen ? "" : " The person did not say yes in this thread yet.";
+      return `- $${name}: ${standIn}, for ${hosts.join(", ")}.${open}`;
+    });
+    const text = lines.join("\n") || `There is none for you yet. Ask for one with \`${ASKS}\`.`;
+    return resultOf.run({ input: { text, good: true } });
+  },
+});
+
+const newShape = z.object({
+  name: nameShape,
+  hosts: z.array(hostShape).check(z.minLength(1)),
+  why: z.string().check(z.minLength(1)),
+});
+
+/** It asks the person for a new one. None: its run is over. */
+const callNewSecret = operation({
+  label: "tools.callNewSecret",
+  input: z.object({ args: z.unknown(), thread: z.custom<Caller>() }),
+  depends: { wish: wishSlot.required, resultOf },
+  run: async ({ wish, resultOf }, { input: { args, thread } }) => {
+    const no = (text: string) => resultOf.run({ input: { text, good: false } });
+    const asked = newShape.safeParse(args);
+    if (!asked.success) return no(z.prettifyError(asked.error));
+
+    const { name, hosts, why } = asked.data;
+    const use = thread.role?.secrets?.use ?? [];
+    if (!use.includes("any") && !use.includes(name)) {
+      return no(`Your preset lets you use only: ${use.join(", ")}.`);
+    }
+
+    const { id, project } = thread;
+    const data = JSON.stringify({ project, thread: id, hosts });
+    const told = await wish.run({
+      input: { thread: id, call: { name: NEW, input: name, note: why, data } },
+    });
+    return told && resultOf.run({ input: { text: told.text, good: told.end === "done" } });
+  },
+});
+
+const NO_OTHERS = ["list", "read", "take", "later", ...MEMORY, ...SCREENS, ...SECRETS];
 
 /** Does the preset of this role give it the tool, or the server? */
 const gives = operation({
   label: "tools.gives",
   input: z.object({ role: z.custom<Rights>(), name: z.string() }),
   run: (_, { input: { role, name } }) => {
-    const { tools, delegate, memory = {}, screens } = role;
+    const { tools, delegate, memory = {}, screens, secrets } = role;
     const banks = Object.values(memory);
     const rights = new Map<string, boolean>([
       ["delegate", delegate !== undefined],
       ...SCREENS.map((tool) => [tool, screens !== undefined] as const),
+      ...SECRETS.map((tool) => [tool, secrets !== undefined] as const),
       ["recall", banks.length > 0],
       ["remember", banks.some(({ may }) => may === "write")],
     ]);
@@ -686,11 +785,27 @@ const callOwn = operation({
   },
 });
 
+/** A tool that more than one right can give. None: its run is over. */
+const callMore = operation({
+  label: "tools.callMore",
+  input: z.object({ call: otherShape, params: z.unknown(), thread: z.custom<Caller>() }),
+  depends: { callOwn, callMemory, callScreens, callSecrets, callNewSecret },
+  run: (deps, { input: { call, params, thread } }) => {
+    const { name, arguments: args } = call;
+
+    if (SCREENS.includes(name)) return deps.callScreens.run({ input: { call, thread } });
+    if (MEMORY.includes(name)) return deps.callMemory.run({ input: { params, thread } });
+    if (name === ASKS) return deps.callNewSecret.run({ input: { args, thread } });
+    if (SECRETS.includes(name)) return deps.callSecrets.run({ input: { thread } });
+    return deps.callOwn.run({ input: { params, thread } });
+  },
+});
+
 /** The agent calls a tool. None: its run is over. */
 const callTool = operation({
   label: "tools.callTool",
   input: z.object({ params: z.unknown(), thread: z.custom<Caller>() }),
-  depends: { lacks, callOwn, callMemory, callScreens, callOther, resultOf },
+  depends: { lacks, callOwn, callMore, callOther, resultOf },
   run: async (deps, { input: { params, thread } }) => {
     const input = { params, thread };
     const call = otherShape.safeParse(params).data;
@@ -700,8 +815,7 @@ const callTool = operation({
     const why = deps.lacks.run({ input: { name, thread } });
     if (why) return deps.resultOf.run({ input: { text: why, good: false } });
     if (name.includes(JOINT)) return deps.callOther.run({ input: { call, thread } });
-    if (SCREENS.includes(name)) return deps.callScreens.run({ input: { call, thread } });
-    return MEMORY.includes(name) ? deps.callMemory.run({ input }) : deps.callOwn.run({ input });
+    return deps.callMore.run({ input: { call, ...input } });
   },
 });
 
@@ -717,17 +831,24 @@ const helloShape = z.object({ protocolVersion: z.string() });
 const ownOf = operation({
   label: "tools.ownOf",
   input: z.object({ thread: z.custom<Caller>() }),
-  depends: { asks: asksSlot.required, describeDelegate, describeMemory, describeScreens },
+  depends: {
+    asks: asksSlot.required,
+    describeDelegate,
+    describeMemory,
+    describeScreens,
+    describeSecrets,
+  },
   run: (deps, { input: { thread } }) => {
-    const { asks, describeDelegate, describeMemory, describeScreens } = deps;
+    const { asks, describeDelegate, describeMemory, describeScreens, describeSecrets } = deps;
     const { id, role, outside = false } = thread;
 
-    const { delegate: lines, memory, screens } = role ?? {};
+    const { delegate: lines, memory, screens, secrets } = role ?? {};
     const more = asks.run({ input: { thread: id } }) ? [ask] : [];
     return [
       ...(lines ? [describeDelegate.run({ input: { lines, outside } })] : []),
       ...(memory ? describeMemory.run({ input: memory }) : []),
       ...(screens ? describeScreens.run({ input: screens }) : []),
+      ...(secrets ? describeSecrets.run({ input: secrets }) : []),
       list,
       read,
       take,
@@ -821,6 +942,8 @@ export const tools = capsule({
     recall: recallSlot.required,
     /** The screens of Turnyard. */
     screen: screenSlot.required,
+    /** The secrets that it can use. */
+    mine: mineSlot.required,
     talk: talkSlot.required,
     use: useSlot.required,
   },

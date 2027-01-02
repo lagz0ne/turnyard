@@ -50,6 +50,19 @@ type Serve = Operation.Handle<
 /** Answers a call of the Git in a container. */
 const gitSlot = tag<Serve>({ label: "gate.git" });
 
+/** Does a thread have a secret for this address? */
+const hasSlot = tag<Operation.Handle<Promise<boolean>, { who?: Caller | undefined; host: string }>>(
+  { label: "gate.has" },
+);
+
+/** The way to such an address: a socket that puts the secret in. */
+const waySlot = tag<
+  Operation.Handle<Promise<string>, { pass: string; who: Caller; host: string; asks: boolean }>
+>({ label: "gate.way" });
+
+/** The ways of this pass end. */
+const shutSlot = tag<Operation.Handle<Promise<void>, { pass: string }>>({ label: "gate.shut" });
+
 /** Answers a call of our own tools. */
 const toolsSlot = tag<Serve>({ label: "gate.tools" });
 
@@ -62,6 +75,8 @@ type Run = {
 
 export type Grant = {
   readonly hosts: readonly string[];
+  /** Whose secrets its programs can use. None: nobody's. */
+  readonly who?: Caller | undefined;
   /** Whose run it is, and who pays. None: it gets only the listed addresses. */
   readonly run?: Run;
 };
@@ -69,7 +84,7 @@ export type Grant = {
 /** With all tokens of its run, and when its account has room again. */
 type Counted = Run & { readonly used: Used; resets: number };
 
-type Known = { readonly hosts: readonly string[]; readonly run?: Counted };
+type Known = Pick<Grant, "hosts" | "who"> & { readonly pass: string; readonly run?: Counted };
 
 type Passes = Map<string, Known>;
 
@@ -287,7 +302,26 @@ const hear = operation({
   },
 });
 
-/** Opens a way to a listed address. The gate cannot see what goes through. */
+/** Where a tunnel goes. None: nowhere. */
+const placeOf = operation({
+  label: "gate.placeOf",
+  input: z.object({ grant: z.custom<Known>(), host: z.string(), port: z.string() }),
+  depends: { has: hasSlot.required, way: waySlot.required },
+  run: async ({ has, way }, { input: { grant, host, port } }) => {
+    const { hosts, who, pass, run } = grant;
+    const name = port === "443" ? host : `${host}:${port}`;
+    const secret = await has.settle({ input: { who, host: name } });
+    if (who && secret.status === "success" && secret.value) {
+      const input = { pass, who, host: name, asks: run !== undefined };
+      return { path: await way.run({ input }) };
+    }
+    // When nobody can say if it has one, the stand-in goes out, and that opens nothing.
+    return hosts.includes(name) ? { host, port: Number(port) } : undefined;
+  },
+});
+
+/** Opens a way to a listed address. The gate cannot see what goes through, if it is not a way for a
+ * secret. */
 const tunnel = operation({
   label: "gate.tunnel",
   input: z.object({
@@ -296,18 +330,26 @@ const tunnel = operation({
     head: z.custom<Buffer>(),
     passes: z.custom<Passes>(),
   }),
-  depends: { grantOf },
-  run: ({ grantOf }, { input: { ask, socket, head, passes } }) => {
+  depends: { grantOf, placeOf },
+  run: async ({ grantOf, placeOf }, { input: { ask, socket, head, passes } }) => {
     socket.on("error", () => socket.destroy());
     const grant = grantOf.run({ input: { words: ask.headers["proxy-authorization"], passes } });
+    if (!grant) {
+      // Git says its pass only when somebody asks for it. It comes on a new line then.
+      const asks =
+        'Proxy-Authenticate: Basic realm="turnyard"\r\nContent-Length: 0\r\nConnection: close';
+      socket.end(`HTTP/1.1 407 Proxy Authentication Required\r\n${asks}\r\n\r\n`);
+      return;
+    }
+
     const [, host = "", port = ""] = /^([^:]+):(\d+)$/.exec(ask.url ?? "") ?? [];
-    const name = port === "443" ? host : `${host}:${port}`;
-    if (!grant?.hosts.includes(name)) {
+    const place = await placeOf.run({ input: { grant, host, port } });
+    if (!place) {
       socket.end("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n");
       return;
     }
 
-    const far = connect(Number(port), host, () => {
+    const far = connect(place, () => {
       socket.write("HTTP/1.1 200 OK\r\n\r\n");
       far.write(head);
       far.pipe(socket).pipe(far);
@@ -327,8 +369,8 @@ const door = resource({
       const heard = await hear.settle({ input: { ask, answer, passes } });
       if (heard.status === "failed") ask.destroy();
     });
-    server.on("connect", (ask: IncomingMessage, socket: Duplex, head: Buffer) => {
-      const opened = tunnel.settle({ input: { ask, socket, head, passes } });
+    server.on("connect", async (ask: IncomingMessage, socket: Duplex, head: Buffer) => {
+      const opened = await tunnel.settle({ input: { ask, socket, head, passes } });
       if (opened.status === "failed") socket.destroy();
     });
 
@@ -361,9 +403,9 @@ export type Pass = {
 /** A pass for one run. */
 const open = operation({
   label: "gate.open",
-  input: z.object({ grant: z.custom<Required<Grant>>() }),
-  depends: { passes: door, signIn: signInSlot.required },
-  run: async ({ passes, signIn }, { input: { grant }, random }): Promise<Pass> => {
+  input: z.object({ grant: z.custom<Grant & { readonly run: Run }>() }),
+  depends: { passes: door, signIn: signInSlot.required, shut: shutSlot.required },
+  run: async ({ passes, signIn, shut }, { input: { grant }, random }): Promise<Pass> => {
     // It has the form of a sign-in, so that an agent works as it does with one. A proxy takes what
     // an agent with a key sends, and makes of it what its own sign-in needs.
     const { kind: from } = await signIn.run({ input: { name: grant.run.account } });
@@ -371,14 +413,18 @@ const open = operation({
     const pass = `sk-ant-${kind === "key" ? "api03" : "oat01"}-pass-${random.uuid()}`;
     const used: Used = { fresh: 0, written: 0, cached: 0, out: 0, size: 0 };
     const run = { ...grant.run, used, resets: 0 };
-    passes.set(pass, { ...grant, run });
+    const { hosts } = grant;
+    passes.set(pass, { pass, hosts, who: run.thread, run });
 
     return {
       pass,
       kind,
       used: () => ({ ...used }),
       resets: () => run.resets,
-      end: () => void passes.delete(pass),
+      end: () => {
+        passes.delete(pass);
+        void shut.settle({ input: { pass } });
+      },
     };
   },
 });
@@ -386,15 +432,19 @@ const open = operation({
 /** A pass that gets only the listed addresses: no model, and no Git of ours. */
 const openWay = operation({
   label: "gate.openWay",
-  input: z.object({ hosts: z.array(z.string()) }),
-  depends: { passes: door },
+  input: z.object({ hosts: z.array(z.string()), who: z.optional(z.custom<Caller>()) }),
+  depends: { passes: door, shut: shutSlot.required },
   run: async (
-    { passes },
-    { input: { hosts }, random },
+    { passes, shut },
+    { input: { hosts, who }, random },
   ): Promise<Omit<Pass, "kind" | "used" | "resets">> => {
     const pass = random.uuid();
-    passes.set(pass, { hosts });
-    return { pass, end: () => void passes.delete(pass) };
+    passes.set(pass, { pass, hosts, who });
+    const end = () => {
+      passes.delete(pass);
+      void shut.settle({ input: { pass } });
+    };
+    return { pass, end };
   },
 });
 
@@ -410,6 +460,10 @@ export const gate = capsule({
     git: gitSlot.required,
     /** Our own tools for an agent. */
     tools: toolsSlot.required,
+    /** The ways to addresses that have a secret. */
+    has: hasSlot.required,
+    way: waySlot.required,
+    shut: shutSlot.required,
   },
   exports: { open, openWay },
 });

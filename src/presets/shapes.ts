@@ -49,6 +49,16 @@ export const screensRight = z.strictObject({
   approval: z.enum(["required", "none"]),
 });
 
+/** Which secrets of its project a role may use. It never sees one: see `src/secrets`. */
+export const secretsRight = z.strictObject({
+  /** Their names. "any": each one that you gave to the project. */
+  use: z.array(z.string().check(z.minLength(1))).check(z.minLength(1)),
+  /** Of a person, once for each thread and secret. */
+  approval: z.enum(["required", "none"]),
+  /** Requests to the addresses of secrets, for each start of the agent. */
+  maxCalls: many,
+});
+
 const roleShape = z.strictObject({
   /** A name of `turnyard.json`, or one of ours. */
   agent: z.string().check(z.minLength(1)),
@@ -61,6 +71,7 @@ const roleShape = z.strictObject({
   /** What it may do with each bank. Who can write can read it too. */
   memory: z.optional(z.record(z.string(), z.enum(["read", "write"]))),
   screens: z.optional(screensRight),
+  secrets: z.optional(secretsRight),
 });
 
 /** As the names in a file, such as "deadEnds". */
@@ -199,6 +210,7 @@ export const rightsShape = z.object({
   /** The banks that it may use. */
   memory: z.optional(z.record(z.string(), z.extend(bankShape, { may: z.enum(["read", "write"]) }))),
   screens: z.optional(screensRight),
+  secrets: z.optional(secretsRight),
 });
 
 export type Rights = z.infer<typeof rightsShape>;

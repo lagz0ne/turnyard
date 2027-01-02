@@ -22,6 +22,7 @@ import { copies } from "@/host/copies";
 import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
 import { models } from "@/host/models";
+import { outlet } from "@/host/outlet";
 import { packs } from "@/host/packs";
 import { payers } from "@/host/payers";
 import { probe } from "@/host/probe";
@@ -35,6 +36,7 @@ import { enter } from "@/link/enter";
 import { hub, hubGit } from "@/link/hub";
 import { linkKeys } from "@/link/keys";
 import { linkPacks } from "@/link/packs";
+import { linkSecrets } from "@/link/secrets";
 import { numbers } from "@/numbers";
 import { seal } from "@/seal";
 import { memory } from "@/stores/memory";
@@ -141,6 +143,7 @@ export const makeShip = async (options: {
     later: line.later,
     recall: line.recall,
     screen: line.screen,
+    mine: line.secrets,
     talk: between.talk,
     use: line.use,
   });
@@ -161,12 +164,23 @@ export const makeShip = async (options: {
     accounts: options.accounts,
     limits: here.limits,
   });
+  const sender = linkSecrets({ url, key, wire });
+  const exit = outlet({
+    dir: join(home, "outlet"),
+    door: gateDir,
+    mine: line.secrets,
+    send: sender.send,
+    wish: wanted.tell,
+  });
   const watched = gate({
     dir: gateDir,
     signIn: signIns.read,
     send: sends.send,
     git: origin.serve,
     tools: own.serve,
+    has: exit.has,
+    way: exit.open,
+    shut: exit.close,
   });
   const shed = linkPacks({ url, key, wire });
   const packing = packs({
@@ -225,6 +239,7 @@ export const makeShip = async (options: {
     gate: watched.open,
     pick: payer.pick,
     way: watched.openWay,
+    secrets: exit.envFor,
     once: runner.once,
   });
   const program = kit(from);
@@ -308,6 +323,8 @@ export const makeShip = async (options: {
       own,
       between,
       origin,
+      sender,
+      exit,
       watched,
       shed,
       packing,

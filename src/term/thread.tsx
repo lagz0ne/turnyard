@@ -6,6 +6,7 @@ import { useCallback, useRef } from "react";
 
 import { board, type ThreadView } from "@/page/contract";
 import { hand, pages } from "@/page/hand";
+import { NEW } from "@/secrets/shapes";
 
 import { Bad, ink, Note, picks, Words } from "./parts";
 import { choices, fresh, head, type Row, rows, seat, type Target, target } from "./seat";
@@ -77,6 +78,13 @@ const OWN = "In your own words";
 
 type Asked = NonNullable<ThreadView["question"]>;
 
+/** You give a secret before you say yes. This app has no closed field. */
+function First({ question }: { question: Asked }) {
+  if (question.about !== "may" || question.call.name !== NEW) return null;
+  const text = `First give it on the page, or in another terminal: turnyard secret ${question.call.input} --host <name> --project <name>`;
+  return <Note>{text}</Note>;
+}
+
 /** What it asks you, with the choices. */
 function Ask({ thread, question }: { thread: string; question: Asked }) {
   const { id, ask, about } = question;
@@ -91,6 +99,7 @@ function Ask({ thread, question }: { thread: string; question: Asked }) {
     <box flexDirection="column" border borderColor={ink.red} paddingX={1} flexShrink={0}>
       <Words>{ask}</Words>
       {note ? <Note>{note}</Note> : null}
+      <First question={question} />
       {question.choices.length && !own ? (
         <select
           {...picks}

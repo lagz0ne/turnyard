@@ -6,6 +6,7 @@ import {
   board,
   type Following,
   type PresetView,
+  type Said,
   type Start,
   type ThreadView,
 } from "@/page/contract";
@@ -111,15 +112,37 @@ const open = operation({
   },
 });
 
+const WARNED = " Press Enter again to send it anyway.";
+
+/** The words that the server did not take, because there is a key in them. */
+const warned = data<string>({ label: "seat.warned", initial: "" });
+
+/** What the server said, for the line over the box. */
+const hear = operation({
+  label: "seat.hear",
+  input: z.object({ text: z.string(), got: z.custom<Said>() }),
+  depends: { why: why.controller, warned: warned.controller },
+  run: ({ why, warned }, { input: { text, got } }) => {
+    const isKey = got.kind === "no" && got.isKey === true;
+    warned.set(isKey ? text : "");
+    why.set(got.kind === "no" ? got.why + (isKey ? WARNED : "") : "");
+  },
+});
+
 /** Says something to the thread. True: the server did it. */
 const say = operation({
   label: "seat.say",
   input: z.object({ thread: z.string(), tap: tapShape }),
-  depends: { tell: api["thread.tell"], why: why.controller },
-  run: async ({ tell, why }, { input }) => {
-    const got = await tell.settle({ input });
+  depends: { tell: api["thread.tell"], why: why.controller, hear, warned },
+  run: async ({ tell, why, hear, warned }, { input }) => {
+    const { tap } = input;
+    const said = tap.kind === "answer" ? tap.value : "";
+    const text = tap.kind === "edit" ? tap.text : said;
+    const anyway = text !== "" && text === warned;
+
+    const got = await tell.settle({ input: { ...input, anyway } });
     if (got.status !== "success") why.set(NO_ANSWER);
-    else why.set(got.value.kind === "no" ? got.value.why : "");
+    else hear.run({ input: { text, got: got.value } });
     return got.status === "success" && got.value.kind === "done";
   },
 });
@@ -153,18 +176,25 @@ const send = operation({
   input: z.object({ for: z.string() }),
   depends: {
     send: hand.send,
+    drafts: hand.drafts,
+    warned,
+    hear,
     freshOf,
     why: why.controller,
     round: round.controller,
     open,
   },
-  run: async ({ send, freshOf, why, round, open }, { input }) => {
+  run: async (deps, { input }) => {
+    const { send, freshOf, why, round, open, drafts, warned, hear } = deps;
     const start = input.for === "" ? freshOf.run() : undefined;
-    const got = await send.settle({ input: { for: input.for, start } });
-    if (got.status !== "success") return why.set(NO_ANSWER);
-    if (got.value.kind === "no") return why.set(got.value.why);
+    const { text } = drafts.get().find((one) => one.for === input.for) ?? { text: "" };
 
-    why.set("");
+    const sent = { for: input.for, start, anyway: text !== "" && text === warned };
+    const got = await send.settle({ input: sent });
+    if (got.status !== "success") return why.set(NO_ANSWER);
+    hear.run({ input: { text, got: got.value } });
+    if (got.value.kind === "no") return;
+
     round.update((n) => n + 1);
     if (input.for === "" && got.value.thread) {
       await open.run({ input: { thread: got.value.thread } });

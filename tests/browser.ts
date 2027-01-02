@@ -393,6 +393,39 @@ const screens = async (page: Page, press: (name: string) => Promise<void>) => {
   await page.getByRole("region", { name: "rests" }).waitFor();
 };
 
+/** You keep a password, and a key that you paste into a task by mistake stops there. */
+const secrets = async (page: Page, press: (name: string) => Promise<void>) => {
+  await page.getByRole("link", { name: "Secrets", exact: true }).click();
+  await page.getByText("Your first one").waitFor();
+  await page.getByLabel("Name, as programs know it").fill("SHOP_KEY");
+  await page.getByLabel("The password or key").fill("the-real-password-of-the-shop");
+  await page.getByLabel("Addresses that it is for").fill("api.shop.example");
+  await page.getByLabel("shop", { exact: true }).check();
+  await look(page, "secrets-new");
+  await press("Keep it");
+
+  const mine = page.getByRole("region", { name: "SHOP_KEY" });
+  await mine.getByText("for api.shop.example").waitFor();
+  const shown = await page.content();
+  must(!shown.includes("the-real-password"), "the password came back to the page");
+  await look(page, "secrets");
+
+  await page.getByLabel("All threads").click();
+  const words = page.getByLabel("What do you want done?");
+  await words.fill("say the-real-password-of-the-shop");
+  await press("Start");
+  await page.getByRole("link", { name: "Put it into your secrets" }).first().waitFor();
+  await look(page, "secrets-stop");
+  await words.fill("");
+
+  await page.getByRole("link", { name: "Secrets", exact: true }).click();
+  await mine.getByText("Delete", { exact: true }).click();
+  await press("Delete SHOP_KEY for good");
+  await page.getByText("Your first one").waitFor();
+  await page.getByLabel("All threads").click();
+  await page.getByRole("region", { name: "rests" }).waitFor();
+};
+
 /** A message comes to the real script of the page, and you tap it. */
 const messages = async (page: Page, press: (name: string) => Promise<void>) => {
   await press("Tell me on this phone");
@@ -577,6 +610,7 @@ const story = async (page: Page, kill: () => Promise<void>, again: () => Promise
   await look(page, "list");
   await switches(page, press);
   await screens(page, press);
+  await secrets(page, press);
   await messages(page, press);
 
   // A wide screen shows the list beside the thread.

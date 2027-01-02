@@ -30,6 +30,7 @@ import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
 import { guests } from "@/host/guests";
 import { models } from "@/host/models";
+import { outlet } from "@/host/outlet";
 import { packStore } from "@/host/pack-store";
 import { packs } from "@/host/packs";
 import { payers } from "@/host/payers";
@@ -59,6 +60,7 @@ import { records } from "@/records";
 import { acts } from "@/restore/acts";
 import { lastRestore } from "@/restore/last";
 import { screens } from "@/screens";
+import { secrets } from "@/secrets";
 import { lock } from "@/stores/lock";
 import { openStores } from "@/stores/open";
 import { api } from "@/surfaces/api";
@@ -121,7 +123,7 @@ await run(async ({ env, stdout, signal }) => {
     input: { home, postgres: postgresUrl, nats: natsUrl, files: shares, s3, seal: sealWord },
     signal,
   });
-  const { key, store, book, live, objects, notes, place: seat, seal, stores } = opened;
+  const { key, store, book, live, objects, notes, place: seat, seal, isSealed, stores } = opened;
   const diary = days({ book });
   const counts = numbers({ keep: diary.keep });
   const collects = createScope({ signal }).run(collector, {
@@ -206,6 +208,14 @@ await run(async ({ env, stdout, signal }) => {
     yaml: Bun.YAML.parse,
     projects: names,
   });
+  const chest = secrets({
+    book,
+    record: written.write,
+    used: written.use,
+    projects: names,
+    isSealed,
+    wire: fetch,
+  });
   const crew = joins({ book, url: open, own: name, record: written.write });
   const back = lastRestore({ book });
   const first = createScope({ signal, capsules: [...stores, written, crew, back, kinds] });
@@ -249,7 +259,7 @@ await run(async ({ env, stdout, signal }) => {
     limits: store.limits,
     list: store.list,
     live,
-    acts: [outside.act, origin.act, walls.act, others.act],
+    acts: [outside.act, origin.act, walls.act, chest.act, others.act],
     note: outgoing.note,
     since,
     allowed: work.allowed,
@@ -279,6 +289,7 @@ await run(async ({ env, stdout, signal }) => {
     later: core.later,
     recall: core.recall,
     screen: core.screen,
+    mine: chest.mine,
     talk: shared.talk,
     use: others.use,
   });
@@ -291,12 +302,22 @@ await run(async ({ env, stdout, signal }) => {
     accounts: settings.data.accounts,
     limits: store.limits,
   });
+  const exit = outlet({
+    dir: join(home, "outlet"),
+    door: way,
+    mine: chest.mine,
+    send: chest.send,
+    wish: wanted.tell,
+  });
   const watched = gate({
     dir: way,
     signIn: signIns.read,
     send: sends.send,
     git: origin.serve,
     tools: own.serve,
+    has: exit.has,
+    way: exit.open,
+    shut: exit.close,
   });
   const shed = packStore({ objects: notes, temp: join(home, "temp") });
   const packing = packs({
@@ -354,6 +375,7 @@ await run(async ({ env, stdout, signal }) => {
     gate: watched.open,
     pick: payer.pick,
     way: watched.openWay,
+    secrets: exit.envFor,
     once: runner.once,
   });
   const packed = {
@@ -525,6 +547,11 @@ await run(async ({ env, stdout, signal }) => {
     instruct: kinds.instruct,
     screens: walls.shown,
     screensFile: walls.file,
+    guard: chest.guard,
+    secrets: chest.list,
+    saveSecret: chest.save,
+    removeSecret: chest.remove,
+    closeSecret: chest.close,
     saveScreens: walls.save,
     undoScreens: walls.undo,
     resetScreens: walls.reset,
@@ -568,6 +595,10 @@ await run(async ({ env, stdout, signal }) => {
         "screens.file": table.screensFile,
         "screens.save": table.saveScreens,
         "screens.back": table.turnScreensBack,
+        "secret.list": table.seeSecrets,
+        "secret.save": table.saveSecret,
+        "secret.remove": table.removeSecret,
+        "secret.close": table.closeSecret,
         "phone.here": ringer.here,
         "phone.key": ringer.key,
         "phone.want": table.want,
@@ -638,6 +669,11 @@ await run(async ({ env, stdout, signal }) => {
     instructions: kinds.instructions,
     instruct: kinds.instruct,
     screens: walls.file,
+    guard: chest.guard,
+    secrets: chest.list,
+    saveSecret: chest.save,
+    removeSecret: chest.remove,
+    closeSecret: chest.close,
     saveScreens: walls.save,
     undoScreens: walls.undo,
     resetScreens: walls.reset,
@@ -687,6 +723,8 @@ await run(async ({ env, stdout, signal }) => {
     later: core.later,
     recall: core.recall,
     screen: core.screen,
+    secrets: chest.mine,
+    send: chest.send,
     use: others.use,
     git: gitDoor.serve,
     findPack: shed.find,
@@ -748,6 +786,8 @@ await run(async ({ env, stdout, signal }) => {
       "/projects/*",
       "/screens",
       "/screens/*",
+      "/secrets",
+      "/secrets/*",
       "/keys",
       "/keys/*",
     ],
@@ -792,8 +832,10 @@ await run(async ({ env, stdout, signal }) => {
       held,
       kinds,
       walls,
+      chest,
       written,
       own,
+      exit,
       watched,
       inside,
       program,

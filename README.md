@@ -625,6 +625,48 @@ home:
 
 - An agent that works on a GitHub issue or for Slack cannot change a screen.
 
+## Let agents use a password or key
+
+An agent can use a key and never see it. It gets a stand-in, which is a text that opens nothing. Turnyard puts the real one into its requests, only for the addresses that you name.
+
+Open "Secrets" at the end of the list, or use a terminal. It asks for the text, so the text is not in the history of your shell:
+
+```sh
+turnyard secret SHOP_KEY \
+  --host api.shop.example --project shop
+
+# from another program
+pass show shop | turnyard secret SHOP_KEY \
+  --host api.shop.example --project shop
+
+turnyard secrets                   # what you keep
+turnyard secret SHOP_KEY --keep \
+  --project shop --project lab     # same text
+turnyard secret SHOP_KEY --close   # take each yes back
+turnyard secret SHOP_KEY --remove
+```
+
+In the container, `$SHOP_KEY` is the stand-in. The agent uses it as the real one:
+
+```sh
+curl -H "Authorization: Bearer $SHOP_KEY" \
+  https://api.shop.example/orders
+```
+
+The presets `chat`, `project-chat` and `mission` ask you the first time that a thread uses a secret. In your own preset, you say it for each role:
+
+```yaml
+    secrets: { use: [SHOP_KEY], approval: required, maxCalls: 200 }
+```
+
+- **An agent can ask for a key that is missing.** You write it into a closed field of the question, and not into the thread.
+- **When you paste a key into a task,** it stops there, and you hear why. "Send it anyway" sends it, or `--anyway`.
+- **It does not know each password.** It knows your secrets, and the usual forms of a key. An ordinary password that you never kept here looks like any word.
+- **It works for requests over HTTP.** A database, SSH, and signed requests, as for Amazon, do not work with a stand-in.
+- **When a service gives the agent a new key,** such as after a login, the agent sees that new one.
+- An agent that works on a GitHub issue or for Slack gets no secret.
+- A Turnyard on Postgres needs `TURNYARD_SEAL` on each server first.
+
 ## Use it from your phone
 
 The server listens only on its own machine. So you need a way to it over HTTPS. [Tailscale](https://tailscale.com/kb/1242/tailscale-serve) gives you one that only your own devices can reach:
@@ -745,6 +787,8 @@ curl https://turnyard.example/threads/ci-481/tasks \
 ```
 
 The same `Idempotency-Key` twice is one task. So the program can send again when it got no answer.
+
+When the words have a key or password in them, the answer is 422, with `"isKey": true` and the reason. Nothing was sent. With `"anyway": true` in the body, it goes.
 
 **Turnyard calls your program** when a thread asks something, or when a task is over. Name the start of its address in `turnyard.json`, and start the server again:
 

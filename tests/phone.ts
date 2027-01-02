@@ -3,6 +3,7 @@ import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 
 import { page } from "@/page";
+import { chest } from "@/page/chest";
 import { hand } from "@/page/hand";
 import { rack } from "@/page/rack";
 import { screens } from "@/page/screens";
@@ -59,6 +60,7 @@ export const makePhone = async (at: {
       yard,
       rack,
       screens,
+      chest,
       hand({
         shelf,
         paste: { writeText: async (text) => void pasted.push(text) },

@@ -6,6 +6,7 @@ import { offerShape } from "@/mediator/shapes";
 import { sumsShape } from "@/numbers/shape";
 import { recalledShape, recallShape } from "@/presets/shapes";
 import { wishedShape, wishShape } from "@/screens/shapes";
+import { mineShape } from "@/secrets/shapes";
 import { rowShape } from "@/stores/slots";
 import { factShape } from "@/thread/crew";
 import { goneShape } from "@/thread/gone";
@@ -17,9 +18,12 @@ import { laterShape, lineShape, savedShape, threadShape, wordShape } from "@/thr
 // The server never calls it, so the machine needs no open port.
 
 /** Both sides must speak the same one. It goes up when an old machine would not understand. */
-export const VERSION = "9";
+export const VERSION = "10";
 
 export const VERSION_HEADER = "x-turnyard-link";
+
+/** What came back for a request with a secret: `got` of the service, or `ask` of ours. */
+export const SENT = "x-turnyard-sent";
 
 /** The server answers a call that waits after this time at the latest. A machine waits longer for
  * it, so an answer is lost only when the network is. */
@@ -65,6 +69,7 @@ export const asks = {
   later: laterShape,
   recall: z.object({ ...inThread, ask: recallShape }),
   screen: z.object({ ...inThread, wish: wishShape }),
+  secrets: z.object(inThread),
   use: z.object({
     project: z.string(),
     name: z.string(),
@@ -97,6 +102,16 @@ export const laterAnswer = z.object({ why: z.optional(z.string()) });
 export const recallAnswer = recalledShape;
 
 export const screenAnswer = wishedShape;
+
+/** What its agent may know of the secrets. */
+export const secretsAnswer = z.object({ secrets: z.array(mineShape) });
+
+/** The secret that needs your yes first. */
+export const askedAnswer = z.object({
+  kind: z.literal("ask"),
+  name: z.string(),
+  hosts: z.array(z.string()),
+});
 
 export const threadAnswer = z.object({ thread: z.optional(threadShape) });
 

@@ -2,6 +2,7 @@ import { capsule, operation, resource, tag, type Operation } from "@tinkered/cor
 import { z } from "zod/mini";
 
 import type { Projects } from "@/host/projects";
+import type { Caller } from "@/host/wishes";
 import { type Used, usedShape } from "@/mediator/shapes";
 import { factShape } from "@/thread/crew";
 import { askShape, type HostHears, type HostSays } from "@/thread/harness";
@@ -17,6 +18,7 @@ import {
   laterAnswer,
   recallAnswer,
   screenAnswer,
+  secretsAnswer,
   linesAnswer,
   LONG,
   goneAnswer,
@@ -114,9 +116,10 @@ const once = operation({
 
 /** These calls change nothing, so a second try can do no harm. The other ones are for their
  * callers, who know more. */
-const safe: readonly Call[] = ["read", "state", "find", "words", "offer", "gone"];
+const safe: readonly Call[] = ["read", "state", "find", "words", "offer", "gone", "secrets"];
 
-const WAITS = [250, 500, 1000, 2000];
+/** A line that is away for so long costs no try of a task. */
+const WAITS = [250, 500, 1000, 2000, 4000, 8000, 8000];
 
 /** The line did not work. When nobody waits for the answer any more, that says nothing about it. */
 const noteNo = operation({
@@ -147,7 +150,7 @@ const call = operation({
       const wait = got.again ? waits.shift() : undefined;
       if (wait === undefined) throw new Error(got.why);
 
-      await clock.sleep(wait);
+      await clock.sleep(wait, until);
     }
   },
 });
@@ -404,6 +407,17 @@ const screen = operation({
     screenAnswer.parse(await call.run({ input: { name: "screen", body: input } })),
 });
 
+/** What an agent here may know of the secrets. */
+const secrets = operation({
+  label: "linkClient.secrets",
+  input: z.object({ who: z.custom<Caller>() }),
+  depends: { call },
+  run: async ({ call }, { input: { who } }) => {
+    const body = { thread: who.id };
+    return secretsAnswer.parse(await call.run({ input: { name: "secrets", body } })).secrets;
+  },
+});
+
 /** A tool of another server. The call is made there, so its sign-in never comes here. */
 const use = operation({
   label: "linkClient.use",
@@ -443,6 +457,7 @@ export const linkClient = capsule({
     later,
     recall,
     screen,
+    secrets,
     use,
     paused,
   },

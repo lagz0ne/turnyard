@@ -43,6 +43,12 @@ export const ALONE = one(`roles:
 /** You say yes before it gives work to others. */
 export const TEAM = FREE.replace("approval: none", "approval: required");
 
+/** It can use each secret of its project, after your yes. */
+export const KEEPER = FREE.replace(
+  '    instructions: ""',
+  '    secrets: { use: [any], approval: required, maxCalls: 50 }\n    instructions: ""',
+);
+
 /** It changes the screens. */
 export const MASTER = one(`roles:
   agent:

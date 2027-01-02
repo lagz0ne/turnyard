@@ -13,6 +13,7 @@ import type { Grant, Pass } from "./gate";
 import type { Picked } from "./payers";
 import type { Project } from "./projects";
 import type { End, Once, Ready, Start } from "./runner";
+import type { Caller } from "./wishes";
 
 // The container of a run. It sees the folder of its thread and the door of the gate, and nothing
 // else of this machine: no network, no key, no other thread. "Ended" means that it is gone, with
@@ -46,14 +47,24 @@ const pickSlot = tag<
   Operation.Handle<Promise<Picked>, { project: string; agent: string; choice?: string | undefined }>
 >({ label: "boxes.pick" });
 
-const gateSlot = tag<Operation.Handle<Promise<Pass>, { grant: Required<Grant> }>>({
+const gateSlot = tag<
+  Operation.Handle<Promise<Pass>, { grant: Grant & { readonly run: NonNullable<Grant["run"]> } }>
+>({
   label: "boxes.gate",
 });
 
 /** A way out for a program that makes no model calls. */
 const waySlot = tag<
-  Operation.Handle<Promise<Pick<Pass, "pass" | "end">>, { hosts: readonly string[] }>
+  Operation.Handle<
+    Promise<Pick<Pass, "pass" | "end">>,
+    { hosts: readonly string[]; who?: Caller | undefined }
+  >
 >({ label: "boxes.way" });
+
+/** The stand-ins of a thread, and what programs need to use them. */
+const secretsSlot = tag<Operation.Handle<Promise<Record<string, string>>, { who: Caller }>>({
+  label: "boxes.secrets",
+});
 
 const onceSlot = tag<Once>({ label: "boxes.once" });
 
@@ -61,6 +72,7 @@ const PORT = 4000;
 
 /** In the container, this port is the door. Tools know addresses, not files. */
 export const ENTRY = `socat TCP-LISTEN:${PORT},bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:/gate/gate.sock 2>/dev/null &
+[ -z "$SSL_CERT_FILE" ] || cat /etc/ssl/certs/ca-certificates.crt /gate/ca.pem > "$SSL_CERT_FILE" 2>/dev/null
 exec "$0" "$@"`;
 
 export type Program = {
@@ -188,6 +200,7 @@ const open = operation({
     given: givenSlot.required,
     gate: gateSlot.required,
     pick: pickSlot.required,
+    secrets: secretsSlot.required,
     proxyEnv,
     gitEnv,
     start,
@@ -229,6 +242,7 @@ const open = operation({
       used,
       resets: () => (spare ? 0 : resets()),
       env: {
+        ...(await deps.secrets.run({ input: { who: thread } })),
         ...place.env,
         ...deps.gitEnv.run({ input: { code: place.code, url, pass } }),
         ...deps.proxyEnv.run({ input: { pass } }),
@@ -258,6 +272,7 @@ const bare = operation({
     place: placeSlot.required,
     given: givenSlot.required,
     way: waySlot.required,
+    secrets: secretsSlot.required,
     launch: startSlot.required,
     end: endSlot.required,
     ready: readySlot.required,
@@ -268,7 +283,8 @@ const bare = operation({
     await deps.ready.run({ input: { image } });
     const place = await deps.place.run({ input: { thread, repo, image, until } });
     const given = await deps.given.run({ input: { thread: thread.id } });
-    const { pass, end: endPass } = await deps.way.run({ input: { hosts } });
+    const own = await deps.secrets.run({ input: { who: thread } });
+    const { pass, end: endPass } = await deps.way.run({ input: { hosts, who: thread } });
 
     const name = `turnyard-${random.uuid()}`;
     const child = deps.launch.run({
@@ -283,7 +299,12 @@ const bare = operation({
             ...place.reads.map((path) => `${path}:${path}:ro`),
           ],
           work: place.work,
-          env: { ...place.env, ...deps.proxyEnv.run({ input: { pass } }), HOME: "/home/agent" },
+          env: {
+            ...own,
+            ...place.env,
+            ...deps.proxyEnv.run({ input: { pass } }),
+            HOME: "/home/agent",
+          },
           command: ["sh", "-c", ENTRY, "sh", "-c", `exec 2>&1\n${command}`],
         },
       },
@@ -323,6 +344,7 @@ const check = operation({
     project: projectSlot.required,
     place: placeSlot.required,
     way: waySlot.required,
+    secrets: secretsSlot.required,
     once: onceSlot.required,
     ready: readySlot.required,
     proxyEnv,
@@ -331,7 +353,8 @@ const check = operation({
     const { repo, hosts, image } = deps.project.run({ input: { name: thread.project } });
     await deps.ready.run({ input: { image } });
     const place = await deps.place.run({ input: { thread, repo, image, until } });
-    const { pass, end } = await deps.way.run({ input: { hosts } });
+    const own = await deps.secrets.run({ input: { who: thread } });
+    const { pass, end } = await deps.way.run({ input: { hosts, who: thread } });
 
     try {
       const out = await deps.once.run({
@@ -345,7 +368,12 @@ const check = operation({
           ],
           script: ENTRY,
           args: ["-c", PROVE, "check", run, String(CHECK / 1000)],
-          env: { ...place.env, ...deps.proxyEnv.run({ input: { pass } }), HOME: "/home/agent" },
+          env: {
+            ...own,
+            ...place.env,
+            ...deps.proxyEnv.run({ input: { pass } }),
+            HOME: "/home/agent",
+          },
           // It ends by itself before that.
           limit: CHECK + 30_000,
           fault: "The container of the check broke.",
@@ -380,6 +408,7 @@ export const boxes = capsule({
     pick: pickSlot.required,
     /** A pass with no account, and a place for one command. */
     way: waySlot.required,
+    secrets: secretsSlot.required,
     once: onceSlot.required,
   },
   exports: { open, bare, check },

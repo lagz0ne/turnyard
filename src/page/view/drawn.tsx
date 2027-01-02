@@ -54,8 +54,18 @@ function Input({ field: { name, of, value, maybe } }: { field: Field }) {
 function Open({ part, thread, line }: { part: Part } & Place) {
   const pick = useRun(api["thread.pick"]);
   const off = line === undefined || pick.isPending;
-  const say = (values: string[]) => {
-    if (line !== undefined) pick.run({ input: { thread, line, at: part.at, values } });
+  const say = (values: string[], anyway = false) => {
+    if (line !== undefined) pick.run({ input: { thread, line, at: part.at, values, anyway } });
+  };
+
+  const fill = (form: HTMLFormElement | null, anyway: boolean) => {
+    if (part.kind === "choice" || !form) return;
+    const given = new FormData(form);
+    const all = part.fields.map(({ name }) => given.get(name));
+    say(
+      all.map((value) => (typeof value === "string" ? value : "")),
+      anyway,
+    );
   };
 
   return (
@@ -64,10 +74,7 @@ function Open({ part, thread, line }: { part: Part } & Place) {
       aria-label={part.ask}
       onSubmit={(event) => {
         event.preventDefault();
-        if (part.kind === "choice") return;
-        const given = new FormData(event.currentTarget);
-        const all = part.fields.map(({ name }) => given.get(name));
-        say(all.map((value) => (typeof value === "string" ? value : "")));
+        fill(event.currentTarget, false);
       }}
     >
       <p>{part.ask}</p>
@@ -87,7 +94,7 @@ function Open({ part, thread, line }: { part: Part } & Place) {
           <button disabled={off}>Send</button>
         </>
       )}
-      <Why said={pick.data} error={pick.error} />
+      <Why said={pick.data} error={pick.error} anyway={(form) => fill(form, true)} />
     </form>
   );
 }

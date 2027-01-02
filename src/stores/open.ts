@@ -93,6 +93,7 @@ export const openStores = operation({
         notes,
         place: undefined,
         seal: closer,
+        isSealed: true,
         stores: [store, closer, own, paper, line, ...files],
       };
     }
@@ -114,6 +115,7 @@ export const openStores = operation({
     await scope.close();
     const place = { folder, shares: objects !== undefined && input.nats !== undefined };
     const stores = [store, closer, paper, line, ...files];
-    return { key, store, book, live, objects, notes, place, seal: closer, stores };
+    const isSealed = given !== undefined;
+    return { key, store, book, live, objects, notes, place, seal: closer, isSealed, stores };
   },
 });

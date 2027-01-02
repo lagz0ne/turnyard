@@ -11,6 +11,7 @@ import { sumsShape } from "@/numbers/shape";
 import { upTo } from "@/numbers/sums";
 import { ARCHIVE, memoryShown, planShape } from "@/presets/shapes";
 import { recordShape } from "@/records/shape";
+import { listedShape } from "@/secrets/shapes";
 import { rowShape } from "@/stores/slots";
 import { factShape } from "@/thread/crew";
 import {
@@ -25,6 +26,7 @@ import { awaits } from "@/thread/view";
 import type { Why } from "@/thread/why";
 
 import { lineText, plain } from "./line-text";
+import { paste } from "./paste";
 
 // The command line. It only calls the API, so it can do what each other surface can do.
 
@@ -42,6 +44,7 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
       --project <name>  --role <name>  --agent <name>  --on <machine>  also for a new thread
       --file <path>  the agent can read this file; you can give more than one
       --check <command>  the task is done only when this passes; it must fail now
+      --anyway     also when there is a key in the words, which the agent then reads
   turnyard take <from> <to> [<words>]  bring the work of one thread into another
       --wait
   turnyard branch <thread> <new> <words>
@@ -88,6 +91,12 @@ const help = `turnyard: a queue of tasks in each thread, done by coding agents
       --save <file>  this file is the next version
       --undo         take the last change back
       --first        our own screens again
+  turnyard secrets                     which passwords and keys can agents use, and for what?
+  turnyard secret <NAME> --host <name> --project <name>
+                                       keep one: it asks for the text, or reads it from a pipe
+      --keep         the text stays, and only the addresses or projects change
+      --close        take each yes for it back
+      --remove       it goes, for good
   turnyard pause                       no new work starts; what works now goes to its end
       --on <machine>  --account <account>  only the new work there, or with this account
   turnyard resume                      new work starts again, with the same flags
@@ -118,6 +127,8 @@ const stderr = tag<Out>({ label: "cli.stderr" });
 const terminal = tag<boolean>({ label: "cli.terminal", default: false });
 const by = tag<string>({ label: "cli.by", default: "you" });
 
+const stdin = tag<NodeJS.ReadableStream & { readonly isTTY?: boolean }>({ label: "cli.stdin" });
+
 const NEEDS_YOU = 10;
 
 /** The server said no, or it is not there. */
@@ -131,6 +142,10 @@ const print = operation({
     stdout.write(`${plain.run({ input })}\n`);
   },
 });
+
+const HINT = `
+  turnyard secret <NAME> --host <name> --project <name>   keeps it for agents, unseen
+  --anyway                                                sends it as it is`;
 
 const call = operation({
   label: "cli.call",
@@ -152,8 +167,11 @@ const call = operation({
     });
     if (got.ok) return got;
 
-    const said = z.object({ why: z.string() }).safeParse(await got.json().catch(() => null));
-    throw new Refused(said.success ? said.data.why : `The server answered ${got.status}.`);
+    const said = z
+      .object({ why: z.string(), isKey: z.optional(z.boolean()) })
+      .safeParse(await got.json().catch(() => null));
+    if (!said.success) throw new Refused(`The server answered ${got.status}.`);
+    throw new Refused(`${said.data.why}${said.data.isKey ? HINT : ""}`);
   },
 });
 
@@ -442,7 +460,7 @@ const sendTask = operation({
       input: {
         method: "POST",
         parts: ["threads", thread, "tasks"],
-        body: { ...body, by },
+        body: { ...body, by, anyway: flags.anyway },
         headers: { "idempotency-key": id },
         json: Boolean(flags.json),
       },
@@ -569,7 +587,7 @@ const answer = operation({
       input: {
         method: "POST",
         parts: ["threads", thread, "answers"],
-        body: { question: question.id, value: text.join(" "), by },
+        body: { question: question.id, value: text.join(" "), by, anyway: flags.anyway },
         json: Boolean(flags.json),
       },
     });
@@ -1417,6 +1435,101 @@ const project = operation({
   },
 });
 
+const secretsShape = z.object({ secrets: z.array(listedShape) });
+
+/** All secrets, without their texts. */
+const allSecrets = operation({
+  label: "cli.allSecrets",
+  depends: { call },
+  run: async ({ call }) =>
+    secretsShape.parse(await (await call.run({ input: { path: "/secrets" } })).json()).secrets,
+});
+
+const secrets = operation({
+  label: "cli.secrets",
+  input: words,
+  depends: { allSecrets, print },
+  run: async ({ allSecrets, print }, { input: { flags } }) => {
+    const all = await allSecrets.run();
+    const lines = all.map(({ name, hosts, projects, threads }) => {
+      const open = threads.length ? `\n    you said yes to ${threads.join(", ")}` : "";
+      return `${name}\n    for ${hosts.join(", ")}, in ${projects.join(", ")}${open}`;
+    });
+    const text = lines.join("\n") || "No secrets yet.";
+    print.run({ input: { text: flags.json ? JSON.stringify({ secrets: all }) : text } });
+    return 0;
+  },
+});
+
+const secretFlags = z.object({
+  host: z.optional(z.array(z.string())),
+  project: z.optional(z.array(z.string())),
+});
+
+/** The secret as it is then. What you do not say stays as it is. */
+const secretOf = operation({
+  label: "cli.secretOf",
+  input: z.object({ name: z.string(), flags: z.custom<Words["flags"]>() }),
+  depends: { allSecrets },
+  run: async ({ allSecrets }, { input: { name, flags } }) => {
+    const { host, project } = secretFlags.parse(flags);
+    const old = (await allSecrets.run()).find((one) => one.name === name);
+    const { hosts = [], projects = [] } = old ?? {};
+    return { isNew: !old, hosts: host ?? hosts, projects: project ?? projects };
+  },
+});
+
+/** You give a secret, or change one. Its text comes from the keyboard or a pipe, never from the command:
+ * a shell keeps each command. */
+const keepSecret = operation({
+  label: "cli.keepSecret",
+  input: z.object({ name: z.string(), words }),
+  depends: {
+    call,
+    pathOf,
+    secretOf,
+    by,
+    print,
+    read: paste.take,
+    note: stderr.required,
+    stdin: stdin.required,
+  },
+  run: async (deps, { input: { name, words }, signal }) => {
+    const { call, pathOf, secretOf, by, print, read, note, stdin } = deps;
+    const { flags } = words;
+    const { isNew, hosts, projects } = await secretOf.run({ input: { name, flags } });
+    const asked = { what: `the text of ${name}`, from: stdin, to: note, keyboard: !!stdin.isTTY };
+    const text = flags.keep ? undefined : (await read.run({ input: asked, signal })).trim();
+
+    const path = pathOf.run({ input: { parts: ["secrets", name] } });
+    await call.run({ input: { method: "PUT", path, body: { text, hosts, projects, by } } });
+    if (flags.json) return 0;
+
+    const what = `${name} is ${isNew ? "kept" : "changed"}, for ${hosts.join(", ")}.`;
+    print.run({ input: { text: what } });
+    return 0;
+  },
+});
+
+const secret = operation({
+  label: "cli.secret",
+  input: words,
+  depends: { keepSecret, remove },
+  run: ({ keepSecret, remove }, { input }): Promise<number> => {
+    const [name = ""] = input.args;
+    const json = Boolean(input.flags.json);
+    if (input.flags.remove) {
+      const text = `${name} is gone. At its address it still counts, until you end it there.`;
+      return remove.run({ input: { parts: ["secrets", name], text, json } });
+    }
+    if (input.flags.close) {
+      const text = `Each yes for ${name} is over.`;
+      return remove.run({ input: { parts: ["secrets", name, "threads"], text, json } });
+    }
+    return keepSecret.run({ input: { name, words: input } });
+  },
+});
+
 const screensShape = z.object({ version: z.int(), by: z.string(), text: z.string() });
 
 /** Writes a version, or goes back to one. */
@@ -1650,7 +1763,7 @@ const edit = operation({
   run: ({ simple }, { input: words }) => {
     const [thread = "", task = "", ...text] = words.args;
     const parts = ["threads", thread, "tasks", task];
-    const body = { text: text.join(" ") };
+    const body = { text: text.join(" "), anyway: words.flags.anyway };
     return simple.run({ input: { words, method: "PATCH", parts, body, done: "Changed." } });
   },
 });
@@ -1702,6 +1815,7 @@ const deleteOne = operation({
 const text = { type: "string" } as const;
 const yes = { type: "boolean" } as const;
 const json = yes;
+const many = { type: "string", multiple: true } as const;
 
 /** How many words each command needs, and its flags. */
 const commands = {
@@ -1717,16 +1831,17 @@ const commands = {
       on: text,
       role: text,
       check: text,
-      file: { type: "string", multiple: true },
+      file: many,
+      anyway: yes,
       json,
     },
   },
-  take: { least: 2, options: { role: text, wait: yes, id: text, json } },
+  take: { least: 2, options: { role: text, wait: yes, id: text, anyway: yes, json } },
   branch: {
     least: 3,
-    options: { after: text, role: text, wait: yes, id: text, json },
+    options: { after: text, role: text, wait: yes, id: text, anyway: yes, json },
   },
-  answer: { least: 2, options: { wait: yes, json } },
+  answer: { least: 2, options: { wait: yes, anyway: yes, json } },
   list: { least: 0, options: { project: text, json } },
   why: { least: 1, options: { json } },
   numbers: { least: 0, options: { days: text, json } },
@@ -1753,13 +1868,18 @@ const commands = {
       json,
     },
   },
+  secrets: { least: 0, options: { json } },
+  secret: {
+    least: 1,
+    options: { host: many, project: many, keep: yes, close: yes, remove: yes, json },
+  },
   screens: { least: 0, options: { save: text, undo: yes, first: yes, json } },
   pause: { least: 0, options: { on: text, account: text, json } },
   resume: { least: 0, options: { on: text, account: text, json } },
   stop: { least: 1, options: { all: yes, json } },
   go: { least: 1, options: { json } },
   use: { least: 1, options: { on: text, json } },
-  edit: { least: 3, options: { json } },
+  edit: { least: 3, options: { anyway: yes, json } },
   move: { least: 2, options: { before: text, json } },
   drop: { least: 2, options: { json } },
   delete: { least: 1, options: { yes, json } },
@@ -1783,6 +1903,8 @@ const names = z.enum([
   "preset",
   "project",
   "screens",
+  "secrets",
+  "secret",
   "pause",
   "resume",
   "stop",
@@ -1840,6 +1962,8 @@ const command = operation({
     preset,
     project,
     screens,
+    secrets,
+    secret,
     pause,
     resume,
     stop,
@@ -1877,6 +2001,8 @@ export const cli = capsule({
     stderr: stderr.required,
     terminal,
     by,
+    /** The keyboard, or the program in front of this one. */
+    stdin: stdin.required,
   },
   exports: { command },
 });

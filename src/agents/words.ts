@@ -30,6 +30,9 @@ const GIVES =
 const SCREENS =
   '"screens" shows you the screens of Turnyard, as the person has them. "change-screen" changes one.';
 
+const SECRETS =
+  'You never see a password or a key of the person, and never ask for one in this thread. "secrets" shows you which ones your programs can use with a stand-in, and for which addresses: these are open for you too. "new-secret" asks the person for one in a closed field.';
+
 const TOOLS = [
   { name: "list", does: '"list" shows you the threads of this project.' },
   { name: "read", does: '"read" shows you what happened in one of them.' },
@@ -54,6 +57,18 @@ const banksOf = operation({
   },
 });
 
+/** What an agent has only when no stranger can write to it. */
+const closedOf = operation({
+  label: "words.closedOf",
+  input: z.object({ role: z.optional(z.custom<Rights>()) }),
+  depends: { banksOf },
+  run: ({ banksOf }, { input: { role } }) => [
+    banksOf.run({ input: { memory: role?.memory } }),
+    role?.screens ? SCREENS : "",
+    role?.secrets ? SECRETS : "",
+  ],
+});
+
 /** What it may do with files, other threads and a push. */
 const rightsOf = operation({
   label: "words.rightsOf",
@@ -62,16 +77,16 @@ const rightsOf = operation({
     remote: z.boolean(),
     outside: z.boolean(),
   }),
-  depends: { pushOf, banksOf },
-  run: ({ pushOf, banksOf }, { input: { role, remote, outside } }) => {
-    const { files, tools = [], delegate, memory, screens } = role ?? {};
+  depends: { pushOf, closedOf },
+  run: ({ pushOf, closedOf }, { input: { role, remote, outside } }) => {
+    const { files, tools = [], delegate } = role ?? {};
     const does = outside ? [] : TOOLS.filter(({ name }) => tools.includes(name));
     return [
       pushOf.run({ input: { remote, may: tools.includes("push") } }),
       files === "read" ? READS : "",
       delegate ? GIVES : "",
       ...does.map(({ does }) => does),
-      ...(outside ? [] : [banksOf.run({ input: { memory } }), screens ? SCREENS : ""]),
+      ...(outside ? [] : closedOf.run({ input: { role } })),
     ]
       .filter(Boolean)
       .join("\n");

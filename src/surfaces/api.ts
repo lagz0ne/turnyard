@@ -11,6 +11,8 @@ import type { Migrated, Planned } from "@/presets/migration";
 import { type MemoryShown, type Moves, movesShape } from "@/presets/shapes";
 import { type Recorded, usedSlot } from "@/records/shape";
 import type { Kept as KeptScreens } from "@/screens";
+import type { Kept as KeptSecret } from "@/secrets";
+import { guardSlot, type Listed } from "@/secrets/shapes";
 import type { Row } from "@/stores/slots";
 import type { Phone } from "@/surfaces/phones";
 import { type Need, type Program, type Right, rightShape } from "@/surfaces/programs";
@@ -165,6 +167,17 @@ const saveScreensSlot = tag<
 
 type Back = Op<Promise<KeptScreens>, { version: number; by: string }>;
 
+const secretsSlot = tag<Op<Promise<readonly Listed[]>, void>>({ label: "api.secrets" });
+
+const saveSecretSlot = tag<Op<Promise<KeptSecret>, { words: unknown; by: string }>>({
+  label: "api.saveSecret",
+});
+
+type OneSecret = Op<Promise<boolean>, { name: string; by: string }>;
+
+const removeSecretSlot = tag<OneSecret>({ label: "api.removeSecret" });
+const closeSecretSlot = tag<OneSecret>({ label: "api.closeSecret" });
+
 const undoScreensSlot = tag<Back>({ label: "api.undoScreens" });
 const resetScreensSlot = tag<Back>({ label: "api.resetScreens" });
 
@@ -226,7 +239,7 @@ const changed = operation({
   },
 });
 
-const sentShape = z.object({
+const allSent = z.object({
   text: z.optional(z.string().check(z.minLength(1))),
   /** Bring the work of this thread in first. */
   take: z.optional(z.string()),
@@ -247,24 +260,65 @@ const sentShape = z.object({
   role: z.optional(z.string()),
   /** The task is done only when this command passes. It must fail now. */
   check: z.optional(z.string().check(z.minLength(1))),
+  anyway: z.optional(z.boolean()),
+});
+
+const sentShape = allSent.check(
+  z.refine(({ text, take }) => Boolean(text) || take !== undefined, {
+    error: "A task needs words.",
+  }),
+);
+
+/** No, when there is a key in these words, and the caller did not say "anyway". */
+const keyIn = operation({
+  label: "api.keyIn",
+  input: z.object({ body: z.unknown() }),
+  depends: { guard: guardSlot.required },
+  run: async ({ guard }, { input: { body } }) => {
+    const {
+      anyway,
+      text: own,
+      value,
+      check,
+    } = z.record(z.string(), z.unknown()).safeParse(body).data ?? {};
+    if (anyway === true) return undefined;
+
+    const text = [own, value, check].filter((one) => typeof one === "string").join("\n");
+    const why = await guard.run({ input: { text } });
+    return why === undefined ? undefined : Response.json({ why, isKey: true }, { status: 422 });
+  },
+});
+
+/** What is wrong with a task, in our own words where we have them. */
+const wrong = operation({
+  label: "api.wrongTask",
+  input: z.object({ error: z.custom<z.core.$ZodError>() }),
+  depends: { no },
+  run: ({ no }, { input: { error } }) => {
+    const ours = error.issues.find(({ code }) => code === "custom");
+    return no.run({ input: { status: 400, why: ours?.message ?? z.prettifyError(error) } });
+  },
 });
 
 const send = operation({
   label: "api.sendTask",
   input: asked,
-  depends: { send: sendSlot.required, changed, no },
-  run: async ({ send, changed, no }, { input: { at, body, request, program }, random }) => {
+  depends: { send: sendSlot.required, changed, no, keyIn, wrong },
+  run: async (
+    { send, changed, no, keyIn, wrong },
+    { input: { at, body, request, program }, random },
+  ) => {
     const sent = sentShape.safeParse(body);
-    if (!sent.success) return no.run({ input: { status: 400, why: z.prettifyError(sent.error) } });
-    if (!sent.data.text && sent.data.take === undefined) {
-      return no.run({ input: { status: 400, why: "A task needs words." } });
-    }
+    if (!sent.success) return wrong.run({ input: { error: sent.error } });
+
+    const stop = await keyIn.run({ input: { body } });
+    if (stop) return stop;
 
     // The same key twice is one task. So a caller can repeat a call that got no answer.
     const id = request.headers.get("idempotency-key") || random.uuid();
-    const { delivery, ...rest } = sent.data;
+    const { anyway: _sure, by, delivery, ...words } = sent.data;
     const how = delivery === "immediate" ? ("now" as const) : undefined;
-    const task = { ...rest, how, by: program ?? sent.data.by };
+    const task = { ...words, how, by: program ?? by };
     const got = await send.run({ input: { ...task, thread: at.thread ?? "", id } });
     return changed.run({ input: { got, task: id } });
   },
@@ -274,8 +328,8 @@ const send = operation({
 const say = operation({
   label: "api.say",
   input: z.object({ kind: z.string(), asked }),
-  depends: { tell: tellSlot.required, changed, no },
-  run: async ({ tell, changed, no }, { input: { kind, asked } }) => {
+  depends: { tell: tellSlot.required, changed, no, keyIn },
+  run: async ({ tell, changed, no, keyIn }, { input: { kind, asked } }) => {
     const body = z.record(z.string(), z.unknown()).safeParse(asked.body ?? {});
     const { thread = "", task } = asked.at;
     const said = saidShape.safeParse({
@@ -286,6 +340,9 @@ const say = operation({
       task,
     });
     if (!said.success) return no.run({ input: { status: 400, why: z.prettifyError(said.error) } });
+
+    const stop = await keyIn.run({ input: { body: asked.body } });
+    if (stop) return stop;
 
     const got = await tell.run({ input: { thread, said: said.data } });
     return changed.run({ input: { got } });
@@ -912,6 +969,43 @@ const turnScreensBack = operation({
   },
 });
 
+/** Your secrets, without their texts. */
+const showSecrets = operation({
+  label: "api.showSecrets",
+  input: asked,
+  depends: { secrets: secretsSlot.required },
+  run: async ({ secrets }) => Response.json({ secrets: await secrets.run() }),
+});
+
+/** A new secret, or a change. With no `text`, it keeps the one that it has. */
+const saveSecret = operation({
+  label: "api.saveOneSecret",
+  input: asked,
+  depends: { save: saveSecretSlot.required, no },
+  run: async ({ save, no }, { input: { at, body } }) => {
+    const given = z.looseObject({ by: z._default(z.string(), "api") }).safeParse(body ?? {});
+    if (!given.success) return no.run({ input: { status: 400, why: "This is no secret." } });
+
+    const { by, ...words } = given.data;
+    const got = await save.run({ input: { words: { ...words, name: at.secret }, by } });
+    if (got.kind === "no") return no.run({ input: { status: 400, why: got.why.join("\n") } });
+    return Response.json({ isNew: got.isNew });
+  },
+});
+
+/** Deletes one, or with `/threads` takes each yes for it back. */
+const endSecret = operation({
+  label: "api.endSecret",
+  input: asked,
+  depends: { remove: removeSecretSlot.required, close: closeSecretSlot.required, no },
+  run: async ({ remove, close, no }, { input: { at, url } }) => {
+    const { secret: name = "" } = at;
+    const end = url.pathname.endsWith("/threads") ? close : remove;
+    if (await end.run({ input: { name, by: "api" } })) return Response.json({});
+    return no.run({ input: { status: 404, why: `There is no secret "${name}".` } });
+  },
+});
+
 type Route = Op<Response | Promise<Response>, Asked>;
 
 const routes: readonly (readonly [need: Need, method: string, path: string, op: Route])[] = [
@@ -951,6 +1045,10 @@ const routes: readonly (readonly [need: Need, method: string, path: string, op: 
   ["read", "GET", "/screens", showScreens],
   ["own", "PUT", "/screens", saveScreens],
   ["own", "POST", "/screens/back", turnScreensBack],
+  ["own", "GET", "/secrets", showSecrets],
+  ["own", "PUT", "/secrets/:secret", saveSecret],
+  ["own", "DELETE", "/secrets/:secret", endSecret],
+  ["own", "DELETE", "/secrets/:secret/threads", endSecret],
   ["own", "GET", "/phones", phones],
   ["own", "POST", "/phones", invite],
   ["own", "DELETE", "/phones/:phone", forget],
@@ -1063,6 +1161,12 @@ export const api = capsule({
     saveScreens: saveScreensSlot.required,
     undoScreens: undoScreensSlot.required,
     resetScreens: resetScreensSlot.required,
+    /** It stops words with a key in them. */
+    guard: guardSlot.required,
+    secrets: secretsSlot.required,
+    saveSecret: saveSecretSlot.required,
+    removeSecret: removeSecretSlot.required,
+    closeSecret: closeSecretSlot.required,
     press: pressSlot.required,
     addHost: addHostSlot.required,
     removeHost: removeHostSlot.required,

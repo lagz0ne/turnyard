@@ -538,13 +538,63 @@ main {
   padding: 4px 0;
 }
 .foot {
-  display: block;
+  display: flex;
+  gap: 20px;
   flex: none;
   padding: 8px var(--pad);
   border-top: 1px solid var(--line);
   font-size: 12px;
+}
+.foot a {
   color: var(--mute);
   text-decoration: none;
+}
+.secret {
+  display: grid;
+  gap: 12px;
+  padding: 8px 0 12px;
+}
+.secret label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--mute);
+}
+.secret input:not([type="checkbox"]) {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  padding: 8px 10px;
+  color: var(--ink);
+  /* Smaller letters make a phone zoom in. */
+  font: 450 16px/22px var(--mono);
+}
+.secret fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.secret legend {
+  padding: 0 0 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--mute);
+}
+.secret fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.secret > button {
+  justify-self: start;
 }
 aside > .write {
   flex: none;

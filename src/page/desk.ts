@@ -18,12 +18,14 @@ import type { Migrated, Planned } from "@/presets/migration";
 import type { MemoryShown, Moves } from "@/presets/shapes";
 import type { Kept as KeptScreens } from "@/screens";
 import type { Shown as Screens } from "@/screens/shapes";
+import type { Kept as KeptSecret } from "@/secrets";
+import { guardSlot, type Listed } from "@/secrets/shapes";
 import type { Live, Row } from "@/stores/slots";
 import type { Mailbox } from "@/surfaces/mailbox";
 import type { Changed } from "@/thread/change";
 import { ALL, grownShape, type Hint, hintShape } from "@/thread/hint";
 import type { Machines } from "@/thread/looks";
-import type { Said as Told } from "@/thread/said";
+import { type Said as Told, tapShape } from "@/thread/said";
 import type { Line, Thread } from "@/thread/shapes";
 import { childrenOf, goesTo } from "@/thread/view";
 
@@ -96,6 +98,17 @@ const pausesSlot = tag<Op<Promise<readonly Paused[]>, void>>({ label: "desk.paus
 const turnSlot = tag<
   Op<Promise<void>, { kind: Paused["kind"]; name: string; by: string; on: boolean }>
 >({ label: "desk.turn" });
+
+const secretsSlot = tag<Op<Promise<readonly Listed[]>, void>>({ label: "desk.secrets" });
+
+const saveSecretSlot = tag<Op<Promise<KeptSecret>, { words: unknown; by: string }>>({
+  label: "desk.saveSecret",
+});
+
+type OneSecret = Op<Promise<boolean>, { name: string; by: string }>;
+
+const removeSecretSlot = tag<OneSecret>({ label: "desk.removeSecret" });
+const closeSecretSlot = tag<OneSecret>({ label: "desk.closeSecret" });
 
 /** A phone or computer that is signed in. */
 type Viewer = { readonly id: string; readonly name: string };
@@ -336,19 +349,50 @@ const said = operation({
     input.kind === "no" ? { kind: "no", why: input.why } : { kind: "done" },
 });
 
+/** No, when there is a key in these words, and the person did not say "anyway". */
+const keyIn = operation({
+  label: "desk.keyIn",
+  input: z.object({ text: z.string(), anyway: z.optional(z.boolean()) }),
+  depends: { guard: guardSlot.required },
+  run: async ({ guard }, { input: { text, anyway } }) => {
+    if (anyway) return undefined;
+    const why = await guard.run({ input: { text } });
+    return why === undefined ? undefined : ({ kind: "no", why, isKey: true } as const);
+  },
+});
+
 const send = operation({
   label: "desk.sendTask",
   input: api["thread.send"].input,
-  depends: { send: sendSlot.required, viewer: viewer.required, said },
-  run: async ({ send, viewer, said }, { input }) =>
-    said.run({ input: await send.run({ input: { ...input, by: viewer.name } }) }),
+  depends: { send: sendSlot.required, viewer: viewer.required, said, keyIn },
+  run: async ({ send, viewer, said, keyIn }, { input: { anyway, ...task } }): Promise<Said> => {
+    const no = await keyIn.run({ input: { text: `${task.text}\n${task.check ?? ""}`, anyway } });
+    if (no) return no;
+    return said.run({ input: await send.run({ input: { ...task, by: viewer.name } }) });
+  },
+});
+
+/** The words of a tap. Most have none. */
+const wordsOf = operation({
+  label: "desk.wordsOf",
+  input: tapShape,
+  run: (_, { input: tap }) => {
+    if (tap.kind === "answer") return tap.value;
+    return tap.kind === "edit" ? tap.text : "";
+  },
 });
 
 const tell = operation({
   label: "desk.tellThread",
   input: api["thread.tell"].input,
-  depends: { tell: tellSlot.required, viewer: viewer.required, said },
-  run: async ({ tell, viewer, said }, { input: { thread, tap } }) => {
+  depends: { tell: tellSlot.required, viewer: viewer.required, said, keyIn, wordsOf },
+  run: async (
+    { tell, viewer, said, keyIn, wordsOf },
+    { input: { thread, tap, anyway } },
+  ): Promise<Said> => {
+    const no = await keyIn.run({ input: { text: wordsOf.run({ input: tap }), anyway } });
+    if (no) return no;
+
     const word = tap.kind === "answer" ? { ...tap, by: viewer.name } : tap;
     return said.run({ input: await tell.run({ input: { thread, said: word } }) });
   },
@@ -382,16 +426,19 @@ const partIn = operation({
 const pick = operation({
   label: "desk.pick",
   input: api["thread.pick"].input,
-  depends: { send: sendSlot.required, viewer: viewer.required, said, partIn, taskOf },
+  depends: { send: sendSlot.required, viewer: viewer.required, said, partIn, taskOf, keyIn },
   run: async (
-    { send, viewer, said, partIn, taskOf },
-    { input: { thread, line, at, values } },
+    { send, viewer, said, partIn, taskOf, keyIn },
+    { input: { thread, line, at, values, anyway } },
   ): Promise<Said> => {
     const part = await partIn.run({ input: { thread, line, at } });
     if (!part) return { kind: "no", why: "This is not there any more." };
 
     const made = taskOf.run({ input: { part, values } });
     if (made.kind === "wrong") return { kind: "no", why: "Fill in each field." };
+
+    const no = await keyIn.run({ input: { text: made.text, anyway } });
+    if (no) return no;
 
     const id = pickId.parse({ line, at });
     const got = await send.run({ input: { thread, id, text: made.text, by: viewer.name } });
@@ -406,6 +453,44 @@ const want = operation({
   input: api["phone.want"].input,
   depends: { want: wantSlot.required, viewer: viewer.required },
   run: ({ want, viewer }, { input }) => want.run({ input: { phone: viewer.id, box: input } }),
+});
+
+const seeSecrets = operation({
+  label: "desk.seeSecrets",
+  input: api["secret.list"].input,
+  depends: { all: secretsSlot.required, projects: projects.required },
+  run: async ({ all, projects }) => ({
+    secrets: [...(await all.run())],
+    projects: Object.keys(projects),
+  }),
+});
+
+const saveSecret = operation({
+  label: "desk.saveOneSecret",
+  input: api["secret.save"].input,
+  depends: { save: saveSecretSlot.required, viewer: viewer.required },
+  run: async ({ save, viewer }, { input: words }): Promise<Said> => {
+    const got = await save.run({ input: { words, by: viewer.name } });
+    return got.kind === "no" ? { kind: "no", why: got.why.join("\n") } : { kind: "done" };
+  },
+});
+
+const NO_SECRET: Said = { kind: "no", why: "This secret is not there any more." };
+
+const removeSecret = operation({
+  label: "desk.removeOneSecret",
+  input: api["secret.remove"].input,
+  depends: { remove: removeSecretSlot.required, viewer: viewer.required },
+  run: async ({ remove, viewer }, { input: { name } }): Promise<Said> =>
+    (await remove.run({ input: { name, by: viewer.name } })) ? { kind: "done" } : NO_SECRET,
+});
+
+const closeSecret = operation({
+  label: "desk.closeOneSecret",
+  input: api["secret.close"].input,
+  depends: { close: closeSecretSlot.required, viewer: viewer.required },
+  run: async ({ close, viewer }, { input: { name } }): Promise<Said> =>
+    (await close.run({ input: { name, by: viewer.name } })) ? { kind: "done" } : NO_SECRET,
 });
 
 /** The text of one thread grew, or its agent does something else. */
@@ -739,6 +824,11 @@ export const desk = capsule({
     saveScreens: saveScreensSlot.required,
     undoScreens: undoScreensSlot.required,
     resetScreens: resetScreensSlot.required,
+    guard: guardSlot.required,
+    secrets: secretsSlot.required,
+    saveSecret: saveSecretSlot.required,
+    removeSecret: removeSecretSlot.required,
+    closeSecret: closeSecretSlot.required,
     issues: withIssues.required,
     chats: withChats.required,
     alarms: alarmsSlot.required,
@@ -770,6 +860,10 @@ export const desk = capsule({
     screensFile,
     saveScreens,
     turnScreensBack,
+    seeSecrets,
+    saveSecret,
+    removeSecret,
+    closeSecret,
   },
   hooks: {
     async start({ next, load, run, config }) {

@@ -6,6 +6,7 @@ import { makeTestClock } from "@tinkered/core/testing";
 import { afterEach, expect, test } from "vite-plus/test";
 
 import { page } from "@/page";
+import { chest } from "@/page/chest";
 import { api } from "@/page/contract";
 import { blocks, groups, hand, link, pages } from "@/page/hand";
 import { endedBy, moved, rack } from "@/page/rack";
@@ -733,4 +734,94 @@ test("the whole text goes out again each 5 seconds while it grows", async () => 
   expect(wholes.length).toBeGreaterThan(0);
   expect(wholes.length).toBeLessThan(4);
   expect(wholes.every((text) => "one two three four five six seven".startsWith(text))).toBe(true);
+});
+
+/** Made up, in the form of a token of GitHub. */
+const LOOKS = `ghp_${"aB3d".repeat(9)}`;
+
+test("you keep a secret on the page, change it, take your yes back, and delete it", async () => {
+  const { open, secrets } = await makeBoth();
+  const { scope } = await open();
+  const view = hold(scope.resolve(chest.view));
+  await scope.run(chest.see);
+  expect(view()).toEqual({ secrets: [], projects: ["home"] });
+
+  const shop = { name: "SHOP_KEY", text: "a real key 4711", projects: ["home"] };
+  const save = (more: object) => scope.run(chest.save, { input: { ...shop, hosts: "", ...more } });
+  expect(await save({})).toEqual({
+    kind: "no",
+    why: expect.stringContaining("at least one address"),
+  });
+  expect(await save({ hosts: "api.shop.test, pay.shop.test api.shop.test" })).toMatchObject({
+    kind: "done",
+  });
+  expect(view()?.secrets).toMatchObject([
+    { name: "SHOP_KEY", hosts: ["api.shop.test", "pay.shop.test"], threads: [] },
+  ]);
+  expect(JSON.stringify(view())).not.toContain("4711");
+
+  // With an empty field the text stays.
+  expect(await save({ text: "", hosts: "api.shop.test" })).toMatchObject({ kind: "done" });
+  expect((await secrets())[0]?.hosts).toEqual(["api.shop.test"]);
+
+  const name = { input: { name: "SHOP_KEY" } };
+  expect(await scope.run(chest.close, name)).toMatchObject({ kind: "done" });
+  expect(await scope.run(chest.remove, name)).toMatchObject({ kind: "done" });
+  expect(view()?.secrets).toEqual([]);
+
+  const gone = { kind: "no", why: "This secret is not there any more." };
+  expect(await scope.run(chest.close, name)).toEqual(gone);
+  expect(await scope.run(chest.remove, name)).toEqual(gone);
+});
+
+test("you give a secret to the agent that asks, and your yes goes with it", async () => {
+  const { line, open, secret, secrets } = await makeBoth();
+  await line(["send", "a", "ask A key? | yes | no; say Bye"]);
+  await secret({
+    name: "SHOP_KEY",
+    text: "the first one",
+    hosts: ["pay.shop.test"],
+    projects: ["home"],
+  });
+  const phone = await open();
+  const a = openThread(phone, "a");
+  await expect.poll(() => a.state()?.question?.ask).toBe("A key?");
+
+  const given = { name: "SHOP_KEY", hosts: "api.shop.test", projects: ["home"] };
+  const give = (text: string) =>
+    phone.scope.run(chest.give, {
+      input: { ...given, text, thread: "a", question: a.state()?.question?.id ?? "" },
+    });
+  expect(await give("short")).toMatchObject({ kind: "no" });
+  expect(a.state()?.question?.ask).toBe("A key?");
+
+  expect(await give("a real key 4711")).toMatchObject({ kind: "done" });
+  await expect.poll(a.texts).toEqual(["Bye"]);
+  expect((await secrets())[0]?.hosts).toEqual(["api.shop.test", "pay.shop.test"]);
+});
+
+test("words with a key in them stop on the page, until you say that they go anyway", async () => {
+  const { line, open } = await makeBoth();
+  await line(["send", "a", "wait 60s", "--id", "a1"]);
+  await line(["send", "a", "say two", "--id", "two"]);
+  const phone = await open();
+  const a = openThread(phone, "a");
+  const held = { kind: "no", isKey: true, why: expect.stringContaining("a token of GitHub") };
+  const waiting = () => a.state()?.waiting.map((task) => task.text);
+  await expect.poll(waiting).toEqual(["say two"]);
+
+  const text = `say ${LOOKS}`;
+  const edit = { kind: "edit", task: "two", text } as const;
+  const tell = (anyway?: boolean) =>
+    phone.scope.run(page.api["thread.tell"], { input: { thread: "a", tap: edit, anyway } });
+  expect(await tell()).toEqual(held);
+  expect(waiting()).toEqual(["say two"]);
+  expect(await tell(true)).toMatchObject({ kind: "done" });
+  await expect.poll(waiting).toEqual([text]);
+
+  const send = (anyway?: boolean) => phone.scope.run(hand.send, { input: { for: "a", anyway } });
+  phone.scope.run(hand.change, { input: { for: "a", text } });
+  expect(await send()).toMatchObject(held);
+  expect(await send(true)).toMatchObject({ kind: "done" });
+  await expect.poll(waiting).toEqual([text, text]);
 });

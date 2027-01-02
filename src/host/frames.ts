@@ -6,7 +6,15 @@ import { z } from "zod/mini";
 // an empty piece says: still here. The first piece is the status with the headers, and the last one says
 // that this was all. Without it the answer broke.
 
-const headShape = z.object({ status: z.number(), headers: z.record(z.string(), z.string()) });
+const headShape = z.object({
+  status: z.number(),
+  headers: z.record(z.string(), z.string()),
+  /** Each has its own line. */
+  cookies: z._default(z.array(z.string()), []),
+});
+
+/** An answer with one of these has no body at all. */
+const BARE = [204, 205, 304];
 
 /** A call says something at least this often. */
 const PULSE = 15_000;
@@ -21,8 +29,9 @@ export const headOf = operation({
   label: "frames.headOf",
   input: z.object({ answer: z.instanceof(Response) }),
   run: (_, { input: { answer } }) => {
-    const headers = Object.fromEntries(answer.headers);
-    return new TextEncoder().encode(JSON.stringify({ status: answer.status, headers }));
+    const { "set-cookie": _cookie, ...headers } = Object.fromEntries(answer.headers);
+    const cookies = answer.headers.getSetCookie();
+    return new TextEncoder().encode(JSON.stringify({ status: answer.status, headers, cookies }));
   },
 });
 
@@ -102,7 +111,14 @@ export const unpacked = operation({
 
     const head = await piece();
 
-    const { status, headers } = headShape.parse(JSON.parse(String(head)));
+    const { status, headers: all, cookies } = headShape.parse(JSON.parse(String(head)));
+    const headers = new Headers(all);
+    for (const cookie of cookies) headers.append("set-cookie", cookie);
+    if (BARE.includes(status)) {
+      await reader.cancel();
+      return new Response(null, { status, headers });
+    }
+
     const words = new ReadableStream<Uint8Array>({
       async pull(out) {
         const bytes = await piece();

@@ -2,13 +2,16 @@ import { Link } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
 import { ArrowLeft, ChevronRight, CircleQuestionMark, Ellipsis, Square } from "lucide-react";
 
+import { chest } from "@/page/chest";
 import { api, board, type ThreadView } from "@/page/contract";
 import { groups, growing, hand, pages } from "@/page/hand";
 import { endedBy } from "@/page/rack";
+import { NEW, wishShape } from "@/secrets/shapes";
 
 import { DrawnWords } from "./drawn";
 import { Lines, ToThread } from "./line";
 import { Files, Go, Say, Time, When, Why, Words, Write } from "./parts";
+import { Closed } from "./secrets";
 
 // One thread: its lines, what it asks you, what waits, and where you write.
 
@@ -23,15 +26,18 @@ function Own({ thread, question: { id, choices } }: { thread: string; question: 
   const to = `${thread} ${id}`;
   const value = useData(hand.drafts.of({ for: to }))?.text.trim();
 
+  const say = async (anyway: boolean) => {
+    if (!value) return;
+    const tap = { kind: "answer", question: id, value } as const;
+    const got = await tell.runAsync({ input: { thread, tap, anyway } }).catch(() => undefined);
+    if (got?.kind === "done") clear.run({ input: { for: to } });
+  };
+
   return (
     <form
-      onSubmit={async (event) => {
+      onSubmit={(event) => {
         event.preventDefault();
-        if (!value) return;
-
-        const tap = { kind: "answer", question: id, value } as const;
-        const got = await tell.runAsync({ input: { thread, tap } }).catch(() => undefined);
-        if (got?.kind === "done") clear.run({ input: { for: to } });
+        void say(false);
       }}
     >
       <Write
@@ -41,14 +47,78 @@ function Own({ thread, question: { id, choices } }: { thread: string; question: 
       >
         <Go name="Answer" disabled={tell.isPending || !value} />
       </Write>
-      <Why said={tell.data} error={tell.error} />
+      <Why said={tell.data} error={tell.error} anyway={() => void say(true)} />
     </form>
+  );
+}
+
+/** An agent asks for a secret. You write it here, so it is not in the thread. */
+function Give({ thread, question, call: { input: name, data = "" } }: GiveProps) {
+  const give = useRun(chest.give);
+  const wish = wishShape.safeParse(JSON.parse(data || "null"));
+  if (!wish.success) return null;
+
+  const { project, hosts } = wish.data;
+  return (
+    <form
+      className="secret"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const given = new FormData(event.currentTarget);
+        const text = String(given.get("text") ?? "");
+        const places = { hosts: String(given.get("hosts") ?? ""), projects: [project] };
+        give.run({ input: { thread, question, name, text, ...places } });
+      }}
+    >
+      <Closed label={`The text of ${name}`} required={false} />
+      <label>
+        Addresses that it is for
+        <input name="hosts" required defaultValue={hosts.join(" ")} spellCheck={false} />
+      </label>
+      <button disabled={give.isPending}>Keep it, and say yes</button>
+      <Why said={give.data} error={give.error} />
+    </form>
+  );
+}
+
+type GiveProps = {
+  readonly thread: string;
+  readonly question: string;
+  readonly call: Extract<Asked, { about: "may" }>["call"];
+};
+
+/** What you can answer with one tap. */
+function Choices({ thread, question: { id, choices } }: { thread: string; question: Asked }) {
+  if (!choices.length) return null;
+  return (
+    <div className="choices">
+      {choices.map((value) => (
+        <Say key={value} thread={thread} tap={{ kind: "answer", question: id, value }}>
+          {value}
+        </Say>
+      ))}
+    </div>
+  );
+}
+
+/** How you answer. A new secret has a field of its own, which also says yes. */
+function Answer({ thread, question }: { thread: string; question: Asked }) {
+  if (question.about !== "may" || question.call.name !== NEW) {
+    return <Choices thread={thread} question={question} />;
+  }
+
+  const choices = question.choices.filter((value) => value !== "yes");
+  return (
+    <>
+      <Give thread={thread} question={question.id} call={question.call} />
+      <Choices thread={thread} question={{ ...question, choices }} />
+    </>
   );
 }
 
 /** A question holds the thread. So its answer is the largest thing here. */
 function Ask({ thread, question }: { thread: string; question: Asked }) {
-  const { id, ask, choices, about } = question;
+  const { ask, about } = question;
   const note = about === "may" || about === "happened" ? question.call.note : undefined;
   return (
     <section className="ask" aria-label="Question">
@@ -57,15 +127,7 @@ function Ask({ thread, question }: { thread: string; question: Asked }) {
         <Words text={ask} />
       </div>
       {note ? <pre tabIndex={0}>{note}</pre> : null}
-      {choices.length ? (
-        <div className="choices">
-          {choices.map((value) => (
-            <Say key={value} thread={thread} tap={{ kind: "answer", question: id, value }}>
-              {value}
-            </Say>
-          ))}
-        </div>
-      ) : null}
+      <Answer thread={thread} question={question} />
       {about === "agent" ? <Own thread={thread} question={question} /> : null}
     </section>
   );
@@ -76,16 +138,20 @@ function Change({ thread, task }: { thread: string; task: Task }) {
   const tell = useRun(api["thread.tell"]);
   const edit = useRun(hand.edit);
 
+  const say = async (form: HTMLFormElement | null, anyway: boolean) => {
+    const text = form && new FormData(form).get("text");
+    if (typeof text !== "string" || !text.trim()) return;
+
+    const tap = { kind: "edit", task: task.id, text: text.trim() } as const;
+    const got = await tell.runAsync({ input: { thread, tap, anyway } }).catch(() => undefined);
+    if (got?.kind === "done") edit.run({ input: { task: null } });
+  };
+
   return (
     <form
-      onSubmit={async (event) => {
+      onSubmit={(event) => {
         event.preventDefault();
-        const text = new FormData(event.currentTarget).get("text");
-        if (typeof text !== "string" || !text.trim()) return;
-
-        const tap = { kind: "edit", task: task.id, text: text.trim() } as const;
-        const got = await tell.runAsync({ input: { thread, tap } }).catch(() => undefined);
-        if (got?.kind === "done") edit.run({ input: { task: null } });
+        void say(event.currentTarget, false);
       }}
     >
       <textarea name="text" aria-label="The words of this task" defaultValue={task.text} rows={2} />
@@ -95,7 +161,7 @@ function Change({ thread, task }: { thread: string; task: Task }) {
         </button>
         <button disabled={tell.isPending}>Save</button>
       </div>
-      <Why said={tell.data} error={tell.error} />
+      <Why said={tell.data} error={tell.error} anyway={(form) => void say(form, true)} />
     </form>
   );
 }
@@ -283,7 +349,11 @@ function More({ state }: { state: ThreadView }) {
         send.run({ input: { for: thread } });
       }}
     >
-      <Why said={send.data} error={send.error} />
+      <Why
+        said={send.data}
+        error={send.error}
+        anyway={() => send.run({ input: { for: thread, anyway: true } })}
+      />
       <Write to={thread} label="The next task" busy={send.isPending}>
         <div className="row">
           <Sets state={state} />

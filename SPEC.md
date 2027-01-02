@@ -38,6 +38,7 @@ It is for one person with coding work first. A team can come later.
 - **Host:** a machine that runs agents. **Place:** room for one turn on it.
 - **Child:** a thread that an agent started. **Branch:** a second try from an older task.
 - **Screen:** what you see on the page and in the terminal. It is a list of **blocks**, and each block is a whole part, such as the list of threads.
+- **Secret:** a password or key that agents use and never see. **Stand-in:** a text in its place that opens nothing.
 - **Preset:** a file with the roles of a project, and what each one may do. **Role:** what one agent in it is for.
 
 ## 3. The rules
@@ -765,7 +766,7 @@ roles:
 - A thread of an issue or of Slack ends too. The next comment there hears it.
 - **The same for each preset:** only a person approves. Each text says who wrote it. Each task that was given has one result, and it goes to the giver. A machine with no free place only makes work wait.
 - A project can be stricter with `push`: `ask`, `yes` or `no`. A thread with the mark `outside` stays stricter too.
-- Four presets come with Turnyard: `chat`, `project-chat`, `mission` and `master`. You can change them, as your own. An update of Turnyard can bring a next version of them, but never after one that you saved. A project stays on its version.
+- Four presets come with Turnyard: `chat`, `project-chat`, `mission` and `master`. The first three have the right `secrets`, and each thread needs your yes. You can change them, as your own. An update of Turnyard can bring a next version of them, but never after one that you saved. A project stays on its version.
 
 </details>
 
@@ -1119,6 +1120,58 @@ With many servers, a collector keeps all faults, all slow runs, and one of ten o
 - The container also has no sign-in of a plan. It has only a pass, and the pass ends with the turn.
 - The gate sends the sign-in of your plan in place of the agent. CLIProxyAPI also signs in in its place. The provider may not accept this, and can close the account. An API key does not have this risk.
 
+**Agents use your passwords and keys, and never see one.** You keep a secret on the page, and say for which addresses and projects it is.
+
+- **The agent gets a stand-in.** When its request goes to one of these addresses, Turnyard puts the real text in on the way out. For each other address, only the stand-in goes.
+- **The answer is cleaned too.** When the address sends the secret back, the agent reads the stand-in there.
+- **Only a role with the right `secrets` has any.** It can need your yes, once for each thread, until you take it back. An agent that works where strangers write never has one.
+- **An agent can ask for a secret that is missing.** You write it into a closed field of the question. It goes to your secrets, and not into the thread.
+- **A key in the words of a task stops there.** The page, the terminal and the API ask you first. We know your secrets and the usual forms of a key, but we do not know a password that you never gave us.
+- **It works for requests over HTTP.** A database, SSH and a signed request, as for Amazon, need the real text in the container. So they do not work with a secret.
+
+<details><summary>Exact: the secrets</summary>
+
+```ts
+// one sealed paper in the book
+{ name: "SHOP_KEY",
+  hosts: ["api.shop.example"],
+  projects: ["shop"],
+  standIn: "standin-shop-key-…",
+  value: { from: "turnyard", text },
+  threads: ["shop-1"], // your yes
+  by, at }
+```
+
+```yaml
+# in a role of a preset
+secrets:
+  use: [SHOP_KEY]     # or any
+  approval: required  # or none
+  maxCalls: 200
+```
+
+| Field | What it means |
+|---|---|
+| `name` | The name in the environment of the container. A name that programs need, such as `PATH`, is refused. |
+| `hosts` | Full names, with no wildcard. The project can reach them, also when they are not on its list. |
+| `value` | `from` says who keeps the text. Today only Turnyard does. A password manager gets its own kind here. |
+| `use` | The secrets that this role can have, of those that its project has. |
+| `approval` | `required`: the first request with it in a thread asks you. `none`: it goes without. |
+| `maxCalls` | So many requests to addresses with a secret, for each start of the agent. |
+
+- A text is one line, with 8 to 16,384 plain characters. No call, page or command gives it back. Only your own key or your signed-in page can keep, change or delete one.
+- With Postgres, the servers need the same seal. Without one, a secret is refused.
+- The door of the machine ends TLS for these addresses, with an authority of its own that only its containers trust. It is made new at each start, and its key stays in memory. All other addresses go through closed, as before.
+- The swap and the request are on the server. So a second machine never has the real text.
+- The swap is in the path, the headers, also in Basic, and the body, up to 64 MB. The way back hides the text as it is, and in the forms of a URL, JSON and base64. A redirect goes back to the agent, and is not followed.
+- A request that needs your yes ends the run, as a push does. After the yes, the agent hears that it can send the request again. A check and a plain command cannot ask, so their request is refused.
+- The records have who kept, changed or deleted a secret, each yes, and how often it was used and for which address. They never have the text.
+- `secrets()` shows an agent its names, addresses and stand-ins. `new-secret({ name, hosts, why })` asks you for one.
+- The check of the words is before the thread writes a line. The API answers 422 with `isKey`, and takes the same words with `anyway: true`. Words from GitHub and Slack are in another place already, so they are not stopped.
+- A service that trades the secret for a new key gives that new key to the agent. A service that changes the form of the text can show it. HTTP/2 with no HTTP/1.1, and WebSockets, do not work for these addresses.
+
+</details>
+
 <details><summary>Exact</summary>
 
 - Sign-in of one person: a link from the machine, or GitHub for the one account in the settings, by its number. The app at GitHub belongs to that person. For a team, sign-in is OpenID Connect.
@@ -1223,8 +1276,10 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | 10. Memory | Let a project remember, beyond one thread. |
 | 11. Topics | Let several agents and people talk about one subject. The topics are the to-do list too. |
 | 12. Screens | Tell an agent what you want to see, and the page and the terminal change. |
+| 13. Secrets | Let an agent use a password or key that it never sees. |
+| 14. Password manager | Keep such a secret in the manager that you have already. |
 
-Steps 1 to 10 and 12 are built.
+Steps 1 to 10, 12 and 13 are built.
 
 **A step is done when its tests pass, not when it works once.** The tests stop each part at each point, and look if a task got lost.
 
@@ -1244,6 +1299,8 @@ Steps 1 to 10 and 12 are built.
 | 10 | Instructions of a project, with versions. Memory banks in the preset, each with a scope, a time and a limit; `remember` and `recall` for a role. Only a person can forget. | A new thread knows what an old one learned. |
 | 11 | Topics in the preset: who may open one, who wakes, what it needs first, and when it is done. | Two agents end a topic without a person, or stop at a limit. |
 | 12 | The screens as one file of whole blocks, with versions. The right `screens`, two tools, and what no screen can hide. | A change counts once with each cut, and a thread that needs you shows on each screen. |
+| 13 | Secrets: the page, the stand-in, the swap on the way out, the right `secrets`, the question for a new one, and the check of the words. | The real Claude Code and Codex use a key, and no line, file, log or trace has it. |
+| 14 | A password manager as the place of a secret. | You change a password there, and no agent has to know. |
 
 **The tests**
 

@@ -9,6 +9,7 @@ import { ScopeProvider } from "@tinkered/react";
 import { expect } from "vite-plus/test";
 
 import { page } from "@/page";
+import { chest } from "@/page/chest";
 import { hand } from "@/page/hand";
 import { screens } from "@/page/screens";
 import { told } from "@/page/told";
@@ -56,6 +57,7 @@ export const makeScreen = async (at: {
       page.api({ remote: ws.client }),
       yard,
       screens,
+      chest,
       hand({
         shelf,
         paste: { writeText: async (text) => void copied.push(text) },

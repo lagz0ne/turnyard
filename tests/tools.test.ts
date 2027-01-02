@@ -16,11 +16,13 @@ import type { Sums } from "@/numbers/shape";
 import { pauses } from "@/pauses";
 import type { Rights } from "@/presets/shapes";
 import { records } from "@/records";
+import { secrets } from "@/secrets";
+import { NEW } from "@/secrets/shapes";
 import { memory } from "@/stores/memory";
 import { harness } from "@/thread/harness";
 import type { Effect, Call, Rule, Task } from "@/thread/shapes";
 
-import { CREW, keep, makeKinds, makeRights, makeWalls, MASTER } from "./rights";
+import { CREW, keep, KEEPER, makeKinds, makeRights, makeWalls, MASTER } from "./rights";
 import { makeTracker } from "./tracker";
 import { makePapers } from "./world";
 
@@ -164,6 +166,14 @@ const begin = async ({
     server: "here",
     count: counts.count,
   });
+  const chest = secrets({
+    book,
+    record: written.write,
+    used: written.use,
+    projects: ["home"],
+    isSealed: true,
+    wire: fetch,
+  });
   const wanted = wishes();
   const others = mediator({ servers, wire: far, key: around.key, used: written.use });
   const own = tools({
@@ -176,6 +186,7 @@ const begin = async ({
     later: core.later,
     recall: core.recall,
     screen: core.screen,
+    mine: chest.mine,
     talk: around.talk,
     use: others.use,
   });
@@ -188,6 +199,7 @@ const begin = async ({
       written,
       kinds,
       walls,
+      chest,
       core,
       wanted,
       others,
@@ -233,7 +245,11 @@ const begin = async ({
       input: { id: "1", name, input: "", data, until: Date.now() + 9000 },
     });
   const state = (thread: string) => scope.run(core.state, { input: { thread } });
-  return { put, state, use, calls, url, say, ask, send, hears, act };
+  const keepSecret = (name: string) => {
+    const words = { name, text: "a real key 4711", hosts: ["api.shop.test"], projects: ["home"] };
+    return scope.run(chest.save, { input: { words, by: "you" } });
+  };
+  return { put, state, use, calls, url, say, ask, send, hears, act, keepSecret };
 };
 
 test("an agent finds the tool, with the roles that it can name", async () => {
@@ -336,6 +352,46 @@ test("an agent that strangers can talk to gets no screens", async () => {
   await put("a", "say Hello");
   expect((await ask("tools/list")).result.tools).toEqual([]);
   expect(await use("screens")).toMatchObject({ isError: true });
+});
+
+test("an agent with the right sees its secrets by their stand-ins, and asks for a new one", async () => {
+  const { ask, use, put, calls, keepSecret } = await begin({
+    preset: KEEPER.replace("name: team", "name: crew").replace("[any]", "[SHOP_KEY, POST_KEY]"),
+  });
+  await put("a", "say Hello");
+  const { tools } = (await ask("tools/list")).result;
+  const names = tools.map(({ name }: { name: string }) => name);
+  expect(names).toEqual(expect.arrayContaining(["secrets", "new-secret"]));
+  expect((await use("secrets")).content[0].text).toContain("Ask for one with `new-secret`");
+
+  await keepSecret("SHOP_KEY");
+  await keepSecret("OTHER_KEY");
+  const { text } = (await use("secrets")).content[0];
+  expect(text).toMatch(
+    /^- \$SHOP_KEY: standin-shop-key-\S+, for api\.shop\.test\. The person did not/,
+  );
+  expect(text).not.toMatch(/4711|OTHER_KEY/);
+
+  const wish = { name: "POST_KEY", hosts: ["api.post.test"], why: "To send the letters." };
+  expect(await use("new-secret", wish)).toMatchObject({ isError: false });
+  const data = JSON.stringify({ project: "home", thread: "a", hosts: ["api.post.test"] });
+  expect(calls).toEqual([{ name: NEW, input: "POST_KEY", note: wish.why, data }]);
+
+  const wrong = async (more: object) => (await use("new-secret", { ...wish, ...more })).content[0];
+  expect((await wrong({ name: "PATH" })).text).toContain("use this name already");
+  expect((await wrong({ hosts: ["http://x"] })).text).toContain("with no https://");
+  expect((await wrong({ name: "BANK_KEY" })).text).toContain("only: SHOP_KEY, POST_KEY.");
+  expect(calls).toHaveLength(1);
+});
+
+test("an agent that strangers can talk to, or whose preset says nothing, has no secrets", async () => {
+  for (const given of [{ preset: KEEPER.replace("name: team", "name: crew"), outside: true }, {}]) {
+    const { use, put, keepSecret } = await begin(given);
+    await put("a", "say Hello");
+    await keepSecret("SHOP_KEY");
+    expect(await use("secrets")).toMatchObject({ isError: true });
+    expect(await use("new-secret", { name: "SHOP_KEY" })).toMatchObject({ isError: true });
+  }
 });
 
 test("a call reaches the thread, and a wrong one says what is wrong", async () => {

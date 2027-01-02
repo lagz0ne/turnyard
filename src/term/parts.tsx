@@ -31,8 +31,13 @@ export function Note({ children }: { children: ReactNode }) {
   return <text fg={ink.quiet}>{children}</text>;
 }
 
+/** What is wrong, and what you can do. You see all of it, also when it is longer than the line. */
 export function Bad({ children }: { children: ReactNode }) {
-  return <text fg={ink.red}>{children}</text>;
+  return (
+    <text fg={ink.red} flexShrink={0} wrapMode="word">
+      {children}
+    </text>
+  );
 }
 
 /** The colors of each list that you pick from. */

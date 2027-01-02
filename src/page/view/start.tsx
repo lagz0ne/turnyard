@@ -33,23 +33,28 @@ export function Start() {
   ];
   const send = useRun(hand.send);
   const go = useNavigate();
+  const begin = async (form: HTMLFormElement | null, anyway: boolean) => {
+    if (!form) return;
+    const picked = new FormData(form);
+    const start = ways[Number(picked.get("start"))]?.start;
+
+    const check = proofShape.safeParse(picked.get("check")).data;
+    const got = await send
+      .runAsync({ input: { for: "", start: start && { ...start, check }, anyway } })
+      .catch(() => undefined);
+    if (got?.kind !== "done" || !got.thread) return;
+    await go({ to: "/t/$thread", params: { thread: got.thread } });
+  };
+
   return (
     <form
       className="write"
-      onSubmit={async (event) => {
+      onSubmit={(event) => {
         event.preventDefault();
-        const picked = new FormData(event.currentTarget);
-        const start = ways[Number(picked.get("start"))]?.start;
-
-        const check = proofShape.safeParse(picked.get("check")).data;
-        const got = await send
-          .runAsync({ input: { for: "", start: start && { ...start, check } } })
-          .catch(() => undefined);
-        if (got?.kind !== "done" || !got.thread) return;
-        await go({ to: "/t/$thread", params: { thread: got.thread } });
+        void begin(event.currentTarget, false);
       }}
     >
-      <Why said={send.data} error={send.error} />
+      <Why said={send.data} error={send.error} anyway={(form) => void begin(form, true)} />
       {waits.length > 0 && (
         <p className="quiet">
           No preset yet, so nothing starts there: {waits.map(({ project }) => project).join(", ")}.{" "}

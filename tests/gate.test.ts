@@ -93,6 +93,29 @@ const begin = async (
           throw new Error("No repository here.");
         },
       }),
+      has: operation({
+        label: "gate.hasNone",
+        input: z.object({ who: z.optional(z.custom<Caller>()), host: z.string() }),
+        run: (_, { input: { host } }): Promise<boolean> =>
+          host === "unsure.test"
+            ? Promise.reject(new Error("Nobody knows."))
+            : Promise.resolve(false),
+      }),
+      way: operation({
+        label: "gate.noWay",
+        input: z.object({
+          pass: z.string(),
+          who: z.custom<Caller>(),
+          host: z.string(),
+          asks: z.boolean(),
+        }),
+        run: (): Promise<string> => Promise.reject(new Error("There is no way.")),
+      }),
+      shut: operation({
+        label: "gate.noShut",
+        input: z.object({ pass: z.string() }),
+        run: () => Promise.resolve(),
+      }),
       tools: operation({
         label: "gate.brokenTools",
         input: z.custom<{ ask: IncomingMessage; answer: ServerResponse; thread: Caller }>(),
@@ -117,6 +140,9 @@ const begin = async (
     send: sends.send,
     git: broken.git,
     tools: broken.tools,
+    has: broken.has,
+    way: broken.way,
+    shut: broken.shut,
   });
   const scope = await createScope({
     capsules: [

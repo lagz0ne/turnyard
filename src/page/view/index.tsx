@@ -7,6 +7,7 @@ import {
 import type { Scope } from "@tinkered/core";
 import { useData } from "@tinkered/react";
 
+import { chest } from "@/page/chest";
 import { groups, hand, link } from "@/page/hand";
 import { rack } from "@/page/rack";
 import { screens as sheets } from "@/page/screens";
@@ -18,6 +19,7 @@ import { Machines } from "./machines";
 import { Logo } from "./parts";
 import { Preset, Presets } from "./presets";
 import { Project } from "./project";
+import { Secrets } from "./secrets";
 import { Sheets } from "./sheets";
 import { Thread } from "./thread";
 
@@ -117,6 +119,13 @@ const file = createRoute({
   component: Sheets,
 });
 
+const secrets = createRoute({
+  getParentRoute: () => root,
+  path: "/secrets",
+  onEnter: ({ context }) => void context.scope.settle(chest.see),
+  component: Secrets,
+});
+
 const project = createRoute({
   getParentRoute: () => root,
   path: "/project/$project",
@@ -136,4 +145,5 @@ export const screens = root.addChildren([
   project,
   screen,
   file,
+  secrets,
 ]);

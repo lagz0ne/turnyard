@@ -7,7 +7,7 @@ import { afterEach, expect, test } from "vite-plus/test";
 
 import { told } from "@/page/told";
 
-import { makeHouse } from "./house";
+import { makeHouse, paperIn } from "./house";
 import { makeMaker } from "./maker";
 import { enter, makePhone } from "./phone";
 import { FREE } from "./rights";
@@ -49,7 +49,9 @@ const notes = ({ got }: Maker) => got.map(({ note }) => note).slice(1);
 const makeHome = () => mkdtemp(join(tmpdir(), "turnyard-messages-"));
 
 /** What the server wrote down about messages. */
-const keptIn = (home: string) => readFile(join(home, "messages.json"), "utf8");
+const keptIn = (home: string) => paperIn(home, "messages");
+
+const fileIn = (home: string) => readFile(join(home, "messages.json"), "utf8");
 
 const writeKept = (home: string, text: string) => writeFile(join(home, "messages.json"), text);
 
@@ -144,7 +146,7 @@ test("the server stops before it knows that a message went out: the phone gets t
   await scope.run(told.turnOn);
 
   // The maker has it, and the server dies before it writes that down.
-  const before = await keptIn(home);
+  const before = await fileIn(home);
   await first.line(["send", "shop", "ask Which? | red | blue"]);
   await expect.poll(() => notes(maker)).toMatchObject([asks]);
   await stop();
@@ -228,7 +230,7 @@ test("a browser that has no messages, or where you said no", async () => {
   expect(strict.scope.resolve(told.state).get()).toBe("blocked");
   await strict.scope.run(told.look);
   expect(strict.scope.resolve(told.state).get()).toBe("blocked");
-  await expect(keptIn(home)).rejects.toThrow();
+  await expect(fileIn(home)).rejects.toThrow();
 
   // With messages on, the page says it again when it opens, and takes away what you opened.
   const phone = await signIn();

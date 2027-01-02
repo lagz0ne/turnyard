@@ -49,9 +49,10 @@ export function List() {
       </header>
       {place === "top" ? <Start /> : null}
       <Screen name={HOME} />
-      <Link to="/screens" className="foot">
-        Screens{version ? ` · version ${version}` : ""}
-      </Link>
+      <nav className="foot" aria-label="Yours">
+        <Link to="/secrets">Secrets</Link>
+        <Link to="/screens">Screens{version ? ` · version ${version}` : ""}</Link>
+      </nav>
     </>
   );
 }

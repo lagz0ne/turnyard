@@ -28,6 +28,7 @@ import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
 import { guests } from "@/host/guests";
 import { models } from "@/host/models";
+import { outlet } from "@/host/outlet";
 import { packs } from "@/host/packs";
 import { payers } from "@/host/payers";
 import { probe } from "@/host/probe";
@@ -42,6 +43,7 @@ import { enter } from "@/link/enter";
 import { hub, hubGit } from "@/link/hub";
 import { linkKeys } from "@/link/keys";
 import { linkPacks } from "@/link/packs";
+import { linkSecrets } from "@/link/secrets";
 import { numbers } from "@/numbers";
 import { seal } from "@/seal";
 import { ownSeal } from "@/seal/own";
@@ -168,6 +170,7 @@ await run(async ({ env, stdout, signal }) => {
     later: line.later,
     recall: line.recall,
     screen: line.screen,
+    mine: line.secrets,
     talk: between.talk,
     use: line.use,
   });
@@ -189,12 +192,23 @@ await run(async ({ env, stdout, signal }) => {
     accounts: settings.data.accounts,
     limits: here.limits,
   });
+  const sender = linkSecrets({ url, key, wire: fetch });
+  const exit = outlet({
+    dir: join(home, "outlet"),
+    door: gateDir,
+    mine: line.secrets,
+    send: sender.send,
+    wish: wanted.tell,
+  });
   const watched = gate({
     dir: gateDir,
     signIn: signIns.read,
     send: sends.send,
     git: origin.serve,
     tools: own.serve,
+    has: exit.has,
+    way: exit.open,
+    shut: exit.close,
   });
   const shed = linkPacks({ url, key, wire: fetch });
   const packing = packs({
@@ -252,6 +266,7 @@ await run(async ({ env, stdout, signal }) => {
     gate: watched.open,
     pick: payer.pick,
     way: watched.openWay,
+    secrets: exit.envFor,
     once: runner.once,
   });
   const packed = {
@@ -345,6 +360,8 @@ await run(async ({ env, stdout, signal }) => {
       own,
       between,
       origin,
+      sender,
+      exit,
       watched,
       shed,
       packing,

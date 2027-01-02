@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { Readable } from "node:stream";
 
 import { serve, ws } from "@tinkered/bun";
 import { exits } from "@tinkered/cli/test";
@@ -30,6 +31,7 @@ import { folders } from "@/host/folders";
 import { gate } from "@/host/gate";
 import { guests, guestsShape } from "@/host/guests";
 import { models } from "@/host/models";
+import { outlet } from "@/host/outlet";
 import { packStore } from "@/host/pack-store";
 import { packs } from "@/host/packs";
 import { payers } from "@/host/payers";
@@ -58,6 +60,9 @@ import { records } from "@/records";
 import { acts } from "@/restore/acts";
 import { lastRestore } from "@/restore/last";
 import { seal } from "@/seal";
+import { sealedBook } from "@/seal/book";
+import { secrets as chestOf } from "@/secrets";
+import type { Wire } from "@/secrets/out";
 import { memory } from "@/stores/memory";
 import { openStores } from "@/stores/open";
 import { papers } from "@/stores/papers";
@@ -71,6 +76,7 @@ import { files } from "@/surfaces/files";
 import { github } from "@/surfaces/github";
 import { messages } from "@/surfaces/messages";
 import { pageDoor } from "@/surfaces/page-door";
+import { paste } from "@/surfaces/paste";
 import { phones } from "@/surfaces/phones";
 import { programs } from "@/surfaces/programs";
 import { slack } from "@/surfaces/slack";
@@ -124,18 +130,31 @@ const outsideOf = ({
   maker = fetch,
   webhooks: places = [],
   rules = {},
+  shop = () => Promise.reject(new Error("There is no such address.")),
 }: {
   claude?: string;
   agent?: string;
   maker?: typeof fetch;
   webhooks?: string[];
   rules?: Record<string, unknown>;
-}) => ({ provider: claude ?? "http://127.0.0.1:9", usual: agent, maker, places, rules });
+  shop?: Wire;
+}) => ({ provider: claude ?? "http://127.0.0.1:9", usual: agent, maker, places, rules, shop });
 
 /** One server of more, on the same stores. */
 type Among = { name: string; postgres: string; nats: string; files?: string | undefined };
 
 const SEAL = "a seal for the tests, long enough";
+
+/** A paper of the book as a file of this home, opened with the seal. */
+export const paperIn = async (home: string, name: string) => {
+  const text = await readFile(join(home, `${name}.json`), "utf8");
+  const mine = seal({ secret: SEAL });
+
+  const scope = createScope({ capsules: [mine] });
+  const open = await scope.run(mine.open, { input: { name: `papers/${name}`, text } });
+  await scope.close();
+  return open;
+};
 
 /** Its folder and its stores. A server that stops and starts again needs stores that stay. */
 const makeStores = async (kept?: string, among?: Among) => {
@@ -154,8 +173,9 @@ const makeStores = async (kept?: string, among?: Among) => {
   const closer = seal({ secret: SEAL });
   if (!kept) {
     const home = await mkdtemp(join(tmpdir(), "turnyard-house-"));
-    const book = papers({ dir: home });
-    const own = shelf({ dir: home });
+    const own = papers({ dir: home });
+    const book = sealedBook({ book: own.book, close: closer.close, open: closer.open });
+    const files = shelf({ dir: home });
     return {
       name: "box",
       home,
@@ -163,16 +183,17 @@ const makeStores = async (kept?: string, among?: Among) => {
       store: here,
       book: book.book,
       objects: undefined,
-      notes: own.objects,
+      notes: files.objects,
       place: undefined,
       seal: closer,
-      stores: [here, closer, book, own],
+      stores: [here, closer, own, book, files],
     };
   }
 
   const store = sqlite({ file: join(kept, "turnyard.db") });
-  const book = papers({ dir: kept });
-  const own = shelf({ dir: kept });
+  const own = papers({ dir: kept });
+  const book = sealedBook({ book: own.book, close: closer.close, open: closer.open });
+  const files = shelf({ dir: kept });
   return {
     name: "box",
     home: kept,
@@ -180,10 +201,10 @@ const makeStores = async (kept?: string, among?: Among) => {
     store,
     book: book.book,
     objects: undefined,
-    notes: own.objects,
+    notes: files.objects,
     place: undefined,
     seal: closer,
-    stores: [here, store, closer, book, own],
+    stores: [here, store, closer, own, book, files],
   };
 };
 
@@ -363,6 +384,8 @@ export const makeHouse = async (
     far?: typeof fetch;
     /** The maker of the phones, which takes our messages for them. */
     maker?: typeof fetch;
+    /** The addresses that have a secret. */
+    shop?: Wire;
     /** The addresses that may hear about its threads. */
     webhooks?: string[];
     /** The folder of a server that stopped. */
@@ -373,7 +396,7 @@ export const makeHouse = async (
     among?: Among;
   } = {},
 ) => {
-  const { provider, usual, maker, places, rules } = outsideOf(options);
+  const { provider, usual, maker, places, rules, shop } = outsideOf(options);
   const {
     name,
     home,
@@ -439,6 +462,14 @@ export const makeHouse = async (
     { ...options, usual },
   );
   const walls = makeWalls({ book, live: here.live, record: written.write });
+  const chest = chestOf({
+    book,
+    record: written.write,
+    used: written.use,
+    projects: ["home"],
+    isSealed: true,
+    wire: shop,
+  });
   const crew = joins({
     book,
     url: "https://turnyard.example",
@@ -476,7 +507,7 @@ export const makeHouse = async (
     limits: store.limits,
     list: store.list,
     live: here.live,
-    acts: [outside.act, origin.act, walls.act, others.act],
+    acts: [outside.act, origin.act, walls.act, chest.act, others.act],
     note: outgoing.note,
     since,
     allowed,
@@ -506,6 +537,7 @@ export const makeHouse = async (
     later: core.later,
     recall: core.recall,
     screen: core.screen,
+    mine: chest.mine,
     talk: shared.talk,
     use: others.use,
   });
@@ -518,12 +550,22 @@ export const makeHouse = async (
     accounts: options.accounts,
     limits: store.limits,
   });
+  const exit = outlet({
+    dir: join(home, "outlet"),
+    door: way,
+    mine: chest.mine,
+    send: chest.send,
+    wish: wanted.tell,
+  });
   const watched = gate({
     dir: way,
     signIn: signIns.read,
     send: sends.send,
     git: origin.serve,
     tools: own.serve,
+    has: exit.has,
+    way: exit.open,
+    shut: exit.close,
   });
   const shed = packStore({ objects: notes, temp: join(home, "temp") });
   const packing = packs({
@@ -582,6 +624,7 @@ export const makeHouse = async (
     gate: watched.open,
     pick: payer.pick,
     way: watched.openWay,
+    secrets: exit.envFor,
     once: runner.once,
   });
   const program = kit(from);
@@ -729,6 +772,11 @@ export const makeHouse = async (
     instruct: kinds.instruct,
     screens: walls.shown,
     screensFile: walls.file,
+    guard: chest.guard,
+    secrets: chest.list,
+    saveSecret: chest.save,
+    removeSecret: chest.remove,
+    closeSecret: chest.close,
     saveScreens: walls.save,
     undoScreens: walls.undo,
     resetScreens: walls.reset,
@@ -770,6 +818,10 @@ export const makeHouse = async (
         "screens.file": table.screensFile,
         "screens.save": table.saveScreens,
         "screens.back": table.turnScreensBack,
+        "secret.list": table.seeSecrets,
+        "secret.save": table.saveSecret,
+        "secret.remove": table.removeSecret,
+        "secret.close": table.closeSecret,
         "phone.here": ringer.here,
         "phone.key": ringer.key,
         "phone.want": table.want,
@@ -840,6 +892,11 @@ export const makeHouse = async (
     instructions: kinds.instructions,
     instruct: kinds.instruct,
     screens: walls.file,
+    guard: chest.guard,
+    secrets: chest.list,
+    saveSecret: chest.save,
+    removeSecret: chest.remove,
+    closeSecret: chest.close,
     saveScreens: walls.save,
     undoScreens: walls.undo,
     resetScreens: walls.reset,
@@ -889,6 +946,8 @@ export const makeHouse = async (
     later: core.later,
     recall: core.recall,
     screen: core.screen,
+    secrets: chest.mine,
+    send: chest.send,
     use: others.use,
     git: gitDoor.serve,
     findPack: shed.find,
@@ -936,6 +995,8 @@ export const makeHouse = async (
       "/projects/*",
       "/screens",
       "/screens/*",
+      "/secrets",
+      "/secrets/*",
       "/keys",
       "/keys/*",
       "/hosts",
@@ -980,12 +1041,14 @@ export const makeHouse = async (
     held,
     kinds,
     walls,
+    chest,
     written,
     gitDoor,
     shown,
     machines,
     keyGate,
     own,
+    exit,
     watched,
     inside,
     parts,
@@ -1036,7 +1099,7 @@ export const makeHouse = async (
   /** One command of the command line, and what it wrote. */
   const line = async (
     argv: string[],
-    more: { key?: string; url?: string; looks?: boolean } = {},
+    more: { key?: string; url?: string; looks?: boolean; pipe?: string } = {},
   ) => {
     const out = makePaper();
     const note = makePaper();
@@ -1048,10 +1111,11 @@ export const makeHouse = async (
       stderr: note,
       terminal: more.looks ?? false,
       by: "ann",
+      stdin: Readable.from([more.pipe ?? ""]),
     });
 
     const place = await createScope({
-      capsules: [exits({ file: process.env.TINKER_EXITS }), own],
+      capsules: [exits({ file: process.env.TINKER_EXITS }), paste, own],
     }).ready;
     // A test ends after a minute. Before that, a command that hangs says how far it came.
     const late = setTimeout(() => {
@@ -1088,6 +1152,12 @@ export const makeHouse = async (
     clear: () => scope.run(cleaner.round),
     /** What an agent does with the tools `remember` and `recall`. */
     recall: (thread: string, ask: Recall) => scope.run(core.recall, { input: { thread, ask } }),
+    /** You give a secret, and what you see of all. */
+    secret: (words: unknown) => scope.run(chest.save, { input: { words, by: "you" } }),
+    secrets: () => scope.run(chest.list),
+    closeSecret: (name: string) => scope.run(chest.close, { input: { name, by: "you" } }),
+    dropSecret: (name: string) => scope.run(chest.remove, { input: { name, by: "you" } }),
+    records: () => scope.run(written.last, { input: { days: 1 } }),
     /** One more preset. */
     preset: (text: string) => scope.run(kinds.save, { input: { text, by: "you" } }),
     pack: () => scope.run(packing.round),

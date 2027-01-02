@@ -4,10 +4,11 @@ import { z } from "zod/mini";
 // The presets that a new Turnyard has. You can read each one, change it and save it, as your own ones.
 
 /** One more for each change of the texts below. So a Turnyard that is there gets the new ones, once. */
-export const STARTERS = 3;
+export const STARTERS = 4;
 
-/** The preset that came with the last change. A Turnyard that is there gets it too. */
-export const NEWEST = "master";
+/** The presets that came with a later change than the first one, and with which. A Turnyard that is there gets
+ * them too. */
+export const SINCE = new Map([["master", 3]]);
 
 const chat = `# You and one agent.
 name: chat
@@ -18,6 +19,7 @@ roles:
     agent: AGENT
     files: write
     tools: [ask, list, read, take, later, pushSERVERS]
+    secrets: { use: [any], approval: required, maxCalls: 200 }
     instructions: ""
 `;
 
@@ -155,6 +157,7 @@ roles:
     agent: AGENT
     files: write
     tools: [ask, list, read, take, later, pushSERVERS]
+    secrets: { use: [any], approval: required, maxCalls: 200 }
     memory: { decided: read, lessons: write }
     delegate:
       coordinator:
@@ -250,6 +253,7 @@ roles:
       You never say yes for the person, and you push only when the task asks for it.
   doer:
     tools: [list, read, takeSERVERS]
+    secrets: { use: [any], approval: required, maxCalls: 200 }
     memory: { decided: read, deadEnds: write }
     delegate:
       lead:

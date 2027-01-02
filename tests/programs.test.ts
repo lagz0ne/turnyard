@@ -1,13 +1,11 @@
 import { createHmac } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 
 import { makeTestClock } from "@tinkered/core/testing";
 import { afterEach, describe, expect, test } from "vite-plus/test";
 import { z } from "zod/mini";
 
 import { closeAll, closers } from "./coder";
-import { makeHouse } from "./house";
+import { makeHouse, paperIn } from "./house";
 
 // A program such as your CI: what its key allows, and how it hears that a thread needs it.
 
@@ -166,7 +164,7 @@ describe("a webhook", () => {
     await line(["send", "a", "say Hi", "--wait"]);
     const id = await follow();
 
-    const kept = () => readFile(join(home, "webhooks.json"), "utf8");
+    const kept = () => paperIn(home, "webhooks");
     expect(await kept()).toContain(id);
 
     await line(["delete", "a", "--yes"]);

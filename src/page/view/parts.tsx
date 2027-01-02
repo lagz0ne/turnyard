@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useData, useRun } from "@tinkered/react";
 import { ArrowUp, Check, Clock, Copy as Two, Paperclip, X } from "lucide-react";
 import { Markdown } from "markdown-to-jsx/react";
@@ -47,12 +48,32 @@ export function Time({ at, whole }: { at: number; whole?: boolean }) {
   );
 }
 
-/** Why something did not happen. */
-export function Why({ said, error }: { said?: { kind: string; why?: string }; error?: unknown }) {
+/** Why something did not happen. With a key in your words, you can still send them. */
+export function Why({ said, error, anyway }: WhyProps) {
+  if (said?.isKey && anyway) {
+    return (
+      <div role="alert">
+        <p>{said.why}</p>
+        <div className="ways">
+          <Link to="/secrets">Put it into your secrets</Link>
+          <button type="button" onClick={({ currentTarget }) => anyway(currentTarget.form)}>
+            Send it anyway
+          </button>
+        </div>
+      </div>
+    );
+  }
   if (said?.why) return <p role="alert">{said.why}</p>;
   if (error) return <p role="alert">No answer from the server. Try again: it counts once.</p>;
   return null;
 }
+
+type WhyProps = {
+  readonly said?: { kind: string; why?: string; isKey?: true | undefined } | undefined;
+  readonly error?: unknown;
+  /** It gets the form that it is in. */
+  readonly anyway?: (form: HTMLFormElement | null) => void;
+};
 
 function Mark({ copied }: { copied: boolean }) {
   return (

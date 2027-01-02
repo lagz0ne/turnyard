@@ -360,3 +360,28 @@ more:
   await press("ESCAPE");
   await sees("+ New thread");
 });
+
+test("words with a key in them go only when you press Enter again", async () => {
+  const { line, open, said } = await begin();
+  await line(["send", "a", "say Hello; ask Why?; say Bye", "--wait"]);
+  const { sees, press, type } = await open({ width: 160 });
+  await sees(/\? say Hello/);
+  await press("RETURN");
+  await sees(/Your answer/);
+
+  // Made up, in the form of GitHub.
+  const key = `ghp_${"aB3d".repeat(9)}`;
+  await type(key);
+  await press("RETURN");
+  await sees(/a token of GitHub[^]+Enter\s[^]*again to send it anyway/);
+  expect(await said("a")).toHaveLength(1);
+  await press("RETURN");
+  await sees(/- done/);
+  expect((await said("a")).at(-1)).toEqual([key, "ann"]);
+
+  await type(`say ${key}`);
+  await press("RETURN");
+  await sees(/a token of GitHub[^]+Enter\s[^]*again to send it anyway/);
+  await press("RETURN");
+  await expect.poll(async () => (await said("a")).at(-1)).toEqual([`say ${key}`, "ann"]);
+});

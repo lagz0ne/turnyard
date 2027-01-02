@@ -5,6 +5,7 @@ import type { Alarm } from "@/alarms/shape";
 import { pausedShape } from "@/pauses";
 import { memoryShown, movesShape, planShape } from "@/presets/shapes";
 import { type Shown, shownShape } from "@/screens/shapes";
+import { listedShape } from "@/secrets/shapes";
 import { rowShape } from "@/stores/slots";
 import { mailboxShape } from "@/surfaces/mailbox";
 import { factShape } from "@/thread/crew";
@@ -192,7 +193,12 @@ export type YardView = z.infer<typeof yardView>;
 
 const said = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("done") }),
-  z.object({ kind: z.literal("no"), why: z.string() }),
+  z.object({
+    kind: z.literal("no"),
+    why: z.string(),
+    /** There is a key in the words. With `anyway`, they go. */
+    isKey: z.optional(z.literal(true)),
+  }),
 ]);
 
 export type Said = z.infer<typeof said>;
@@ -202,6 +208,13 @@ export const pickId = z.pipe(
   z.object({ line: z.number(), at: z.number() }),
   z.transform(({ line, at }) => `part ${line}.${at}`),
 );
+
+const secretsView = z.object({ secrets: z.array(listedShape), projects: z.array(z.string()) });
+
+export type SecretsView = z.infer<typeof secretsView>;
+
+/** Send these words, also with a key in them. */
+const anyway = z.optional(z.boolean());
 
 export const api = rpc({
   /** A task. The same id twice is one task, so a page can send it again. */
@@ -217,12 +230,13 @@ export const api = rpc({
       project: z.optional(z.string()),
       agent: z.optional(z.string()),
       check: z.optional(proofShape),
+      anyway,
     }),
     output: said,
   },
   /** An answer, stop, go on, or a change of the tasks that wait. */
   "thread.tell": {
-    input: z.object({ thread: z.string(), tap: tapShape }),
+    input: z.object({ thread: z.string(), tap: tapShape, anyway }),
     output: said,
   },
   /** The thread goes, with its words, files and saves. */
@@ -235,6 +249,7 @@ export const api = rpc({
       line: z.number(),
       at: z.number(),
       values: z.array(z.string()),
+      anyway,
     }),
     output: said,
   },
@@ -293,6 +308,24 @@ export const api = rpc({
     input: z.object({ to: z.enum(["last", "first"]), version: z.int() }),
     output: said,
   },
+  /** Your secrets, without their texts, and the projects that can have one. */
+  "secret.list": {
+    input: z.object({}),
+    output: secretsView,
+  },
+  /** A new one, or a change. With no text, it keeps the one that it has. */
+  "secret.save": {
+    input: z.object({
+      name: z.string(),
+      text: z.optional(z.string()),
+      hosts: z.array(z.string()),
+      projects: z.array(z.string()),
+    }),
+    output: said,
+  },
+  "secret.remove": { input: z.object({ name: z.string() }), output: said },
+  /** Each yes for it is over. */
+  "secret.close": { input: z.object({ name: z.string() }), output: said },
   /** You are on this page, so your phone need not ring. `gone`: you put it away. */
   "phone.here": {
     input: z.object({ page: z.string(), thread: z.optional(z.string()), gone: z.boolean() }),
