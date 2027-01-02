@@ -213,6 +213,7 @@ export const makeShip = async (options: {
     open: ground.open,
     has: place.has,
     store: place.store,
+    tips: place.tips,
     once: runner.once,
   });
   const files = hub({
@@ -245,7 +246,7 @@ export const makeShip = async (options: {
     once: runner.once,
   });
   const program = kit(from);
-  const player = script({ pace: 0, recall: line.recall, screen: line.screen });
+  const player = script({ pace: 0, recall: line.recall, screen: line.screen, wish: wanted.tell });
   const coder = claude({ box: inside.open, kit: program.load });
   const third = acp({
     find: mine.find,
@@ -264,6 +265,7 @@ export const makeShip = async (options: {
     bring: files.bring,
     first: files.first,
     own: files.own,
+    changed: safe.changed,
     skills: safe.skills,
     give: added.give,
     check: inside.check,

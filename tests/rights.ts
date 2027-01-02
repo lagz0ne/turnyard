@@ -22,6 +22,8 @@ roles:
     files: write
     checkBefore: fails
     skills: [any]
+    maxContext: none
+    handoff: { limit: 40000, maxTotal: 10 }
     tools: ${all}
     delegate:
       agent:
@@ -41,9 +43,20 @@ export const ALONE = one(`roles:
     files: write
     checkBefore: fails
     skills: [any]
+    maxContext: none
+    handoff: { limit: 40000, maxTotal: 10 }
     tools: ${all}
     instructions: ""
 `);
+
+/** Its session is full soon, and then its task goes on in a fresh one. It can keep notes for that. */
+export const LONG = FREE.replace("maxContext: none", "maxContext: 5000")
+  .replace("limit: 40000", "limit: 900")
+  .replace(
+    "roles:\n",
+    "memory:\n  diary: { scope: thread, autoRecall: true, ttl: none, limit: 200 }\nroles:\n",
+  )
+  .replace('    instructions: ""', '    memory: { diary: write }\n    instructions: ""');
 
 /** You say yes before it gives work to others. */
 export const TEAM = FREE.replace("approval: none", "approval: required");
@@ -61,6 +74,8 @@ export const MASTER = one(`roles:
     files: read
     checkBefore: fails
     skills: [any]
+    maxContext: none
+    handoff: { limit: 40000, maxTotal: 10 }
     tools: [ask]
     screens: { change: [any], approval: none }
     instructions: ""
@@ -78,6 +93,8 @@ roles:
     files: write
     checkBefore: fails
     skills: [any]
+    maxContext: none
+    handoff: { limit: 40000, maxTotal: 10 }
     delegate:
       reader:
         threads: [new]
@@ -91,6 +108,8 @@ roles:
     files: read
     checkBefore: fails
     skills: [any]
+    maxContext: none
+    handoff: { limit: 40000, maxTotal: 10 }
     instructions: ""
 `)
   .replace("start: agent\n", "")
@@ -106,7 +125,14 @@ memory:
   tries: { scope: project, autoRecall: false, ttl: 24h, limit: 200 }
   notes: { scope: role, autoRecall: true, ttl: 7d, limit: 200 }
 defaults:
-  role: { agent: script, files: write, checkBefore: fails, skills: [any], tools: [] }
+  role:
+    agent: script
+    files: write
+    checkBefore: fails
+    skills: [any]
+    maxContext: none
+    handoff: { limit: 40000, maxTotal: 10 }
+    tools: []
   delegate:
     {
       threads: [new],
@@ -141,6 +167,8 @@ roles:
     files: write
     checkBefore: fails
     skills: [any]
+    maxContext: none
+    handoff: { limit: 40000, maxTotal: 10 }
     tools: []
     memory: { lessons: write, notes: write }
     instructions: Make.
@@ -200,6 +228,7 @@ export const makeKinds = (around: Around, more: More = {}) => {
     ...around,
     yaml: Bun.YAML.parse,
     aliases: guestsShape.parse(guests).named,
+    loops: guestsShape.parse(guests).loops,
     agents: [...known, ...Object.keys(guests)],
     servers: Object.keys(servers),
     projects: PROJECTS,

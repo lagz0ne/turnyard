@@ -1,7 +1,7 @@
 import { serve } from "bun";
 import { z } from "zod/mini";
 
-import { paceOf, piecesOf, sendParts, shareOf } from "./model";
+import { piecesOf, sendParts, lineIn, nextOf, shareOf, type Way, wayOf } from "./model";
 
 // A model that costs nothing: it plays the script in the task, for the real Codex. The words are the
 // same as in `model.ts`:
@@ -36,7 +36,7 @@ const placeIn = (input: readonly Item[]) => {
       .slice(at, at + 1)
       .flatMap(wordsOf)
       .findLast((one) => one.includes(START)) ?? "";
-  const line = text.slice(text.lastIndexOf(START) + START.length).split("\n")[0] ?? "";
+  const line = lineIn(text);
   const done = input.slice(at + 1).filter((one) => isCall(one) || one.role === "assistant").length;
   return { steps: line.split(";").map((step) => step.trim()), done };
 };
@@ -68,6 +68,7 @@ const answerOf = (step: string) => {
   const rest = words.join(" ");
   switch (verb) {
     case "run":
+    case "fill":
       return program(`text(await tools.exec_command(${JSON.stringify({ cmd: rest })}));`);
     case "write": {
       const [file = "", ...content] = words;
@@ -82,6 +83,8 @@ const answerOf = (step: string) => {
       return program(
         `text(await tools.mcp__turnyard__delegate(${JSON.stringify(shareOf(rest))}));`,
       );
+    case "handoff":
+      return program(`text(await tools.mcp__turnyard__handoff(${JSON.stringify(nextOf(rest))}));`);
     case "look":
       return program(`text(await tools.mcp__turnyard__read(${JSON.stringify({ thread: rest })}));`);
     case "use": {
@@ -134,14 +137,14 @@ const partsOf = (
   ];
 };
 
-const streamOf = (items: readonly Parameters<typeof partsOf>[0][], pace = 0) => {
+const streamOf = (items: readonly Parameters<typeof partsOf>[0][], { pace, more }: Way) => {
   const id = `resp_${crypto.randomUUID()}`;
   const usage = {
-    input_tokens: 3210,
-    input_tokens_details: { cached_tokens: 3000 },
+    input_tokens: 3210 + more,
+    input_tokens_details: { cached_tokens: 3000 + more },
     output_tokens: 40,
     output_tokens_details: { reasoning_tokens: 0 },
-    total_tokens: 3250,
+    total_tokens: 3250 + more,
   };
   const events = [
     { type: "response.created", response: { id } },
@@ -179,8 +182,8 @@ export const makeCodexModel = () => {
       const step = steps[done] ?? "";
       await Bun.sleep(step.startsWith("slowly") ? 1000 : 0);
       const [verb, ...thought] = step.split(" ");
-      if (verb === "think") return streamOf([think(thought.join(" ")), say("I know.")]);
-      return streamOf([answerOf(step)], paceOf(step));
+      const thinks = [think(thought.join(" ")), say("I know.")];
+      return streamOf(verb === "think" ? thinks : [answerOf(step)], wayOf(step));
     },
   });
   return {

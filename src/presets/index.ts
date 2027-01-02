@@ -7,7 +7,7 @@ import { bookSlot, listSlot, liveSlot } from "@/stores/slots";
 import { check, yamlTag } from "./form";
 import { instruct, instructionsOf, newestOf, wordsFor } from "./instructions";
 import { load, textOf } from "./load";
-import { forget, memoriesOf, recall } from "./memory";
+import { forget, forgetThreads, memoriesOf, recall } from "./memory";
 import { ended, migrate, planned } from "./migration";
 import {
   addPaper,
@@ -23,6 +23,7 @@ import {
 } from "./papers";
 import { type Pin, pinShape, type Preset, type Rights, type Seat } from "./shapes";
 import { SINCE, STARTERS, startersOf } from "./starters";
+import { summaryAt } from "./windows";
 
 // The presets of all servers. Each version is a paper of its own, and it never changes.
 
@@ -33,6 +34,11 @@ const aliases = tag<Readonly<Record<string, { agent: string; model?: string | un
 
 /** All names that a role can have as its agent. */
 const agents = tag<readonly string[]>({ label: "presets.agents" });
+
+/** Our own agent with other models, and the tokens that fit in each one. */
+const loops = tag<
+  Readonly<Record<string, { model?: string | undefined; context?: number | undefined }>>
+>({ label: "presets.loops" });
 
 /** The servers of other people, by their names. */
 const servers = tag<readonly string[]>({ label: "presets.servers" });
@@ -56,6 +62,23 @@ const strangers = operation({
         ([name, role]) =>
           `roles.${name}.agent: there is no agent "${role.agent}" in turnyard.json. There is: ${agents.join(", ")}.`,
       ),
+});
+
+/** The roles whose session gets a summary before they hand off. */
+const tooLate = operation({
+  label: "presets.tooLate",
+  input: z.custom<Preset>(),
+  depends: { aliases: aliases.required, loops: loops.required, summaryAt },
+  run: ({ aliases, loops, summaryAt }, { input: { roles } }) =>
+    Object.entries(roles).flatMap(([name, { agent, maxContext }]) => {
+      const own = Object.hasOwn(loops, agent) ? { ...loops[agent], agent: "loop" } : { agent };
+      const input = Object.hasOwn(aliases, agent) ? { ...own, ...aliases[agent] } : own;
+      const at = summaryAt.run({ input });
+      if (at === undefined || typeof maxContext !== "number" || maxContext < at) return [];
+      return [
+        `roles.${name}.maxContext: it must be less than ${at}. There the agent "${agent}" makes a summary by itself.`,
+      ];
+    }),
 });
 
 /** Writes the next version down. */
@@ -87,16 +110,17 @@ const save = operation({
     check,
     servers: servers.required,
     strangers,
+    tooLate,
     pinOf,
     textOf,
     keep,
     record: recordSlot.required,
   },
   run: async (deps, { input: { text, by } }): Promise<Kept> => {
-    const { check, servers, strangers, pinOf, textOf, keep, record } = deps;
+    const { check, servers, strangers, tooLate, pinOf, textOf, keep, record } = deps;
     const got = check.run({ input: { text, servers: [...servers] } });
     if (got.kind === "no") return got;
-    const why = strangers.run({ input: got.preset });
+    const why = [...strangers.run({ input: got.preset }), ...tooLate.run({ input: got.preset })];
     if (why.length) return { kind: "no", why };
 
     const { name } = got.preset;
@@ -198,7 +222,7 @@ const seatOf = operation({
     const one = Object.hasOwn(roles, name) ? roles[name] : undefined;
     if (!one) return undefined;
 
-    const { files, checkBefore, skills, tools, delegate, agent, screens, secrets } = one;
+    const { agent, instructions: _text, memory: _banks, ...may } = one;
     const { preset, version, epoch, instructions } = pin;
     const rights: Rights = {
       preset,
@@ -206,16 +230,10 @@ const seatOf = operation({
       epoch,
       instructions,
       name,
-      files,
-      checkBefore,
-      skills,
-      tools,
-      delegate,
+      ...may,
       maxTries,
       maxDepth,
       memory: banksOf.run({ input: { role: one, memory } }),
-      screens,
-      secrets,
       team: teamOf.run({ input: { roles } }),
     };
     return { role: rights, ...agentOf.run({ input: { name: agent } }) };
@@ -400,6 +418,8 @@ export const presets = capsule({
     record: recordSlot.required,
     yaml: yamlTag.required,
     aliases: aliases.required,
+    /** Our own agent with other models. */
+    loops: loops.required,
     agents: agents.required,
     servers: servers.required,
     projects: projects.required,
@@ -421,6 +441,7 @@ export const presets = capsule({
     recall,
     memories: memoriesOf,
     forget,
+    forgetThreads,
     instruct,
     instructions: instructionsOf,
   },

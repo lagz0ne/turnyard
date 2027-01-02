@@ -3,6 +3,7 @@ import { describe, expect, test } from "vite-plus/test";
 
 import type { Body, Question, Task } from "@/thread/shapes";
 
+import { LONG } from "./rights";
 import { type Cut, makeWorld, type World } from "./world";
 
 /** A surface: it says a thing again until it has an answer. */
@@ -187,6 +188,45 @@ test("a cut at each call loses no file and takes them once", { timeout: 120_000 
     });
   }
 });
+
+/** A session gets full, and its task goes on in a fresh one. Then the next task. */
+const filling = async (cut?: (call: number) => Cut | undefined) => {
+  const world = await makeWorld({ preset: LONG, files: true, cut });
+  await send(world, "a", "a1", "say one; context 6000; push x; handoff Say two.; say two");
+  await send(world, "a", "a2", "say three");
+
+  const rested = await untilRest(world, ["a"]);
+  const calls = world.calls();
+  const a = await bodies(world, "a");
+  await world.close();
+  return { world, rested, calls, a };
+};
+
+test(
+  "a cut at each call, and a full session still hands its task on",
+  { timeout: 120_000 },
+  async () => {
+    const { calls, a } = await filling();
+    expect(a.map((body) => body.kind).join(" ")).toBe(
+      "task run text full did wanted outcome handoff saved text run text close task run text saved close",
+    );
+    for (const cut of ["before", "after", "dies"] as const) {
+      await each(calls, async (at) => {
+        const { world, rested, a } = await filling((call) => (call === at ? cut : undefined));
+        expect(rested).toBe(true);
+
+        const full = "My session is full.";
+        expect(told(a)).toEqual(["one", full, "two", "a1 done", "three", "a2 done"]);
+        expect(a.filter(({ kind }) => kind === "full")).toHaveLength(1);
+        expect(world.pushed).toEqual(["x"]);
+        expect(world.mostAgents()).toBe(1);
+
+        // The session after it knows what the full one wrote down.
+        expect(world.pastsOf("a").at(-1)).toContain("You: two");
+      });
+    }
+  },
+);
 
 /** A story that a seed makes: all kinds of tasks, a person who stops and goes on, and six cuts. */
 const seeded = async (seed: number) => {

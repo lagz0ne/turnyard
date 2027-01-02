@@ -20,7 +20,7 @@ import { secrets } from "@/secrets";
 import { NEW } from "@/secrets/shapes";
 import { memory } from "@/stores/memory";
 import { harness } from "@/thread/harness";
-import type { Effect, Call, Rule, Task } from "@/thread/shapes";
+import type { Effect, Call, Rule, Task, Word } from "@/thread/shapes";
 
 import { CREW, keep, KEEPER, makeKinds, makeRights, makeWalls, MASTER } from "./rights";
 import { makeTracker } from "./tracker";
@@ -108,7 +108,7 @@ const begin = async ({
       allowed: operation({
         label: "test.allowed",
         input: z.object({ project: z.string() }),
-        run: () => [],
+        run: () => ["box"],
       }),
       joined: operation({ label: "test.joined", run: async () => [] }),
       key: operation({
@@ -160,6 +160,7 @@ const begin = async ({
     ended: kinds.ended,
     words: kinds.wordsFor,
     memory: kinds.recall,
+    forget: kinds.forgetThreads,
     screens: walls.wish,
     rule: around.rule,
     choose: around.choose,
@@ -194,6 +195,7 @@ const begin = async ({
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
       around,
+      counts,
       store,
       held,
       written,
@@ -245,11 +247,27 @@ const begin = async ({
       input: { id: "1", name, input: "", data, until: Date.now() + 9000 },
     });
   const state = (thread: string) => scope.run(core.state, { input: { thread } });
+  /** A machine takes the thread, and its agent writes these words. */
+  const writes = async (thread: string, texts: readonly string[]) => {
+    const offers = [{ project: "home", agent: "script", accounts: [] }];
+    const until = AbortSignal.timeout(300);
+    await scope.run(core.next, {
+      input: { host: "box", places: 9, offers, has: [], until },
+    });
+    const lease = (await state(thread))?.lease.n ?? 0;
+
+    for (const [at, text] of texts.entries()) {
+      const word: Word = { kind: "text", text };
+      const says = { kind: "write", lease, n: at + 1, word, rule: "yes" } as const;
+      const got = await scope.run(core.hostSays, { input: { thread, host: "box", says } });
+      expect(got.kind === "no" && got.why).toBe(false);
+    }
+  };
   const keepSecret = (name: string) => {
     const words = { name, text: "a real key 4711", hosts: ["api.shop.test"], projects: ["home"] };
     return scope.run(chest.save, { input: { words, by: "you" } });
   };
-  return { put, state, use, calls, url, say, ask, send, hears, act, keepSecret };
+  return { put, state, writes, use, calls, url, say, ask, send, hears, act, keepSecret };
 };
 
 test("an agent finds the tool, with the roles that it can name", async () => {
@@ -490,6 +508,58 @@ test("it sees the threads of its own project, and no others", async () => {
   expect(await take("secret")).toBe('There is no thread "secret" in this project.');
   expect(await take("b")).toBe('"b" has no save of its last files.');
   expect((await use("read", {})).isError).toBe(true);
+});
+
+test("it finds an old entry of its own thread, by words", async () => {
+  const { put, writes, use } = await begin();
+  await put("a", "Plan the shop");
+  await put("b", "Plan the search");
+  await writes("a", ["The shop has two doors."]);
+  const find = async (query: string, thread = "a") =>
+    (await use("read", { thread, query })).content[0].text;
+
+  expect(await find("SHOP plan")).toMatch(/\n\n\d+\. Person: Plan the shop$/);
+  expect(await find("shop")).toMatch(/You: The shop has two doors\.\n\n\d+\. Person: Plan/);
+  expect(await find("plan search")).toBe("No entry has all these words.");
+  expect(await find("plan", "b")).toBe("You can use `query` only in your own thread.");
+});
+
+test("it gets the newest entries that fit, and hears how many more there are", async () => {
+  const { put, writes, use } = await begin();
+  await put("a", "Plan the shop");
+  await writes(
+    "a",
+    [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `plan ${n} ${"x".repeat(9000)}`),
+  );
+
+  const { text } = (await use("read", { thread: "a", query: "plan x" })).content[0];
+  expect(text).toMatch(/\d\. You: plan 9 x/);
+  expect(text).toMatch(/\n\n\d more\. Use more words\.$/);
+});
+
+test("only an agent whose session has a limit can hand its task on", async () => {
+  const { use, ask, calls } = await begin({ rights: { maxContext: 5000 } });
+  const named = nameShape.parse((await ask("tools/list")).result).tools;
+  expect(named.map(({ name }) => name)).toContain("handoff");
+  expect(await use("handoff", { next: "Run the tests." })).toEqual({
+    content: [{ type: "text", text: "A fresh session goes on with this task. End your turn now." }],
+    isError: false,
+  });
+  expect(calls).toEqual([{ name: "handoff", input: "Run the tests.", handoff: "Run the tests." }]);
+  expect((await use("handoff", {})).isError).toBe(true);
+
+  const other = await begin({ rights: { maxContext: "none" } });
+  const names = nameShape.parse((await other.ask("tools/list")).result).tools;
+  expect(names.map(({ name }) => name)).not.toContain("handoff");
+  expect((await other.use("handoff", { next: "x" })).isError).toBe(true);
+  expect(other.calls).toEqual([]);
+
+  const waits = await begin({ rights: { maxContext: 5000 }, asks: true });
+  const gone = waits.say(
+    { id: 1, method: "tools/call", params: { name: "handoff", arguments: { next: "x" } } },
+    AbortSignal.timeout(300),
+  );
+  await expect(gone).rejects.toThrow();
 });
 
 /** What an agent reads of a thread with these tasks. */

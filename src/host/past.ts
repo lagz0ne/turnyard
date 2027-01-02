@@ -37,7 +37,7 @@ export const WHO =
 
 /** The words of one entry. All lines after the first one move in: so nobody can write an entry in
  * the name of somebody else. */
-const moveIn = operation({
+export const moveIn = operation({
   label: "past.moveIn",
   input: z.string(),
   run: (_, { input }) =>
@@ -79,6 +79,8 @@ export const wordsOf = operation({
         });
       case "moved":
         return "(From here on, another machine does this work. It has the files of the last save. What Git ignores, such as installed packages, is not there.)";
+      case "handoff":
+        return moveIn.run({ input: `${who} went on in a fresh session. Next: ${body.next}` });
       case "close":
         return body.text && moveIn.run({ input: `${who}: ${body.text}` });
       case "run":
@@ -95,6 +97,7 @@ export const wordsOf = operation({
       case "back":
       case "used":
       case "summary":
+      case "full":
       case "lacks":
       case "fault":
         return undefined;
@@ -114,12 +117,21 @@ export const newestOf = operation({
   },
 });
 
+/** These lines, without the ones that nobody needs. */
+export const entriesIn = operation({
+  label: "past.entriesIn",
+  input: z.object({ lines: z.custom<readonly Pick<Line, "body">[]>(), who: z.string() }),
+  depends: { wordsOf },
+  run: ({ wordsOf }, { input: { lines, who } }) =>
+    lines.flatMap(({ body }) => wordsOf.run({ input: { body, who } }) || []),
+});
+
 /** All that a thread had before now, without the tasks of the turn that runs. */
 export const pastOf = operation({
   label: "host.past",
   input: z.object({ thread: z.custom<Thread>() }),
-  depends: { linesAfter, wordsOf, newestOf },
-  run: async ({ linesAfter, wordsOf, newestOf }, { input: { thread } }) => {
+  depends: { linesAfter, entriesIn, newestOf },
+  run: async ({ linesAfter, entriesIn, newestOf }, { input: { thread } }) => {
     const { id, origin, turn } = thread;
     const before = origin
       ? await linesAfter.run({ input: { ...origin, after: 0, task: origin.task } })
@@ -128,7 +140,7 @@ export const pastOf = operation({
     const from = turn?.from ?? Infinity;
     const old = [...before, ...own.filter(({ n, body }) => n < from || body.kind !== "task")];
 
-    const entries = old.flatMap(({ body }) => wordsOf.run({ input: { body, who: "You" } }) || []);
+    const entries = entriesIn.run({ input: { lines: old, who: "You" } });
     return entries.length ? `${WHO}\n\n${newestOf.run({ input: { entries, most: MOST } })}` : "";
   },
 });

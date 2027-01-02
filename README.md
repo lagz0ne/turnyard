@@ -287,7 +287,7 @@ turnyard send shop-5 \
 
   You have this router already for Claude? Then `turnyard login deep --agent codex` alone changes what it pays for, and keeps its key.
 
-  `context` is how many tokens the agent lets its session have. Take no more than the model can read. When a session fills 70% of it, the agent writes a summary and goes on with that.
+  `context` is how many tokens the agent lets its session have. Take no more than the model can read. When a session fills 90% of it, the agent writes a summary and goes on with that. With `maxContext` in the preset, a fresh session comes before that.
 
 - It runs on Linux. On a Mac, and when you run Turnyard from its source, it is not there.
 
@@ -418,6 +418,8 @@ defaults:
     files: write
     checkBefore: fails
     skills: [any]
+    maxContext: 150000
+    handoff: { limit: 40000, maxTotal: 10 }
 roles:
   lead:
     tools: [ask, list, read, take, push]
@@ -438,29 +440,32 @@ roles:
       Do your part and nothing else.
 ```
 
-| Field         | What                                                                                                                  |
-| ------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `start`       | The role of a thread that you start. You can name another one with `--role`.                                          |
-| `maxTries`    | After so many failed tries, the thread asks you.                                                                      |
-| `maxDepth`    | How deep work can go, counted from your message.                                                                      |
-| `defaults`    | What the roles have in common. A role that says it itself wins.                                                       |
-| `agent`       | Who works: `claude`, `codex`, or a name from `agents` in `turnyard.json`.                                             |
-| `files`       | `write`, or `read`: a result with changes of its own is refused.                                                      |
-| `tools`       | `ask` you, `list` and `read` threads, `take` files, plan something for `later`, `push`, and your MCP servers by name. |
-| `checkBefore` | `fails`: when the check of a task passes already, nobody works on it. `any`: the work starts in each case.            |
-| `skills`      | The skills of your project that the agent is told about: names, `[any]`, or `[]` for none.                            |
-| `threads`     | Who gets the work: a `new` one, its `own` ones, its `giver`, or `any`.                                                |
-| `delivery`    | `queued`: its next task. `immediate`: into the task that it works on.                                                 |
-| `approval`    | `required`: you say yes each time. `none`: it goes without.                                                           |
-| `maxParallel` | So many open tasks at the same time, for this role.                                                                   |
-| `maxTotal`    | So many in total for each message of yours.                                                                           |
-| `timeout`     | So long may an agent work on it: `10m`, `2h`, or `none`. Then it stops, and the giver gets what is there.             |
+| Field         | What                                                                                                                                                 |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start`       | The role of a thread that you start. You can name another one with `--role`.                                                                         |
+| `maxTries`    | After so many failed tries, the thread asks you.                                                                                                     |
+| `maxDepth`    | How deep work can go, counted from your message.                                                                                                     |
+| `defaults`    | What the roles have in common. A role that says it itself wins.                                                                                      |
+| `agent`       | Who works: `claude`, `codex`, or a name from `agents` in `turnyard.json`.                                                                            |
+| `files`       | `write`, or `read`: a result with changes of its own is refused.                                                                                     |
+| `tools`       | `ask` you, `list` and `read` threads, `take` files, plan something for `later`, `push`, and your MCP servers by name.                                |
+| `checkBefore` | `fails`: when the check of a task passes already, nobody works on it. `any`: the work starts in each case.                                           |
+| `skills`      | The skills of your project that the agent is told about: names, `[any]`, or `[]` for none.                                                           |
+| `maxContext`  | So many tokens can one session have. Then a fresh one goes on. `none`: only the agent's program decides.                                             |
+| `handoff`     | `limit`: the characters of each half of the note for a fresh session. `maxTotal`: so many fresh sessions for one task, and then the thread asks you. |
+| `threads`     | Who gets the work: a `new` one, its `own` ones, its `giver`, or `any`.                                                                               |
+| `delivery`    | `queued`: its next task. `immediate`: into the task that it works on.                                                                                |
+| `approval`    | `required`: you say yes each time. `none`: it goes without.                                                                                          |
+| `maxParallel` | So many open tasks at the same time, for this role.                                                                                                  |
+| `maxTotal`    | So many in total for each message of yours.                                                                                                          |
+| `timeout`     | So long may an agent work on it: `10m`, `2h`, or `none`. Then it stops, and the giver gets what is there.                                            |
 
 - **Nothing has a number that you do not see.** When a field is missing, the preset is not saved, and you hear which one.
 - **You can always do all.** The limits are for agents. And only you can say yes.
 - **The time of `timeout` runs only while an agent works.** A question to you, a wait for a free place, and work that it gave on do not count. The files are saved, and the thread goes on with its next task.
 - **`skills` is no lock.** It says what the agent is told. The files of a skill stay in its folder, and a skill cannot give a tool that the role does not have.
-- **A preset from before 0.44.0** still works as it did. When you save the next version, add `checkBefore`, `skills` and `timeout`.
+- **A long task goes on in a fresh session.** Near `maxContext` the agent hears it, and writes down what only it knows. The fresh session gets the memory and a note: what you asked, what changed, what ran and how it ended, and the next step.
+- **A preset from before 0.45.0** still works as it did. When you save the next version, add `maxContext` and `handoff`. From before 0.44.0: `checkBefore`, `skills` and `timeout` too.
 - A project can be stricter: with `"push": "no"`, no role pushes there.
 - To give a role its own model, name an agent for it, and write `strong` in the preset:
 
@@ -497,12 +502,12 @@ roles:
     memory: { lessons: write }
 ```
 
-| Field        | What                                                                                   |
-| ------------ | -------------------------------------------------------------------------------------- |
-| `scope`      | `project`: all roles share it. `role`: each role has its own.                          |
-| `autoRecall` | `true`: a new agent gets it at its start. `false`: the agent must look, with `recall`. |
-| `ttl`        | So long a memory counts: `24h`, `7d`, or `none` for always.                            |
-| `limit`      | So many characters can count at the same time. Then the agent must make them shorter.  |
+| Field        | What                                                                                          |
+| ------------ | --------------------------------------------------------------------------------------------- |
+| `scope`      | `project`: all roles share it. `role`: each role has its own. `thread`: for one thread alone. |
+| `autoRecall` | `true`: a new agent gets it at its start. `false`: the agent must look, with `recall`.        |
+| `ttl`        | So long a memory counts: `24h`, `7d`, or `none` for always.                                   |
+| `limit`      | So many characters can count at the same time. Then the agent must make them shorter.         |
 
 - **An agent corrects a memory with a newer one.** The old one does not count any more, and is still there to read.
 - **Only you can forget one,** here or on the page: "Presets", then "Open" at the project. Then its words are gone.
@@ -534,7 +539,7 @@ turnyard hosts --look
 - **`git push` waits for your yes.** You see the branch and its commits. Then our server pushes, once, with the Git sign-in of this machine. Without a push, the work stays here. An agent can add commits to a branch, but it cannot delete a branch or write over one.
 - **What it knows:** the rules and the skills of the project. Claude Code reads `AGENTS.md` or `CLAUDE.md`, and `.claude/skills`. Codex reads `AGENTS.md` and `.agents/skills`.
 - **What it costs:** after each run you see the tokens, and how much came from the cache.
-- **A thread that gets long:** the agent makes a summary by itself, and the thread says so. With Claude Code, send `/compact` as a task to do it now.
+- **A thread that gets long** goes on in a fresh session, when its role has a `maxContext`. The thread shows both moments. With `none`, and in one very long step, the agent's program makes a summary by itself. With Claude Code, send `/compact` as a task to do it now.
 - **Subagents and background commands belong to the task.** You see each one start and end, and the steps of a subagent have its name in front. The task is done when they are done. What still runs ten minutes after the last words of the agent is stopped, and so is everything when the agent asks you something.
 - **Codex works alone:** it has no subagents here yet, and what still runs at its last words is stopped.
 

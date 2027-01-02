@@ -187,7 +187,7 @@ test(
     expect(one.out).toContain("- done. System: true. Heard: script: say One");
 
     const two = await send("a", "say Two");
-    expect(two.out).toContain("your session is lost");
+    expect(two.out).toContain("a session that you do not have any more");
     expect(two.out).toContain("script: say One");
   },
 );

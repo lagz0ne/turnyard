@@ -116,6 +116,10 @@ export const lineText = operation({
         return `  (${tokensOf.run({ input: { tokens: body } })})`;
       case "summary":
         return "  (its context got too long: it goes on with a summary)";
+      case "full":
+        return `  (its session is full: ${body.size} tokens, and its preset permits ${body.most})`;
+      case "handoff":
+        return `  (goes on in a fresh session. Next: ${flat.run({ input: { text: body.next } })})`;
       case "lacks":
         return `  (its folder has no skill ${body.skills.map((name) => `"${name}"`).join(", ")})`;
       case "saved":

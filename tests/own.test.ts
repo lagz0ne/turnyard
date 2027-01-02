@@ -1,11 +1,17 @@
-import { execFileSync } from "node:child_process";
-import { chmod, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { afterEach, beforeAll, expect, test } from "vite-plus/test";
 
-import { begin as beginWith, breakPlace, closeAll, makeRepo, type Options, slow } from "./coder";
+import {
+  begin as beginWith,
+  breakPlace,
+  closeAll,
+  makeLoop,
+  makeRepo,
+  type Options,
+  slow,
+} from "./coder";
 import { FREE } from "./rights";
 
 // Our own small agent in the container of a thread, as each other agent, with a model that plays a
@@ -18,13 +24,7 @@ const KEY = "sk-ant-api03-false";
 const made = { file: "" };
 
 beforeAll(async () => {
-  const dir = await mkdtemp(join(tmpdir(), "turnyard-own-"));
-  const out = join(dir, "loop.js");
-
-  execFileSync("bun", ["build", "cmds/loop.ts", "--target=bun", `--outfile=${out}`]);
-  await writeFile(out, `#!/usr/bin/env bun\n${await readFile(out, "utf8")}`);
-  await chmod(out, 0o755);
-  made.file = out;
+  made.file = await makeLoop();
 });
 
 const begin = (options: Options = {}) =>

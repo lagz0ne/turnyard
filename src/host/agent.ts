@@ -44,6 +44,8 @@ export type Said =
       readonly before: number;
       readonly after?: number | undefined;
     }
+  /** So many tokens are in its session now. `late`: it can hear nothing any more before its last word. */
+  | { readonly kind: "context"; readonly size: number; readonly late: boolean }
   /** It wants a call to the outside, and waits for the outcome. */
   | { readonly kind: "want"; readonly call: Call }
   // After one of these it does not work any more.
@@ -78,7 +80,7 @@ export type Job = {
   readonly thread: Thread;
   /** All lines of this turn. An agent that starts again reads here what it did. */
   readonly lines: readonly Line[];
-  /** The memory of its project, and what the thread had before. For an agent that starts with no session
+  /** The memory of its project, and a note of what the thread had before. For an agent that starts with no session
    * to go on from. */
   readonly past: () => Promise<string>;
   /** What its preset says to it. */

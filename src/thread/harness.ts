@@ -33,6 +33,7 @@ import { saidShape } from "./said";
 import {
   endedSlot,
   filled,
+  forgetSlot,
   memorySlot,
   placedSlot,
   screensSlot,
@@ -966,6 +967,7 @@ export const harness = capsule({
     ended: endedSlot.required,
     words: wordsSlot.required,
     memory: memorySlot.required,
+    forget: forgetSlot.required,
     screens: screensSlot.required,
     rule: ruleSlot.required,
     /** Can a thread have this account on the machine of the server? */

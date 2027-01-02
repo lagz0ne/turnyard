@@ -38,6 +38,11 @@ export const wordsSlot = tag<
 >({ label: "harness.presetWords" });
 
 /** The memory of a project, for one of its agents. */
+/** The words that deleted threads kept for themselves go too. */
+export const forgetSlot = tag<
+  Operation.Handle<Promise<void>, { project: string; threads: string[] }>
+>({ label: "harness.forget" });
+
 export const memorySlot = tag<
   Operation.Handle<
     Promise<Recalled>,

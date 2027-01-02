@@ -1,10 +1,13 @@
-import { capsule, operation, tag } from "@tinkered/core";
+import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { Heard, Job, Said, Talk } from "@/host/agent";
-import { recallSlot, screenSlot } from "@/host/tools";
+import { HANDOFF, recallSlot, screenSlot } from "@/host/tools";
+import type { Told } from "@/host/wishes";
 import type { Recall } from "@/presets/shapes";
-import type { Line } from "@/thread/shapes";
+import type { Call, Line, Task, Thread } from "@/thread/shapes";
+
+import { OURS } from "./words";
 
 // An agent with no model: the words of the task are its script. Tests use it, and you can try the
 // app with it.
@@ -15,12 +18,22 @@ import type { Line } from "@/thread/shapes";
 //   keep lessons The tests need Docker     (a memory, in this bank)
 //   screen home [{"new-task": {"place": "top"}}]     (all blocks of this screen)
 //   tick 5s       (writes the time, five times in a second)
+//   context 5000  (its session has so many tokens now)
+//   handoff Words (when its session is full, the steps after this run in a fresh one)
 
 const pace = tag<number>({ label: "script.pace", default: 0 });
 
+/** How it says that its task goes on in a fresh session. */
+const wishSlot = tag<Operation.Handle<Promise<Told>, { thread: string; call: Call }>>({
+  label: "script.wish",
+});
+
 type Act = { readonly verb: string; readonly rest: string };
 
-const verbs = ["say", "ask", "push", "give", "keep", "screen", "wait", "tick", "fail"];
+const verbs = [
+  ...["say", "ask", "push", "give", "keep", "screen", "wait", "tick", "fail"],
+  ...["context", "handoff"],
+];
 
 /** The steps of a script. Words that are no script get one plain answer. */
 const steps = operation({
@@ -102,6 +115,19 @@ const draw = operation({
   },
 });
 
+/** Ends this session, and its task goes on. The last words are the line that says: this step is done. */
+const handOff = operation({
+  label: "script.handOff",
+  input: z.object({ rest: z.string(), thread: z.string() }),
+  depends: { wish: wishSlot.optional },
+  run: async function* ({ wish }, { input: { rest, thread } }): AsyncGenerator<Said> {
+    const call = { name: HANDOFF, input: rest, handoff: rest };
+    const told = wish.present ? await wish.value.run({ input: { thread, call } }) : undefined;
+    if (told?.end === "done") yield { kind: "end", text: "My session is full." };
+    else yield { kind: "text", text: told?.text ?? "Nobody hears that." };
+  },
+});
+
 /** One step of the script, as the host hears it. */
 const act = operation({
   label: "script.act",
@@ -114,8 +140,9 @@ const act = operation({
     /** Who gets its work, when the script does not say it. */
     to: z.string(),
   }),
-  depends: { pace, keep, draw },
-  run: async function* ({ pace, keep, draw }, { input, clock }): AsyncGenerator<Said, void, Heard> {
+  depends: { pace, keep, draw, handOff },
+  run: async function* (deps, { input, clock }): AsyncGenerator<Said, void, Heard> {
+    const { pace, keep, draw, handOff } = deps;
     const { verb, rest } = input.act;
     switch (verb) {
       case "say":
@@ -151,6 +178,13 @@ const act = operation({
       case "screen":
         yield* draw.run({ input: { rest, thread: input.thread } });
         break;
+      case "context":
+        yield { kind: "context", size: Number.parseInt(rest, 10), late: false };
+        yield { kind: "did", name: "context", input: rest, end: "done" };
+        break;
+      case "handoff":
+        yield* handOff.run({ input: { rest, thread: input.thread } });
+        break;
       case "wait":
         yield { kind: "now", text: `wait ${rest}` };
         await clock.sleep(Number.parseFloat(rest) * 1000, input.until);
@@ -173,13 +207,15 @@ const act = operation({
   },
 });
 
-/** The steps that the words of tasks ask for. */
+/** The steps that the words of tasks ask for. Our own words to an agent ask for none. */
 const stepsOf = operation({
   label: "script.stepsOf",
   input: z.object({ tasks: z.custom<Heard["words"]>() }),
   depends: { steps },
   run: ({ steps }, { input }) =>
-    input.tasks.flatMap((task) => steps.run({ input: { text: task.text } })),
+    input.tasks
+      .filter((task) => !task.id.startsWith(OURS))
+      .flatMap((task) => steps.run({ input: { text: task.text } })),
 });
 
 /** Says what one step says, and gives the steps of the tasks that came meanwhile. */
@@ -201,20 +237,39 @@ const more = operation({
   },
 });
 
+/** How long its session is at the start, when its preset has a limit. Each of its programs is a fresh one,
+ * and four characters are about one token. */
+const sizeNow = operation({
+  label: "script.sizeNow",
+  input: z.object({
+    thread: z.custom<Thread>(),
+    told: z.custom<readonly Task[]>(),
+    past: z.custom<Job["past"]>(),
+  }),
+  run: async function* (_, { input: { thread, told, past } }): AsyncGenerator<Said> {
+    if (typeof thread.role?.maxContext !== "number") return;
+    const words = [await past(), ...told.map(({ text }) => text)].join("");
+    yield { kind: "context", size: Math.ceil(words.length / 4), late: false };
+  },
+});
+
 /** The whole turn: the steps that are left, then the end. */
 const play = operation({
   label: "script.play",
   input: z.custom<Job>(),
-  depends: { stepsOf, doneBefore, act, more },
+  depends: { stepsOf, doneBefore, sizeNow, act, more },
   run: async function* (
-    { stepsOf, doneBefore, act, more },
-    { input: { thread, lines, until } },
+    { stepsOf, doneBefore, sizeNow, act, more },
+    { input: { thread, lines, until, past } },
   ): Talk {
     const told = lines.flatMap(({ body }) => (body.kind === "task" ? [body.task] : []));
     const all = stepsOf.run({ input: { tasks: told } });
     const { count, last } = doneBefore.run({ input: { lines } });
     const first = yield { kind: "run", agent: thread.agent, version: "1", model: "none" };
     all.push(...stepsOf.run({ input: { tasks: first.words } }));
+
+    const before = sizeNow.run({ input: { thread, told, past } });
+    all.push(...(yield* more.run({ input: { talk: before } })));
 
     const [to = ""] = Object.keys(thread.role?.delegate ?? {});
     const from = thread.turn?.from;
@@ -239,6 +294,11 @@ const work = operation({
 export const script = capsule({
   label: "script",
   /** Milliseconds for each word that it says, and where it keeps a memory. */
-  config: { pace, recall: recallSlot.optional, screen: screenSlot.optional },
+  config: {
+    pace,
+    recall: recallSlot.optional,
+    screen: screenSlot.optional,
+    wish: wishSlot.optional,
+  },
   exports: { work },
 });

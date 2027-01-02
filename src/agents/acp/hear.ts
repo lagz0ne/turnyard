@@ -147,7 +147,8 @@ export const hear = operation({
         return deps.hearCall.run({ input: { update, hearing } });
       case "usage_update":
         hearing.context = update.used;
-        return [];
+        // It hears nothing before the end of its turn.
+        return [{ kind: "context", size: update.used, late: true }];
       case "compaction_update":
         if (update.status !== "completed") return [];
         return [{ kind: "summary", before: hearing.context }];

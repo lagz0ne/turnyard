@@ -9,6 +9,8 @@ roles:
     files: write
     checkBefore: any
     skills: [any]
+    maxContext: 150000
+    handoff: { limit: 40000, maxTotal: 10 }
     tools: [ask, list, read,
       take, later, push]
     instructions: ""`],

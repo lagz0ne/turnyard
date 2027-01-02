@@ -17,6 +17,8 @@ defaults:
     files: read
     checkBefore: any
     skills: [any]
+    maxContext: 150000
+    handoff: { limit: 40000, maxTotal: 10 }
   delegate:
     threads: [new]
     delivery: [queued]

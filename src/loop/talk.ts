@@ -3,7 +3,10 @@ import { type FinishReason, type LanguageModelUsage, type ModelMessage, streamTe
 import type { TextStreamPart, ToolSet } from "ai";
 import { z } from "zod/mini";
 
-import { context, mind } from "./mind";
+import { FULL as FULL_WORDS } from "@/agents/words";
+import { LAST } from "@/presets/windows";
+
+import { context, limit, mind } from "./mind";
 import { closeCalls, type Story, tellStory } from "./story";
 import { type Gave, giveUse, type Kit, type Shown, showUse, type Use } from "./tools";
 
@@ -154,7 +157,8 @@ const giveAll = operation({
   },
 });
 
-/** From this part of its room on, the session gets a summary. */
+/** From this part of its room on, the session gets a summary. With a limit in its preset, a fresh session
+ * comes long before that. */
 const FULL = 0.7;
 
 const SUMMARY = `This session is nearly as long as you can read. Write a summary, which takes the place of all before it. It is for you, so that you can go on with the work and nothing is lost:
@@ -170,13 +174,14 @@ Write only the summary.`;
 const shorten = operation({
   label: "loop.shorten",
   input: z.object({ story: z.custom<Story>(), kit: z.custom<Kit>() }),
-  depends: { ask, tellStory, context: context.optional },
+  depends: { ask, tellStory, context: context.optional, limit: limit.optional },
   run: async function* (
-    { ask, tellStory, context },
+    { ask, tellStory, context, limit },
     { input: { story, kit } },
   ): AsyncGenerator<Word, void> {
     const { system, messages, tokens } = story;
-    if (!context.present || tokens < context.value * FULL) return;
+    const full = limit.present ? LAST : FULL;
+    if (!context.present || tokens < context.value * full) return;
 
     const asked = [...messages, { role: "user", content: SUMMARY } as const];
     const talk = ask.run({ input: { system, messages: asked, tools: kit.tools, works: false } });
@@ -197,6 +202,19 @@ const shorten = operation({
   },
 });
 
+/** Its session is full, and it did not hear that yet: it hears it between two calls. */
+const warn = operation({
+  label: "loop.warn",
+  input: z.object({ story: z.custom<Story>(), before: z.number() }),
+  depends: { tellStory, limit: limit.optional },
+  run: async ({ tellStory, limit }, { input: { story, before } }) => {
+    if (!limit.present || story.tokens < limit.value || before >= limit.value) return;
+    await tellStory.run({
+      input: { story, line: { role: "user", content: [{ type: "text", text: FULL_WORDS }] } },
+    });
+  },
+});
+
 /** One turn: from new words to the end of the answer. */
 export const turn = operation({
   label: "loop.turn",
@@ -205,16 +223,16 @@ export const turn = operation({
     kit: z.custom<Kit>(),
     words: z.custom<readonly { readonly type: "text"; readonly text: string }[]>(),
   }),
-  depends: { ask, giveAll, shorten, tellStory, closeCalls },
+  depends: { ask, giveAll, shorten, warn, tellStory, closeCalls },
   run: async function* (
-    { ask, giveAll, shorten, tellStory, closeCalls },
+    { ask, giveAll, shorten, warn, tellStory, closeCalls },
     { input: { story, kit, words } },
   ): AsyncGenerator<Word, Over> {
     await closeCalls.run({ input: { story } });
     yield* shorten.run({ input: { story, kit } });
     await tellStory.run({ input: { story, line: { role: "user", content: [...words] } } });
     for (;;) {
-      const { system, messages } = story;
+      const { system, messages, tokens: before } = story;
       const answer = yield* ask.run({
         input: { system, messages, tools: kit.tools, works: true },
       });
@@ -232,6 +250,7 @@ export const turn = operation({
       if (!uses.length) return "end_turn";
 
       yield* giveAll.run({ input: { story, kit, uses } });
+      await warn.run({ input: { story, before } });
       yield* shorten.run({ input: { story, kit } });
     }
   },

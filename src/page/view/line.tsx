@@ -193,6 +193,15 @@ function Line({ line, drawn }: { line: LineView; drawn?: Drawn | undefined }) {
       return <Used tokens={body} />;
     case "summary":
       return <Note>Its context got too long. It goes on with a summary.</Note>;
+    case "full":
+      return (
+        <Note>
+          Its session is full: {body.size} tokens, and its preset permits {body.most}. The next turn
+          starts a fresh one.
+        </Note>
+      );
+    case "handoff":
+      return <Note>Goes on in a fresh session. Next: {body.next}</Note>;
     case "lacks":
       return <p className="bad">Its folder has no skill {body.skills.join(", ")}</p>;
     case "saved":

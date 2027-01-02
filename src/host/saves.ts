@@ -29,6 +29,10 @@ const storeSlot = tag<
   Operation.Handle<Promise<string>, { project: string; repo?: string | undefined }>
 >({ label: "saves.store" });
 
+const tipsSlot = tag<
+  Operation.Handle<Promise<readonly string[]>, { project: string; repo: string }>
+>({ label: "saves.tips" });
+
 const onceSlot = tag<Once>({ label: "saves.once" });
 
 /** One save has less than this. */
@@ -281,6 +285,38 @@ const own = operation({
   },
 });
 
+/** Git has an empty tree with this name, always. */
+const NOTHING = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+/** The files that differ now from the code of the project, where the thread left it. */
+const changed = operation({
+  label: "saves.changed",
+  input: z.object({ thread: z.custom<Thread>() }),
+  depends: {
+    project: projectSlot.required,
+    store: storeSlot.required,
+    tips: tipsSlot.required,
+    between,
+    git,
+  },
+  run: async (deps, { input: { thread } }): Promise<readonly string[]> => {
+    const { project, tips, between, git } = deps;
+    const { project: name, saved: to } = thread;
+    if (to === undefined) return [];
+
+    const { repo } = project.run({ input: { name } });
+    const store = await deps.store.run({ input: { project: name, repo } });
+    if (repo === undefined) return between.run({ input: { store, from: NOTHING, to } });
+
+    const all = await tips.run({ input: { project: name, repo } });
+    const args = ["merge-base", to, ...all];
+    // A repository that is still empty has no branch.
+    const base = await git.settle({ input: { store, args } });
+    const from = base.status === "success" ? base.value.trim() : NOTHING;
+    return between.run({ input: { store, from, to } });
+  },
+});
+
 /** Brings the work of a save into the folder of a thread: all files, or none. */
 const bring = operation({
   label: "saves.bring",
@@ -326,8 +362,10 @@ export const saves = capsule({
     has: hasSlot.required,
     /** The Git folder of a project, with all its saves. */
     store: storeSlot.required,
+    /** The commits of the branches of a repository. */
+    tips: tipsSlot.required,
     /** Runs a script in a container. */
     once: onceSlot.required,
   },
-  exports: { save, first, own, bring, skills },
+  exports: { save, first, own, changed, bring, skills },
 });

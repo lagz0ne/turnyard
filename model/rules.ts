@@ -15,10 +15,18 @@ import { nextLook, wantsHost } from "../src/thread/view";
 
 const TICK = 60_000;
 
+/** So many tokens fit in a session, when its preset has a limit. */
+const FULL = 5;
+
+/** One task goes on in so many fresh sessions, before a person decides. */
+const HANDED = 1;
+
 /** "red" and "green": the check of the task fails before the work, and passes after it. "miss": the agent
  * says that it is done, and the check still fails. "mess": it says so too, and it changed files that its
  * role may only read. "pass": the check passes before the work, and its role permits that. "slow": the
- * agent works on and on, and another thread gave this task, with a limit for its time. */
+ * agent works on and on, and another thread gave this task, with a limit for its time. "full": its session
+ * has as much as its preset permits. "handoff" and "ends": the agent writes down the next step, and its
+ * session ends, but not its task. */
 type Item =
   | "text"
   | "ask"
@@ -30,15 +38,24 @@ type Item =
   | "green"
   | "mess"
   | "slow"
+  | "full"
+  | "handoff"
+  | "ends"
   | "end";
 
 /** What its preset permits. */
-const role = (files: Rights["files"], checkBefore: Rights["checkBefore"] = "fails"): Rights => ({
+const role = (
+  files: Rights["files"],
+  checkBefore: Rights["checkBefore"] = "fails",
+  maxContext: Rights["maxContext"] = "none",
+): Rights => ({
   preset: "p",
   version: 1,
   name: "agent",
   files,
   checkBefore,
+  maxContext,
+  handoff: { limit: 1, maxTotal: HANDED },
   tools: ["ask", "push"],
   maxTries: 5,
 });
@@ -92,6 +109,10 @@ type World = {
   restored: boolean;
   /** You heard that a push of this task went out after the backup. */
   asked: boolean[];
+  /** Its session is full, and its turn is over or went on. So no agent works with that session again. */
+  spent: boolean;
+  /** So many sessions handed its task on, since you said that it may go on. */
+  handed: number;
   /** You can delete the thread so often. */
   deletes: number;
   /** It said yes to that. */
@@ -154,12 +175,20 @@ const note = (w: World, { body }: Line) => {
     case "task":
       if (w.over.includes(taskNo(body.task.id))) w.bad = "a task started twice";
       w.got = [];
+      w.handed = 0;
       return;
     case "text":
-      w.got.push("text");
+      w.spent = w.got.at(-1) === "handoff";
+      if (w.spent) w.handed += 1;
+      w.got.push(w.spent ? "ends" : "text");
+      return;
+    case "full":
+    case "handoff":
+      w.got.push(body.kind);
       return;
     case "answer":
       if (body.value === "1" || body.value === "main") w.got.push("ask");
+      w.handed = 0;
       return;
     case "outcome":
       // After a restore it can be a call that the work did not come to yet.
@@ -173,6 +202,7 @@ const note = (w: World, { body }: Line) => {
       w.got.push("mess");
       return;
     case "close":
+      w.spent = w.got.lastIndexOf("full") > w.got.lastIndexOf("ends");
       w.over.push(taskNo(body.task));
       if (body.end === "done") w.got.push("end");
       if (body.end === "done" && w.got.join() !== w.work[taskNo(body.task)]?.join()) {
@@ -191,6 +221,7 @@ const note = (w: World, { body }: Line) => {
     case "saved":
     case "unsaved":
     case "joined":
+    case "summary":
     case "moved":
       return;
   }
@@ -203,6 +234,9 @@ const arrive = (w: World, host: string, now: Thread) => {
   const isNew = now.moved?.n !== w.thread?.moved?.n;
   if (isMove !== isNew) w.bad = "its agent works with old files";
   w.place = host;
+  if (w.spent && now.session !== undefined) w.bad = "its agent goes on with a full session";
+  w.spent = false;
+  if (w.handed > HANDED) w.bad = "a task goes round for ever";
 };
 
 /** Says one thing to the thread, and changes the world by what it answers. */
@@ -211,7 +245,9 @@ const say = (w: World, r: Rules, input: Input): Decision => {
   if (said.kind !== "step") return said;
 
   if (input.kind === "take") arrive(w, input.host, said.thread);
-  w.thread = said.thread;
+  // The agent opens a session at once, when the thread has none.
+  const session = input.kind === "take" ? (said.thread.session ?? "s") : said.thread.session;
+  w.thread = { ...said.thread, session };
   if (input.kind === "delete") w.deleted = true;
   if (said.task) w.ids.push(said.task);
   for (const line of said.lines) note(w, line);
@@ -245,6 +281,11 @@ const input = (w: World, run: Run, item: Exclude<Item, "slow">): Input => {
     }
     case "mess":
       return { ...about, word: { kind: "changed", files: ["a"] } };
+    case "full":
+      return { ...about, word: { kind: "full", size: FULL } };
+    case "handoff":
+      return { ...about, word: { kind: "handoff", next: "go on" } };
+    case "ends":
     case "end":
       return { ...about, word: { kind: "end", text: "done" } };
   }
@@ -365,7 +406,11 @@ const next = (w: World, r: Rules): Next[] => {
         had: w.ids.includes(id),
         project: "p",
         agent: "a",
-        role: role(all.includes("mess") ? "read" : "write", all.includes("pass") ? "any" : "fails"),
+        role: role(
+          all.includes("mess") ? "read" : "write",
+          all.includes("pass") ? "any" : "fails",
+          all.includes("full") ? FULL : "none",
+        ),
         order: work.includes("slow") ? order : undefined,
       } as const;
       const know = (c: World) => void (c.sent[n] = !c.deleted);
@@ -458,11 +503,16 @@ const next = (w: World, r: Rules): Next[] => {
     const item = w.work[run.task]?.[run.at];
     const waits = item === "push" && thread?.lease.n === run.lease && thread.lease.wrote > run.n;
     if (item && item !== "slow" && (run.on || run.last) && !waits) {
-      const last = ["ask", "fault", "miss", "mess", "end"].includes(item);
+      const last = ["ask", "fault", "miss", "mess", "ends", "end"].includes(item);
       if (item === "green" && run.on) {
         tell("a host that forgets the check", input(w, run, "end"), (c, said) => {
           if (said.kind === "step") return drop(c);
           mine(c, (own) => Object.assign(own, { on: false, ends: true }));
+        });
+      }
+      if (item === "full" && run.on) {
+        tell("a host that hands on a session with room", input(w, run, "handoff"), (c, said) => {
+          if (said.kind === "no") mine(c, (own) => Object.assign(own, { on: false, ends: true }));
         });
       }
       tell(
@@ -472,7 +522,7 @@ const next = (w: World, r: Rules): Next[] => {
           if (said.kind === "no") {
             mine(c, (own) => Object.assign(own, { on: false, ends: true, last: false }));
           } else if (last) drop(c);
-          else if (["text", "pass", "red", "green"].includes(item))
+          else if (["text", "pass", "red", "green", "full", "handoff"].includes(item))
             mine(c, (own) => Object.assign(own, { n: own.n + 1, at: own.at + 1 }));
         },
         (c) => {
@@ -529,6 +579,8 @@ const holds: Record<string, (w: World) => boolean> = {
   "a task is there once": (w) => new Set(w.ids).size === w.ids.length,
   "each task ends once, in order": (w) => w.over.every((n, i) => n === i),
   "its agent has the newest files": (w) => w.bad !== "its agent works with old files",
+  "no task goes round for ever": (w) => w.bad !== "a task goes round for ever",
+  "no agent goes on with a full session": (w) => w.bad !== "its agent goes on with a full session",
   "no line is lost or double": (w) => {
     const work = w.work[taskNo(w.thread?.turn?.task.id ?? "t0")] ?? [];
     return !w.bad && w.got.every((item, i) => item === work[i]);
@@ -711,6 +763,8 @@ const world = (
   moves,
   backs,
   deletes,
+  spent: false,
+  handed: 0,
   deleted: false,
   had: undefined,
   notes: [],
@@ -726,6 +780,8 @@ const proven: Item[][] = [["red", "text", "miss", "text", "green", "end"], ["end
 const reads: Item[][] = [["text", "mess", "text", "end"], ["end"]];
 const looks: Item[][] = [["pass", "text", "green", "end"], ["end"]];
 const slow: Item[][] = [["text", "slow"], ["end"]];
+const round: Item[][] = [["full", "handoff", "ends", "full", "handoff", "ends", "end"]];
+const filled: Item[][] = [["full", "handoff", "ends", "full", "end"], ["end"]];
 
 /** The same rules with one of them taken away. */
 const without: Record<string, Rules> = {
@@ -859,6 +915,42 @@ const without: Record<string, Rules> = {
       return ask({ ...a, thread: { ...said.thread, lease: { ...lease, host: undefined } } });
     },
   },
+  "only a full session hands its task on": {
+    ...base,
+    in: world(filled, "yes", 0, 0),
+    decide: (a) => {
+      const { thread } = a;
+      if (!thread || a.input.kind !== "write" || a.input.word.kind !== "handoff") return ask(a);
+      return ask({ ...a, thread: { ...thread, full: true } });
+    },
+  },
+  "a task that goes on in a fresh session is not done": {
+    ...base,
+    in: world(filled, "yes", 0, 0),
+    decide: (a) => {
+      const { thread } = a;
+      if (!thread?.turn || a.input.kind !== "write" || a.input.word.kind !== "end") return ask(a);
+      return ask({ ...a, thread: { ...thread, turn: { ...thread.turn, handoff: undefined } } });
+    },
+  },
+  "a task does not go round for ever": {
+    ...base,
+    in: world(round, "yes", 0, 0),
+    decide: (a) => {
+      const { thread } = a;
+      if (!thread?.turn || a.input.kind !== "write" || a.input.word.kind !== "end") return ask(a);
+      return ask({ ...a, thread: { ...thread, turn: { ...thread.turn, handoffs: 0 } } });
+    },
+  },
+  "a full session does not go on": {
+    ...base,
+    in: world(filled, "yes", 0, 0),
+    decide: (a) => {
+      const said = ask(a);
+      if (said.kind !== "step" || !a.thread) return said;
+      return { ...said, thread: { ...said.thread, session: a.thread.session } };
+    },
+  },
   "a new run checks again": {
     ...base,
     in: world(proven, "yes", 1, 0),
@@ -909,6 +1001,8 @@ const parts: Record<string, World> = {
   "a role that only reads": world(reads, "yes", 1, 1),
   "a role whose check may pass before the work": world(looks, "yes", 1, 1),
   "a task that takes too long": world(slow, "yes", 1, 1),
+  "a session that gets full": world(filled, "yes", 1, 1),
+  "a task that goes from session to session": world(round, "yes", 1, 1),
   "a thread that you delete": world(one, "yes", 1, 1, 0, 0, 1),
   "a backup that comes back": world(one, "yes", 0, 0, 0, 1),
   "a push, with more cuts": world(short, "yes", Number(flag("--cuts") ?? 2), 0),

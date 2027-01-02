@@ -158,6 +158,53 @@ test("only the host that has the thread can write, and each word counts once", a
   expect(state()?.lease.host).toBeUndefined();
 });
 
+/** A thread whose session can be full. */
+const makeLong = async () => {
+  const role = makeRights({ maxContext: 5000, handoff: { limit: 900, maxTotal: 1 } });
+  const all = await makeThread({ role });
+  return {
+    ...all,
+    /** A machine takes it, its session gets full, and its agent hands the task on. */
+    handOn: () => {
+      all.take();
+      all.write({ kind: "full", size: 5000 });
+      expect(all.write({ kind: "handoff", next: "Go on." }).kind).toBe("step");
+      all.write({ kind: "end", text: "" });
+      return all.state();
+    },
+  };
+};
+
+test("only a full session can hand its task on", async () => {
+  const { send, take, write, handOn } = await makeLong();
+  send("t1");
+  take();
+  expect(write({ kind: "handoff", next: "Go on." })).toEqual({
+    kind: "no",
+    why: "Its session is not full.",
+  });
+
+  expect(handOn()).toMatchObject({ turn: { task: { id: "t1" }, handoffs: 1 } });
+});
+
+test("your answer and your newer message start the count of fresh sessions again", async () => {
+  const { send, answer, wait, handOn, state } = await makeLong();
+  const handoffs = () => state()?.turn?.handoffs;
+  send("t1");
+  handOn();
+  expect(handOn()?.question?.about).toBe("tries");
+  answer("try again");
+  expect(handoffs()).toBeUndefined();
+
+  handOn();
+  // The agent of another thread, or this one itself, is no person.
+  send("t2", { by: "b", other: true });
+  expect(handoffs()).toBe(1);
+  wait(10);
+  send("t3");
+  expect(handoffs()).toBeUndefined();
+});
+
 test("a thread stays on the machine that took it first", async () => {
   const { say, send, take, state } = await makeThread();
   send("t1");

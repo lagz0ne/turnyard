@@ -18,7 +18,7 @@ import { laterShape, lineShape, savedShape, threadShape, wordShape } from "@/thr
 // The server never calls it, so the machine needs no open port.
 
 /** Both sides must speak the same one. It goes up when an old machine would not understand. */
-export const VERSION = "10";
+export const VERSION = "11";
 
 export const VERSION_HEADER = "x-turnyard-link";
 

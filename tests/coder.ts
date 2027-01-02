@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmod, copyFile, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as rest } from "node:timers/promises";
@@ -37,6 +37,17 @@ export const makeOdd = async (mode: string, more = {}) => {
   await copyFile("tests/odd-agent.mjs", file);
   await chmod(file, 0o755);
   return { command: [file, mode], ...more };
+};
+
+/** Our own small agent, as one file. */
+export const makeLoop = async () => {
+  const dir = await mkdtemp(join(tmpdir(), "turnyard-own-"));
+  const out = join(dir, "loop.js");
+
+  execFileSync("bun", ["build", "cmds/loop.ts", "--target=bun", `--outfile=${out}`]);
+  await writeFile(out, `#!/usr/bin/env bun\n${await readFile(out, "utf8")}`);
+  await chmod(out, 0o755);
+  return out;
 };
 
 export type Options = Parameters<typeof makeHouse>[0];

@@ -522,6 +522,7 @@ export const makeHouse = async (
     ended: kinds.ended,
     words: kinds.wordsFor,
     memory: kinds.recall,
+    forget: kinds.forgetThreads,
     screens: walls.wish,
     rule: work.rule,
     choose: payer.choose,
@@ -531,7 +532,12 @@ export const makeHouse = async (
     server: name,
     count: counts.count,
   });
-  const player = script({ pace: options.pace ?? 0, recall: core.recall, screen: core.screen });
+  const player = script({
+    pace: options.pace ?? 0,
+    recall: core.recall,
+    screen: core.screen,
+    wish: wanted.tell,
+  });
   const own = tools({
     wish: wanted.tell,
     asks: wanted.asksOf,
@@ -602,6 +608,7 @@ export const makeHouse = async (
     open: ground.open,
     has: place.has,
     store: place.store,
+    tips: place.tips,
     once: runner.once,
   });
   const between = hub({
@@ -661,6 +668,7 @@ export const makeHouse = async (
     bring: between.bring,
     first: between.first,
     own: between.own,
+    changed: safe.changed,
     skills: safe.skills,
     give: added.give,
     check: inside.check,

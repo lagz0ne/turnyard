@@ -21,6 +21,8 @@ const envShape = z.object({
   TURNYARD_LOOP_CALLS: z.enum(coders),
   /** "any", or names with a comma between two of them. */
   TURNYARD_LOOP_SKILLS: z.string(),
+  /** What its preset permits in one session, or "none". */
+  TURNYARD_LOOP_LIMIT: z.union([z.literal("none"), z.coerce.number()]),
   TURNYARD_LOOP_CONTEXT: z.optional(z.coerce.number()),
 });
 
@@ -32,6 +34,7 @@ const TEN_MINUTES = 600_000;
 await run(async ({ env, exit, signal }) => {
   const own = envShape.parse(env);
   const { TURNYARD_LOOP_URL: url, TURNYARD_LOOP_PASS: key, TURNYARD_LOOP_CALLS: calls } = own;
+  const { TURNYARD_LOOP_LIMIT: limit } = own;
   const names = own.TURNYARD_LOOP_SKILLS.split(",").filter(Boolean);
   const small = loop({
     skills: names.includes("any") ? undefined : names,
@@ -42,6 +45,7 @@ await run(async ({ env, exit, signal }) => {
     provider: { url, key, calls },
     model: own.TURNYARD_LOOP_MODEL,
     context: own.TURNYARD_LOOP_CONTEXT,
+    limit: limit === "none" ? undefined : limit,
     wire: fetch,
   });
 

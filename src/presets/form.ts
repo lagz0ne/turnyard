@@ -63,11 +63,18 @@ type Filled = ReturnType<typeof filled.run>;
 
 const ROLE = ["agent", "instructions", "files", "tools"];
 const DELEGATE = ["threads", "delivery", "approval", "maxParallel", "maxTotal"];
+
 /** They came later, so a version that was saved before has none of them. */
-const LATER = { role: ["checkBefore", "skills"], delegate: ["timeout"] };
+const LATER = { role: ["checkBefore", "skills", "maxContext", "handoff"], delegate: ["timeout"] };
+
 const BANK = ["scope", "autoRecall", "ttl", "limit"];
+
 /** The fields of each right that is a part of its own. */
-const RIGHTS = { screens: ["change", "approval"], secrets: ["use", "approval", "maxCalls"] };
+const RIGHTS = {
+  screens: ["change", "approval"],
+  secrets: ["use", "approval", "maxCalls"],
+  handoff: ["limit", "maxTotal"],
+};
 
 const parts = z.record(z.string(), z.looseObject({}));
 
@@ -228,17 +235,30 @@ const wrongBanks = operation({
   },
 });
 
+/** The notes that could fill the session that starts with them. */
+const wrongNotes = operation({
+  label: "presets.wrongNotes",
+  input: whole,
+  run: (_, { input: { roles } }) =>
+    Object.entries(roles).flatMap(([name, { maxContext, handoff }]) =>
+      handoff && typeof maxContext === "number" && handoff.limit >= maxContext
+        ? [`roles.${name}.handoff.limit: it must be less than maxContext.`]
+        : [],
+    ),
+});
+
 /** All that is wrong with a complete one. */
 const faults = operation({
   label: "presets.faults",
   input: z.object({ preset: whole, servers: z.array(z.string()) }),
-  depends: { wrongNames, wrongDepth, wrongBanks, wrongLine },
-  run: ({ wrongNames, wrongDepth, wrongBanks, wrongLine }, { input }) => {
+  depends: { wrongNames, wrongDepth, wrongBanks, wrongNotes, wrongLine },
+  run: ({ wrongNames, wrongDepth, wrongBanks, wrongNotes, wrongLine }, { input }) => {
     const { preset } = input;
     return [
       ...wrongNames.run({ input }),
       ...wrongDepth.run({ input: preset }),
       ...wrongBanks.run({ input: preset }),
+      ...wrongNotes.run({ input: preset }),
       ...Object.entries(preset.roles).flatMap(([from, { delegate = {} }]) =>
         Object.keys(delegate).flatMap((to) => wrongLine.run({ input: { preset, from, to } })),
       ),

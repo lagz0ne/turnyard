@@ -198,6 +198,8 @@ const callShape = z.object({
   share: z.optional(shareShape),
   /** The agent takes the files of another thread itself. The thread only writes that down. */
   take: z.optional(z.object({ from: z.string(), save: z.string() })),
+  /** Its session is full, and the task is not done: this is the next step, for the fresh session. */
+  handoff: z.optional(z.string()),
 });
 
 export type Call = z.infer<typeof callShape>;
@@ -314,6 +316,12 @@ export type Tokens = z.infer<typeof tokensShape>;
 /** The agent made its context short. It knows its old words only from a summary. */
 const summaryShape = z.object({ before: z.number(), after: z.optional(z.number()) });
 
+/** Its session has so many tokens now, and its preset permits so many. */
+const fullShape = z.object({ size: z.number(), most: z.number() });
+
+/** What a session says to the one after it. */
+const handoffShape = z.object({ next: z.string() });
+
 const checkedShape = z.object({
   run: z.string(),
   passed: z.boolean(),
@@ -345,6 +353,10 @@ export const bodyShape = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("work"), ...workShape.shape }),
   z.object({ kind: z.literal("used"), ...tokensShape.shape }),
   z.object({ kind: z.literal("summary"), ...summaryShape.shape }),
+  /** Its session is full. The next turn starts a fresh one. */
+  z.object({ kind: z.literal("full"), ...fullShape.shape }),
+  /** The task goes on in a fresh session, when this one has ended its turn. */
+  z.object({ kind: z.literal("handoff"), ...handoffShape.shape }),
   /** Its preset names these skills, and its folder does not have them. */
   z.object({ kind: z.literal("lacks"), skills: z.array(z.string()) }),
   /** Before a call to the outside. */
@@ -453,6 +465,8 @@ export const threadShape = z.object({
   asked: z.optional(z.number()),
   /** The agent's own session. The next run goes on with it. */
   session: z.optional(z.string()),
+  /** That session is full, or its program made it short. So the next turn starts a fresh one. */
+  full: z.optional(z.boolean()),
   /** The account that you chose for it. None: the project decides. */
   account: z.optional(z.string()),
   /** The account of its last run. */
@@ -488,6 +502,10 @@ export const threadShape = z.object({
       /** `passed`: its check passed after the work. */
       check: z.optional(z.enum(["failed", "passed"])),
       effect: z.optional(effectShape),
+      /** The task is not done when this session ends its turn: a fresh one goes on with it. */
+      handoff: z.optional(z.boolean()),
+      /** So many sessions handed it on, since a person wrote or said that it may go on. */
+      handoffs: z.optional(z.number()),
       /** The last words of its agent, when its time has a limit. */
       said: z.optional(z.string()),
       /** Its time is over. The host stops the agent and saves the files, and then the turn ends. */
@@ -523,6 +541,9 @@ export const wordShape = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("did"), ...didShape.shape }),
   z.object({ kind: z.literal("used"), ...tokensShape.shape }),
   z.object({ kind: z.literal("summary"), ...summaryShape.shape }),
+  /** So many tokens are in its session. */
+  z.object({ kind: z.literal("full"), size: z.number() }),
+  z.object({ kind: z.literal("handoff"), ...handoffShape.shape }),
   /** Its preset names these skills, and its folder does not have them. */
   z.object({ kind: z.literal("lacks"), skills: z.array(z.string()) }),
   /** A subagent or a background command of the agent starts or ends. */

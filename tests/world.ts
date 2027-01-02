@@ -50,6 +50,7 @@ type Through = <T>(call: () => Promise<T>) => Promise<T>;
 type Core = ReturnType<typeof harness>;
 
 type ScreenOp = Core["screen"];
+type RecallOp = Core["recall"];
 
 type Now = { readonly scope: Scope.Handle; readonly core: Core };
 
@@ -187,22 +188,30 @@ export const makeWorld = async (
   const disk = new Map<string, string[]>();
   /** How often an agent started in each thread. */
   const starts = new Map<string, number>();
+  /** What each start of an agent could read of its thread, when its session has a limit. */
+  const pasts = new Map<string, string[]>();
   const atWork = new Set<{ readonly id: string; readonly life: Life }>();
   let mostAgents = 0;
   let calls = 0;
   let dies = false;
 
   /** What a machine does with its own hands: its agent and its folders. */
-  const makeHands = (life: Life, through: Through, screen: ScreenOp) => {
+  const makeHands = (life: Life, through: Through, screen: ScreenOp, recall: RecallOp) => {
     /** The scripted agent, counted: two for one thread at one time is the worst fault of all. */
-    const player = script({ screen });
+    const wanted = wishes();
+    const player = script({ screen, recall, wish: wanted.tell });
     const counted = operation({
       label: "cut.agent",
       input: jobInput,
       depends: { work: player.work, filesOf },
       run: ({ work, filesOf }, { input }): Talk | undefined => {
-        const talk = work.run({ input });
         const { id, origin, parent } = input.thread;
+        const past = async () => {
+          const text = await input.past();
+          pasts.set(id, [...(pasts.get(id) ?? []), text]);
+          return text;
+        };
+        const talk = work.run({ input: { ...input, past } });
         const mine = disk.get(id) ?? (origin ?? parent)?.save?.split("+") ?? [];
         const works = { id, life };
 
@@ -265,6 +274,11 @@ export const makeWorld = async (
           return files ? { commit: (all ?? ["start"]).join("+"), left: [] } : undefined;
         }),
     });
+    const changed = operation({
+      label: "cut.changed",
+      input: z.custom<{ thread: Thread }>(),
+      run: (_, { input: { thread } }) => through(async () => disk.get(thread.id) ?? []),
+    });
     const skills = operation({
       label: "cut.skills",
       input: z.custom<{ thread: Thread }>(),
@@ -298,8 +312,7 @@ export const makeWorld = async (
       label: "cut.offers",
       run: async () => [{ project: "home", agent: "script", accounts: ["own"] }],
     });
-    const wanted = wishes();
-    const folders = { save, bring, first, own, skills, give, check };
+    const folders = { save, bring, first, changed, own, skills, give, check };
     const made = { offers, ...folders, agents: [counted], listen: wanted.listen };
     return { made, parts: [player, wanted] };
   };
@@ -350,7 +363,7 @@ export const makeWorld = async (
       run: async () => undefined,
     });
 
-    const { made, parts } = makeHands({ dead: false }, (call) => call(), screen);
+    const { made, parts } = makeHands({ dead: false }, (call) => call(), screen, recall);
     const counts = numbers({ keep: unkept });
     const box = host({
       name,
@@ -514,13 +527,14 @@ export const makeWorld = async (
       ended: kinds.ended,
       words: kinds.wordsFor,
       memory: kinds.recall,
+      forget: kinds.forgetThreads,
       screens: walls.wish,
       rule: ruled,
       choose,
       server: "here",
       count: counts.count,
     });
-    const { made, parts: own } = makeHands(life, through, core.screen);
+    const { made, parts: own } = makeHands(life, through, core.screen, core.recall);
     const box = host({
       name: mine,
       places,
@@ -616,6 +630,7 @@ export const makeWorld = async (
     disk,
     calls: () => calls,
     mostAgents: () => mostAgents,
+    pastsOf: (thread: string) => pasts.get(thread) ?? [],
     now: () => time.clock.currentTimeMillis(),
     at: () => now,
     settle,

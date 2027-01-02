@@ -197,6 +197,7 @@ await run(async ({ env, stdout, signal }) => {
     yaml: Bun.YAML.parse,
     aliases: named,
     agents: known,
+    loops,
     servers: Object.keys(settings.data.servers),
     projects: names,
     usual: agent,
@@ -270,6 +271,7 @@ await run(async ({ env, stdout, signal }) => {
     ended: kinds.ended,
     words: kinds.wordsFor,
     memory: kinds.recall,
+    forget: kinds.forgetThreads,
     screens: walls.wish,
     rule: work.rule,
     choose: payer.choose,
@@ -279,7 +281,7 @@ await run(async ({ env, stdout, signal }) => {
     server: name,
     count: counts.count,
   });
-  const player = script({ pace: 40, recall: core.recall, screen: core.screen });
+  const player = script({ pace: 40, recall: core.recall, screen: core.screen, wish: wanted.tell });
   const own = tools({
     wish: wanted.tell,
     asks: wanted.asksOf,
@@ -349,6 +351,7 @@ await run(async ({ env, stdout, signal }) => {
     open: ground.open,
     has: place.has,
     store: place.store,
+    tips: place.tips,
     once: runner.once,
   });
   const between = hub({
@@ -408,6 +411,7 @@ await run(async ({ env, stdout, signal }) => {
     bring: between.bring,
     first: between.first,
     own: between.own,
+    changed: safe.changed,
     skills: safe.skills,
     give: added.give,
     check: inside.check,

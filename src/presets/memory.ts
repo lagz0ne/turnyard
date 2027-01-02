@@ -30,6 +30,8 @@ const memoryShape = z.object({
   bank: z.string(),
   /** Its role, in a bank that each role has for itself. */
   role: z.optional(z.string()),
+  /** Its bank belongs to its thread alone. */
+  own: z.optional(z.boolean()),
   text: z.string(),
   at: z.number(),
   /** The line that it comes from. */
@@ -68,7 +70,9 @@ const placeOf = operation({
   label: "memory.placeOf",
   input: z.object({ memory: z.custom<Memory>(), follow: z.custom<Follow>() }),
   run: (_, { input: { memory, follow } }) => {
-    const { bank, role, epoch } = memory;
+    const { bank, role, own, thread, epoch } = memory;
+    if (own) return `${bank}@${thread}`;
+
     const { moves = {}, epoch: now = 0 } = follow;
     let place = role === undefined ? bank : `${bank}/${role}`;
     for (let at = epoch; at < now; at += 1) {
@@ -78,7 +82,7 @@ const placeOf = operation({
   },
 });
 
-/** All places of a preset for memories, each with its bank. */
+/** All places of a preset for memories, each with its bank. A thread has its own ones beside them. */
 export const placesIn = operation({
   label: "memory.placesIn",
   input: z.custom<Follow>(),
@@ -87,6 +91,7 @@ export const placesIn = operation({
     const { memory = {}, roles } = await load.run({ input });
     const all = Object.entries(memory).flatMap(([bank, rule]): [string, Bank][] => {
       if (rule.scope === "project") return [[bank, rule]];
+      if (rule.scope === "thread") return [[`${bank}@`, rule]];
       return Object.entries(roles)
         .filter(([, role]) => role.memory && Object.hasOwn(role.memory, bank))
         .map(([role]) => [`${bank}/${role}`, rule]);
@@ -111,7 +116,10 @@ const look = operation({
     const now = clock.currentTimeMillis();
 
     const stateOf = (memory: Memory, place: string): MemoryShown["state"] => {
-      const bank = places.get(place);
+      const ended = memory.epoch < (follow.epoch ?? 0);
+      const own = ended ? undefined : places.get(`${memory.bank}@`);
+      const bank = memory.own ? own : places.get(place);
+
       if (memory.forgotten) return "forgotten";
       if (!bank) return "archived";
       if (old.has(memory.id)) return "superseded";
@@ -159,23 +167,26 @@ const lineOf = operation({
   input: z.custom<MemoryShown>(),
   run: (_, { input: { id, place, text, at, thread, state } }) => {
     const day = new Date(at).toISOString().slice(0, 10);
-    return `${id} · ${place} · ${day} · ${thread}${notes[state]}\n  ${text.replaceAll("\n", "\n  ")}`;
+    // In its own bank, a thread is the last word of the line already.
+    const [bank] = place.split("@");
+    return `${id} · ${bank} · ${day} · ${thread}${notes[state]}\n  ${text.replaceAll("\n", "\n  ")}`;
   },
 });
 
 type Asker = { readonly project: string; readonly thread: string; readonly role: Rights };
 
-/** The places that a role has, and what it may do there. */
+/** The places that an agent has, and what it may do there. */
 const ownOf = operation({
   label: "memory.ownOf",
-  input: z.custom<Rights>(),
-  run: (_, { input: { name, memory = {} } }) =>
-    new Map(
-      Object.entries(memory).map(([bank, rule]) => [
-        rule.scope === "project" ? bank : `${bank}/${name}`,
-        rule,
-      ]),
-    ),
+  input: z.object({ role: z.custom<Rights>(), thread: z.string() }),
+  run: (_, { input: { role, thread } }) => {
+    const { name, memory = {} } = role;
+    const all = Object.entries(memory).map(([bank, rule]) => {
+      const place = { project: bank, role: `${bank}/${name}`, thread: `${bank}@${thread}` };
+      return [place[rule.scope], rule] as const;
+    });
+    return new Map(all);
+  },
 });
 
 /** What an agent reads before its first task. */
@@ -183,8 +194,9 @@ const startWords = operation({
   label: "memory.startWords",
   input: z.custom<Asker>(),
   depends: { memoriesOf, ownOf, lineOf },
-  run: async ({ memoriesOf, ownOf, lineOf }, { input: { project, role } }): Promise<Recalled> => {
-    const own = ownOf.run({ input: role });
+  run: async ({ memoriesOf, ownOf, lineOf }, { input }): Promise<Recalled> => {
+    const { project } = input;
+    const own = ownOf.run({ input });
     const all = await memoriesOf.run({ input: { project } });
     const lines = all
       .filter(({ state, place }) => state === "active" && own.get(place)?.autoRecall)
@@ -200,7 +212,7 @@ const find = operation({
   depends: { memoriesOf, ownOf, lineOf },
   run: async (deps, { input: { asker, words } }): Promise<Recalled> => {
     const { memoriesOf, ownOf, lineOf } = deps;
-    const own = ownOf.run({ input: asker.role });
+    const own = ownOf.run({ input: asker });
     const all = await memoriesOf.run({ input: { project: asker.project } });
     const each = words.toLowerCase().split(/\s+/).filter(Boolean);
     const found = all
@@ -227,14 +239,15 @@ const wrongIn = operation({
   label: "memory.wrongIn",
   input: z.object({
     say: z.custom<Say>(),
-    role: z.custom<Rights>(),
+    asker: z.custom<Asker>(),
     seen: z.custom<readonly Seen[]>(),
   }),
   depends: { ownOf },
-  run: ({ ownOf }, { input: { say, role, seen } }) => {
+  run: ({ ownOf }, { input: { say, asker, seen } }) => {
     const { bank, text, supersedes } = say;
-    const own = ownOf.run({ input: role });
-    const place = [bank, `${bank}/${role.name}`].find((name) => own.has(name)) ?? bank;
+    const own = ownOf.run({ input: asker });
+    const names = [bank, `${bank}/${asker.role.name}`, `${bank}@${asker.thread}`];
+    const place = names.find((name) => own.has(name)) ?? bank;
     const rule = own.get(place);
     if (rule?.may !== "write") return `Your role may not write to the bank "${bank}".`;
 
@@ -265,7 +278,9 @@ const made = operation({
   run: (_, { input: { asker, line, say, id }, clock }): Memory => {
     const { name, memory = {}, epoch = 0 } = asker.role;
     const { kind: _kind, ...words } = say;
-    const owner = memory[say.bank]?.scope === "role" ? { role: name } : {};
+    const scope = memory[say.bank]?.scope ?? "project";
+    const owner = { project: {}, role: { role: name }, thread: { own: true } }[scope];
+
     const at = clock.currentTimeMillis();
     return { ...words, ...owner, id, at, thread: asker.thread, line, epoch };
   },
@@ -281,9 +296,8 @@ const nextOf = operation({
   depends: { wrongIn, made },
   run: ({ wrongIn, made }, { input: { all, seen, ...writing } }): Added => {
     const { say, asker } = writing;
-    const { role } = asker;
     const same = all.find((one) => one.key === say.key);
-    const why = same ? undefined : wrongIn.run({ input: { say, role, seen } });
+    const why = same ? undefined : wrongIn.run({ input: { say, asker, seen } });
     if (why !== undefined) return { answer: { text: why, good: false } };
 
     const id = same?.id ?? all.length + 1;
@@ -367,6 +381,25 @@ export const forget = operation({
   },
 });
 
+/** The words that these threads kept for themselves go with them. */
+export const forgetThreads = operation({
+  label: "memory.forgetThreads",
+  input: z.object({ project: z.string(), threads: z.array(z.string()) }),
+  depends: { nameOf, allIn, changePaper },
+  run: async ({ nameOf, allIn, changePaper }, { input: { project, threads } }) => {
+    const change = (had: string | undefined) => {
+      const all = allIn.run({ input: { text: had } });
+      const goes = ({ own, thread, forgotten }: Memory) =>
+        own && !forgotten && threads.includes(thread);
+      if (!all.some(goes)) return had ?? "[]";
+      return JSON.stringify(
+        all.map((one) => (goes(one) ? { ...one, text: "", forgotten: true } : one)),
+      );
+    };
+    await changePaper.run({ input: { name: nameOf.run({ input: { project } }), change } });
+  },
+});
+
 type Planned =
   | ({ readonly kind: "goes" } & Pick<Plan, "memory" | "places" | "look">)
   | { readonly kind: "no"; readonly why: readonly string[] };
@@ -414,9 +447,11 @@ export const planMemory = operation({
   depends: { load, memoriesOf, placesIn, wrongMoves },
   run: async (deps, { input: { project, from, to, moves } }): Promise<Planned> => {
     const { load, memoriesOf, placesIn, wrongMoves } = deps;
-    const places = await placesIn.run({ input: to });
+    const every = await placesIn.run({ input: to });
+    const places = new Map([...every].filter(([place]) => !place.includes("@")));
+    // What a thread kept for itself ends with it.
     const all = (await memoriesOf.run({ input: { project } })).filter(
-      ({ state }) => state !== "forgotten" && state !== "archived",
+      ({ state, place }) => state !== "forgotten" && state !== "archived" && !place.includes("@"),
     );
     const given = new Map(Object.entries(moves));
     const memory = [...Map.groupBy(all, ({ place }) => place)].map(([from, { length: count }]) => {

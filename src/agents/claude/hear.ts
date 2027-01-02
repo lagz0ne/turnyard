@@ -46,6 +46,8 @@ export type Hearing = {
   readonly unread: Set<string>;
   /** What the person must answer. The program ends its work for it. */
   asking?: Asking | undefined;
+  /** So many tokens are in its session. */
+  context: number;
   /** What it thinks, as far as it says it. */
   thought: string;
   /** Who pays. */
@@ -293,20 +295,36 @@ const hearNote = operation({
 
 type Whole = Extract<SDKMessage, { type: "assistant" | "user" }>;
 
+/** How long its session is now. It says so when it wants a tool: then it can still hear something. */
+const hearSize = operation({
+  label: "claude.hearSize",
+  input: z.object({ message: z.custom<Whole>(), hearing: z.custom<Hearing>() }),
+  run: (_, { input: { message, hearing } }): Said[] => {
+    if (message.type !== "assistant" || message.parent_tool_use_id) return [];
+
+    hearing.point = message.uuid;
+    const { usage, content } = message.message;
+    const read = (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
+    hearing.context = read + usage.input_tokens + usage.output_tokens;
+    const wants = content.some(({ type }) => type === "tool_use");
+    return wants ? [{ kind: "context", size: hearing.context, late: false }] : [];
+  },
+});
+
 /** A whole message of the agent, or of one of its subagents. */
 const hearWhole = operation({
   label: "claude.hearWhole",
   input: z.object({ message: z.custom<Whole>(), hearing: z.custom<Hearing>() }),
-  depends: { hearBlock },
-  run: ({ hearBlock }, { input: { message, hearing } }): Said[] => {
+  depends: { hearBlock, hearSize },
+  run: ({ hearBlock, hearSize }, { input: { message, hearing } }): Said[] => {
     const { task_description: what = "Agent" } = "task_description" in message ? message : {};
     const by = message.parent_tool_use_id ? what : undefined;
-    if (message.type === "assistant" && by === undefined) hearing.point = message.uuid;
+    const size = hearSize.run({ input: { message, hearing } });
 
     const { content } = message.message;
-    if (typeof content === "string") return [];
+    if (typeof content === "string") return size;
 
-    return content.flatMap((raw) => hearBlock.run({ input: { raw, hearing, by } }));
+    return [...content.flatMap((raw) => hearBlock.run({ input: { raw, hearing, by } })), ...size];
   },
 });
 
@@ -318,7 +336,10 @@ export const hear = operation({
   run: (deps, { input: { message, hearing } }): Said[] => {
     const { hearWhole, hearResult, hearNote, hearRead } = deps;
     hearRead.run({ input: { message, hearing } });
-    if (message.type === "result") return hearResult.run({ input: { message, hearing } });
+    if (message.type === "result") {
+      const size: Said = { kind: "context", size: hearing.context, late: true };
+      return [size, ...hearResult.run({ input: { message, hearing } })];
+    }
     return message.type === "assistant" || message.type === "user"
       ? hearWhole.run({ input: { message, hearing } })
       : hearNote.run({ input: { message, hearing } });

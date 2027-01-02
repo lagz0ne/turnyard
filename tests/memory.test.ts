@@ -22,7 +22,7 @@ afterEach(async () => {
 const HOUR = 3_600_000;
 
 /** One server with these papers. Two of them can have the same ones. */
-const makeServer = async (papers = makePapers()) => {
+const makeServer = async (papers = makePapers(), crew = CREW) => {
   const clock = makeTestClock({ now: 1_000_000 });
   const store = memory();
   const written = records({ book: papers.book });
@@ -35,7 +35,7 @@ const makeServer = async (papers = makePapers()) => {
   closers.push(() => scope.close());
 
   await scope.run(kinds.begin);
-  for (const text of [CREW, MAKERS]) {
+  for (const text of [crew, MAKERS]) {
     expect(await scope.run(kinds.save, { input: { text, by: "ann" } })).toMatchObject({
       kind: "kept",
     });
@@ -71,6 +71,8 @@ const makeServer = async (papers = makePapers()) => {
       ),
     shown: () => scope.run(kinds.memories, { input: { project: "home" } }),
     forget: (id: number) => scope.run(kinds.forget, { input: { project: "home", id, by: "ann" } }),
+    forgetThreads: (...threads: string[]) =>
+      scope.run(kinds.forgetThreads, { input: { project: "home", threads } }),
     records: () => scope.run(written.last, { input: { days: 1 } }),
     plan: (moves?: Record<string, string>) =>
       scope.run(kinds.planned, { input: { project: "home", preset: "makers", moves } }),
@@ -240,6 +242,41 @@ test("only the words go when a person deletes a memory", async () => {
   const said = JSON.stringify(await records());
   expect(said).toContain("memory 1 of home deleted");
   expect(said).not.toContain("wrong thing");
+});
+
+/** Each of its builders keeps a diary for itself too. */
+const DIARY = CREW.replace(
+  "memory:\n",
+  "memory:\n  diary: { scope: thread, autoRecall: true, ttl: none, limit: 20 }\n",
+).replace("memory: { lessons: write,", "memory: { diary: write, lessons: write,");
+
+test("what a thread keeps for itself has its own room, and goes with the thread", async () => {
+  const { keep, start, find, all, forgetThreads } = await makeServer(undefined, DIARY);
+  await keep("builder", "diary", "Try B next.");
+  await keep("builder", "lessons", "No cache.");
+
+  expect(await start("builder")).toContain("Try B next.");
+  expect(await find("reviewer", "try")).toBe("There is no such memory.");
+  expect(await keep("builder", "diary", "Too much for it.")).toMatchObject({ good: false });
+
+  await forgetThreads("reviewer-1");
+  expect((await all())[0]).toBe("1 diary@builder-1 active: Try B next.");
+  await forgetThreads("builder-1", "builder-2");
+  await forgetThreads("builder-1");
+  expect(await all()).toEqual(["1 diary@builder-1 forgotten: ", "2 lessons active: No cache."]);
+});
+
+test("a migration does not ask for a place for the words of a thread", async () => {
+  const { keep, plan, migrate, all } = await makeServer(undefined, DIARY);
+  await keep("builder", "diary", "Try B next.");
+  await keep("builder", "lessons", "No cache.");
+
+  expect(await plan()).toMatchObject({
+    kind: "plan",
+    plan: { memory: [{ from: "lessons", count: 1, to: "lessons" }] },
+  });
+  expect(await migrate()).toMatchObject({ kind: "done" });
+  expect((await all())[1]).toBe("2 lessons active: No cache.");
 });
 
 test("a migration gives each memory a place, or it does not start", async () => {

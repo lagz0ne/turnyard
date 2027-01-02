@@ -113,13 +113,20 @@ const withOrder = operation({
   },
 });
 
-/** A newer message of a person starts the count of messages again, also when it came through other
+/** A newer message of a person starts the counts again, of messages and of handoffs, also when it came through other
  * threads. Words that go round after the same message do not. */
 const askedAt = operation({
   label: "thread.askedAt",
   input: z.object({ thread: z.custom<Thread>(), at: z.number() }),
   run: (_, { input: { thread, at } }): Thread =>
-    at > (thread.asked ?? 0) ? { ...thread, asked: at, given: undefined } : thread,
+    at > (thread.asked ?? 0)
+      ? {
+          ...thread,
+          asked: at,
+          given: undefined,
+          turn: thread.turn && { ...thread.turn, handoffs: undefined },
+        }
+      : thread,
 });
 
 /** A person wrote here. Two servers can have other clocks, so it is always the newest. */
@@ -234,9 +241,8 @@ const answerTries = operation({
   run: ({ step }, { input: { thread, now, value, line } }): Step => {
     const { turn } = thread;
     if (turn && value !== "skip") {
-      return step.run({
-        input: { thread: { ...thread, turn: { ...turn, tries: 0 } }, now, bodies: [line] },
-      });
+      const again = { ...turn, tries: 0, handoffs: undefined };
+      return step.run({ input: { thread: { ...thread, turn: again }, now, bodies: [line] } });
     }
 
     const close: Body = { kind: "close", task: turn?.task.id ?? "", end: "skipped", text: "" };

@@ -10,7 +10,7 @@ import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { missed, wordId, type Words } from "@/agents/missed";
-import { about, nameOfWords } from "@/agents/words";
+import { about, nameOfWords, OURS } from "@/agents/words";
 import type { Coder } from "@/host/accounts";
 import type { Heard, Job, Said, Skills, Talk } from "@/host/agent";
 import type { Box } from "@/host/boxes";
@@ -54,13 +54,15 @@ const envOf = operation({
     box: z.custom<Box>(),
     model: z.optional(z.string()),
     skills: z.custom<Skills>(),
+    role: z.optional(z.custom<Thread["role"]>()),
   }),
-  run: (_, { input: { env, box, model = "", skills } }) => {
+  run: (_, { input: { env, box, model = "", skills, role } }) => {
     const names = skills.names?.join(",") ?? "any";
     const all = Object.entries(env).map(([name, value]) => {
       const text = typeof value === "string" ? value : JSON.stringify(value);
       const told = text.replaceAll("{url}", box.url).replaceAll("{pass}", box.pass);
-      return [name, told.replaceAll("{model}", model).replaceAll("{skills}", names)];
+      const more = told.replaceAll("{model}", model).replaceAll("{skills}", names);
+      return [name, more.replaceAll("{maxContext}", String(role?.maxContext ?? "none"))];
     });
     return { ...box.env, ...Object.fromEntries(all) };
   },
@@ -290,15 +292,16 @@ const launch = operation({
     words: z.string(),
     model: z.optional(z.string()),
     skills: z.custom<Skills>(),
+    role: z.optional(z.custom<Thread["role"]>()),
     until: z.instanceof(AbortSignal),
   }),
   depends: { envOf, connect, greet, openSession, setModel, whyOf },
-  run: async (deps, { input: { box, guest, session, words, model, skills, until } }) => {
+  run: async (deps, { input: { box, guest, session, words, model, skills, role, until } }) => {
     const child = box.start({
       command: guest.file,
       alone: true,
       args: guest.args,
-      env: deps.envOf.run({ input: { env: guest.env, box, model, skills } }),
+      env: deps.envOf.run({ input: { env: guest.env, box, model, skills, role } }),
     });
     const stop = () => void box.end().catch(() => undefined);
     until.addEventListener("abort", stop, { once: true });
@@ -425,6 +428,8 @@ const converse = operation({
       for (const one of said) {
         const { words } = yield one;
         for (const task of words) {
+          // It reads this only after its turn, and then the work is over.
+          if (task.id.startsWith(OURS)) continue;
           const what = `task ${task.id}`;
           program.later.set(wordId.run({ input: { thread: job.thread.id, what } }), task.text);
         }
@@ -485,6 +490,7 @@ const play = operation({
           words,
           model: thread.model ?? guest.model,
           skills,
+          role: thread.role,
           until,
         },
       });

@@ -14,7 +14,7 @@ import {
 import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { context, model, provider, wire } from "./mind";
+import { context, limit, model, provider, wire } from "./mind";
 import { only, rules } from "./rules";
 import { patience, work } from "./shell";
 import { dir, makeStory, openStory, type Story } from "./story";
@@ -258,6 +258,7 @@ export const loop = capsule({
     model: model.required,
     /** So many tokens the model can read. None: its provider makes a long session short. */
     context: context.optional,
+    limit: limit.optional,
     /** It is told about these skills only. None: about each one. */
     skills: only.optional,
     wire: wire.required,

@@ -92,6 +92,7 @@ const makeCore = async () => {
     ended: kinds.ended,
     words: kinds.wordsFor,
     memory: kinds.recall,
+    forget: kinds.forgetThreads,
     screens: walls.wish,
     rule: operation({
       label: "test.rule",

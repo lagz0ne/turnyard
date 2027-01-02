@@ -240,6 +240,7 @@ await run(async ({ env, stdout, signal }) => {
     open: ground.open,
     has: place.has,
     store: place.store,
+    tips: place.tips,
     once: runner.once,
   });
   const files = hub({
@@ -281,7 +282,7 @@ await run(async ({ env, stdout, signal }) => {
     signal,
   });
   const program = kit({ ...packed, given: code && (await import(code)) });
-  const player = script({ pace: 40, recall: line.recall, screen: line.screen });
+  const player = script({ pace: 40, recall: line.recall, screen: line.screen, wish: wanted.tell });
   const coder = claude({ model, box: inside.open, kit: program.load });
   const other = codex({ model: codexModel, box: inside.open, program: second.load });
   const third = acp({
@@ -300,6 +301,7 @@ await run(async ({ env, stdout, signal }) => {
     bring: files.bring,
     first: files.first,
     own: files.own,
+    changed: safe.changed,
     skills: safe.skills,
     give: added.give,
     check: inside.check,

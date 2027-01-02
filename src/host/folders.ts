@@ -270,6 +270,19 @@ const renew = operation({
   },
 });
 
+/** The commits of its branches, as the store has them now. */
+const tips = operation({
+  label: "folders.tips",
+  input: z.object({ project: z.string(), repo: z.string() }),
+  depends: { storesOf, openStores, git },
+  run: async ({ storesOf, openStores, git }, { input }): Promise<readonly string[]> => {
+    const { code = "", saves } = storesOf.run({ input });
+    await openStores.run({ input: { repo: input.repo, code, saves } });
+    const args = ["-C", code, "for-each-ref", "--format=%(objectname)", "refs/heads"];
+    return (await git.run({ input: { args } })).split("\n").filter(Boolean);
+  },
+});
+
 /** The newest commit of a repository, and the store that has it. */
 const newest = operation({
   label: "folders.newest",
@@ -441,5 +454,5 @@ export const folders = capsule({
     once: onceSlot.required,
     gitEnv,
   },
-  exports: { open, has, newest, renew, store, git },
+  exports: { open, has, newest, renew, store, tips, git },
 });

@@ -93,6 +93,8 @@ roles:
     files: read
     checkBefore: fails
     skills: [any]
+    maxContext: none
+    handoff: { limit: 40000, maxTotal: 10 }
     tools: [ask, list, read, take]
     delegate:
       worker:
@@ -108,6 +110,8 @@ roles:
     files: write
     checkBefore: fails
     skills: [any]
+    maxContext: none
+    handoff: { limit: 40000, maxTotal: 10 }
     tools: [read, push]
     delegate:
       lead:
@@ -183,6 +187,8 @@ test("a preset is complete: each right and each number is in the thread", async 
       files: "read",
       checkBefore: "fails",
       skills: ["any"],
+      maxContext: "none",
+      handoff: { limit: 40_000, maxTotal: 10 },
       tools: ["ask", "list", "read", "take"],
       maxTries: 4,
       maxDepth: 2,
@@ -217,6 +223,21 @@ test.each([
   ["checkBefore: fails", "checkBefore: passes", "roles.lead.checkBefore"],
   ["    skills: [any]\n", "", "roles.lead.skills is missing."],
   ["skills: [any]", 'skills: [""]', "roles.lead.skills.0"],
+  ["    maxContext: none\n", "", "roles.lead.maxContext is missing."],
+  ["maxContext: none", "maxContext: lots", 'it is a number of tokens, or "none"'],
+  ["maxContext: none", "maxContext: 967000", "it must be less than 967000"],
+  ["    handoff: { limit: 40000, maxTotal: 10 }\n", "", "roles.lead.handoff is missing."],
+  [
+    "handoff: { limit: 40000, maxTotal: 10 }",
+    "handoff: {}",
+    "roles.lead.handoff.limit is missing.",
+  ],
+  [
+    "handoff: { limit: 40000, maxTotal: 10 }",
+    "handoff: { limit: 40000 }",
+    "roles.lead.handoff.maxTotal is missing.",
+  ],
+  ["maxContext: none", "maxContext: 40000", "it must be less than maxContext"],
   ["        timeout: none\n", "", "roles.lead.delegate.worker.timeout is missing."],
   ["timeout: none", "timeout: soon", 'it is "none", or a time such as "10m"'],
   ["maxTotal: 8", "maxTotal: 0", "roles.lead.delegate.worker.maxTotal"],
@@ -267,7 +288,7 @@ test("a version from before the newer fields goes on as it was", async () => {
   const papers = makePapers();
   const first = await makeServer(papers);
   await first.save(PAIR);
-  const newer = /^ +(checkBefore|skills|timeout): .*\n/gm;
+  const newer = /^ +(checkBefore|skills|maxContext|handoff|timeout): .*\n/gm;
   const paper = { text: PAIR.replace(newer, ""), by: "ann", at: 1 };
   papers.all.set("preset pair@1", JSON.stringify(paper));
 
@@ -277,9 +298,11 @@ test("a version from before the newer fields goes on as it was", async () => {
   expect(role).toMatchObject({ files: "read", delegate: { worker: { maxTotal: 8 } } });
   expect(role?.checkBefore).toBeUndefined();
   expect(role?.skills).toBeUndefined();
+  expect(role?.maxContext).toBeUndefined();
+  expect(role?.handoff).toBeUndefined();
   // A new version must say them.
   const got = await save(paper.text);
-  expect(got.kind === "no" && got.why).toHaveLength(6);
+  expect(got.kind === "no" && got.why).toHaveLength(10);
 });
 
 test("what you write for a project is in each thread that starts after it", async () => {
@@ -331,7 +354,14 @@ start: a
 maxTries: 1
 maxDepth: 2
 defaults:
-  role: { agent: script, files: read, checkBefore: fails, skills: [lint], tools: [read] }
+  role:
+    agent: script
+    files: read
+    checkBefore: fails
+    skills: [lint]
+    maxContext: none
+    handoff: { limit: 40000, maxTotal: 10 }
+    tools: [read]
   delegate:
     threads: [new]
     delivery: [queued]
@@ -367,7 +397,7 @@ roles:
   });
 
   test.each([
-    ["tools: [read] }", "tools: [read], delegate: {} }", "delegate"],
+    ["    tools: [read]\n", "    tools: [read]\n    delegate: {}\n", "delegate"],
     ["maxTries: 1", "maxTries: 9", ""],
     ["    maxTotal: 2\n", "", "roles.a.delegate.c.maxTotal is missing."],
     ["    maxParallel: 2\n", "", "roles.a.delegate.b.maxParallel is missing."],

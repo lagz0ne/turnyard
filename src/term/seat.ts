@@ -721,6 +721,8 @@ const rowOf = operation({
       case "work":
       case "used":
       case "summary":
+      case "full":
+      case "handoff":
       case "saved":
       case "joined":
       case "takes":

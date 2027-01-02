@@ -155,6 +155,27 @@ export const nameOfWords = operation({
   run: (_, { input: { words } }) => createHash("sha256").update(words).digest("hex").slice(0, 8),
 });
 
+/** Its session is full. */
+export const FULL =
+  'Your session is nearly full. When you end your turn, this thread goes on in a fresh session, which knows nothing of this one. It gets the memory and a note from us: the tasks, the answers, the files that changed, your calls and your last words. So write down now what only you know: what you decided and why, and what does not work. Use "remember" when you have a bank for it, and else your last words. When you can end the task with little more work, do that. When not, call "handoff" with the next step, and end your turn.';
+
+/** Our own words have a name like this, so an agent hears them once. */
+export const OURS = "turnyard ";
+
+/** All that these lines tell the agent: the tasks, and that its session is full. */
+export const toldIn = operation({
+  label: "words.toldIn",
+  input: z.object({ lines: z.custom<readonly Line[]>() }),
+  run: (_, { input: { lines } }): Task[] => {
+    const last = lines.findLast(({ body }) => body.kind === "full");
+    return lines.flatMap(({ n, at, body }) => {
+      if (body.kind === "task") return [body.task];
+      if (body.kind !== "full" || n !== last?.n) return [];
+      return [{ id: `${OURS}${n}`, by: "Turnyard", text: FULL, how: "now", at }];
+    });
+  },
+});
+
 /** What a new session reads before its first task: the memory of its project, and what its thread had
  * before. */
 export const prefaceOf = operation({
@@ -167,7 +188,7 @@ export const prefaceOf = operation({
 
 ${memory}`,
       past &&
-        `You worked in this thread before, but your session is lost. This is what the thread kept, with the oldest first. Your folder has the files as they are now.
+        `You worked in this thread before, in a session that you do not have any more. This is what the thread kept. Your folder has the files as they are now: read one again before you change it.
 
 ${past}`,
     ].filter(Boolean);

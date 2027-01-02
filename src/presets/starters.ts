@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 // The presets that a new Turnyard has. You can read each one, change it and save it, as your own ones.
 
 /** One more for each change of the texts below. So a Turnyard that is there gets the new ones, once. */
-export const STARTERS = 5;
+export const STARTERS = 6;
 
 /** The presets that came with a later change than the first one, and with which. A Turnyard that is there gets
  * them too. */
@@ -20,6 +20,8 @@ roles:
     files: write
     checkBefore: fails
     skills: [any]
+    maxContext: 150000
+    handoff: { limit: 40000, maxTotal: 10 }
     tools: [ask, list, read, take, later, pushSERVERS]
     secrets: { use: [any], approval: required, maxCalls: 200 }
     instructions: ""
@@ -35,6 +37,8 @@ roles:
     files: read
     checkBefore: any
     skills: [any]
+    maxContext: 150000
+    handoff: { limit: 40000, maxTotal: 10 }
     tools: [ask, list, read]
     screens: { change: [any], approval: none }
     instructions: |
@@ -65,6 +69,8 @@ roles:
     files: write
     checkBefore: fails
     skills: [any]
+    maxContext: 150000
+    handoff: { limit: 40000, maxTotal: 10 }
     tools: [ask, list, read, take, later, pushSERVERS]
     delegate:
       agent:
@@ -91,6 +97,8 @@ roles:
     files: read
     checkBefore: any
     skills: [any]
+    maxContext: 150000
+    handoff: { limit: 40000, maxTotal: 10 }
     tools: [ask, list, read, take, laterSERVERS]
     memory: { decided: write, lessons: write }
     delegate:
@@ -168,6 +176,8 @@ roles:
     files: write
     checkBefore: fails
     skills: [any]
+    maxContext: 150000
+    handoff: { limit: 40000, maxTotal: 10 }
     tools: [ask, list, read, take, later, pushSERVERS]
     secrets: { use: [any], approval: required, maxCalls: 200 }
     memory: { decided: read, lessons: write }
@@ -234,6 +244,8 @@ defaults:
     files: write
     checkBefore: fails
     skills: [any]
+    maxContext: 150000
+    handoff: { limit: 40000, maxTotal: 10 }
   delegate:
     delivery: [queued, immediate]
     approval: none

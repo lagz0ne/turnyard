@@ -4,6 +4,7 @@ import { resource, tag } from "@tinkered/core";
 import { jsonSchema, type LanguageModel, type streamText, tool, type ToolSet } from "ai";
 
 import type { Coder } from "@/host/accounts";
+import { LAST } from "@/presets/windows";
 
 // The model, by the AI SDK. It knows how each provider wants a call, so the rest of the loop does not.
 
@@ -24,6 +25,12 @@ export const model = tag<string>({ label: "loop.model" });
 
 /** So many tokens the model can read. None: its provider makes a long session short by itself. */
 export const context = tag<number>({ label: "loop.context" });
+
+/** So many tokens its preset permits in one session. None: it makes a long session short, and goes on. */
+export const limit = tag<number>({ label: "loop.limit" });
+
+/** What a model of Claude can read. */
+const WIDE = 1_000_000;
 
 export const SHELL = "bash";
 export const FILES = "str_replace_based_edit_tool";
@@ -48,6 +55,8 @@ const ABOUT = {
 const text = { type: "string" } as const;
 const whole = { type: "integer" } as const;
 
+const COMPACT = { type: "compact_20260112" } as const;
+
 /** How a call for Claude is made. A person can need more than five minutes for an answer. */
 const CLAUDE = {
   cacheControl: { type: "ephemeral", ttl: "1h" },
@@ -58,7 +67,6 @@ const CLAUDE = {
     blockBinding: { prefixMismatchBehavior: "drop_block" },
   },
   effort: "medium",
-  contextManagement: { edits: [{ type: "compact_20260112" }] },
 } satisfies AnthropicLanguageModelOptions;
 
 const MOST = 64_000;
@@ -69,9 +77,10 @@ export const mind = resource({
     provider: provider.required,
     model: model.required,
     context: context.optional,
+    limit: limit.optional,
     wire: wire.required,
   },
-  factory: ({ provider: { url, key, calls }, model, context, wire }): Mind => {
+  factory: ({ provider: { url, key, calls }, model, context, limit, wire }): Mind => {
     const baseURL = `${url.replace(/\/$/, "")}/v1`;
     if (calls === "claude") {
       const own = createAnthropic({ baseURL, authToken: key, fetch: wire });
@@ -80,7 +89,13 @@ export const mind = resource({
         [SHELL]: own.tools.bash_20250124({ execute: null }),
         [FILES]: own.tools.textEditor_20250728({}),
       };
-      return { model: own(model), tools, most: MOST, options: { anthropic: CLAUDE } };
+
+      // With a limit, a fresh session comes long before this.
+      const late = { ...COMPACT, trigger: { type: "input_tokens", value: WIDE * LAST } } as const;
+      const edits = [limit.present ? late : COMPACT];
+      const options = { anthropic: { ...CLAUDE, contextManagement: { edits } } };
+
+      return { model: own(model), tools, most: MOST, options };
     }
 
     const own = createOpenAICompatible({

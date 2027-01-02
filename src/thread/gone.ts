@@ -5,6 +5,7 @@ import { recordSlot } from "@/records/shape";
 import { listSlot, type Row, threadsSlot } from "@/stores/slots";
 
 import { change, type Changed } from "./change";
+import { forgetSlot } from "./seats";
 import type { Body, Task, Thread } from "./shapes";
 
 // You delete a thread. Its words go at once, in one step. Its files are on machines, and one of them can
@@ -139,11 +140,21 @@ const SOON = 60_000;
 /** The deleted threads whose files can go. One that another thread still starts from is not in it yet. */
 export const gone = operation({
   label: "harness.gone",
-  depends: { threads: threadsSlot.required, list: listSlot.required, readNeeds },
-  run: async ({ threads, list, readNeeds }, { clock }): Promise<Gone> => {
+  depends: {
+    threads: threadsSlot.required,
+    list: listSlot.required,
+    forget: forgetSlot.required,
+    readNeeds,
+  },
+  run: async ({ threads, list, forget, readNeeds }, { clock }): Promise<Gone> => {
     const now = clock.currentTimeMillis();
     const rows: readonly Row[] = (await list.gone()).filter(({ at }) => at + SOON <= now);
     if (!rows.length) return { gone: [], kept: [] };
+
+    // The server that deleted one can have stopped right after that.
+    for (const [project, some] of Map.groupBy(rows, (row) => row.project)) {
+      await forget.run({ input: { project, threads: some.map(({ id }) => id) } });
+    }
 
     const all = await readNeeds.run();
     const used = new Set(all.flatMap(({ threads }) => threads));
@@ -161,9 +172,15 @@ export const gone = operation({
 export const remove = operation({
   label: "harness.remove",
   input: z.object({ thread: z.string(), by: z.string() }),
-  depends: { threads: threadsSlot.required, change, savesIn, record: recordSlot.required },
+  depends: {
+    threads: threadsSlot.required,
+    change,
+    savesIn,
+    forget: forgetSlot.required,
+    record: recordSlot.required,
+  },
   run: async (deps, { input: { thread: id, by } }): Promise<Changed> => {
-    const { threads, change, savesIn, record } = deps;
+    const { threads, change, savesIn, forget, record } = deps;
     const saves = new Set<string>();
     let after = 0;
     for (;;) {
@@ -178,6 +195,8 @@ export const remove = operation({
 
     const got = await change.run({ input: { id, input: { kind: "delete", saves: [...saves] } } });
     if (got.kind === "step") {
+      const { project } = got.thread;
+      await forget.run({ input: { project, threads: [id] } });
       await record.run({
         input: { fact: { kind: "rule", what: "deleted a thread", by, thread: id } },
       });

@@ -41,7 +41,7 @@ test("the text of its role is in the system prompt of each session", slow, async
   expect(heard()).not.toContain("persistent file-based memory");
   await rm(join(house.home, "agents/a/.claude/projects"), { recursive: true });
   expect(await send("a", "say Two")).toMatchObject({ code: 0 });
-  expect(model.heard()).toContain("your session is lost");
+  expect(model.heard()).toContain("a session that you do not have any more");
   expect(heard()).toContain("You are the coordinator of this project.");
 
   // A branch has the same role, and a thread with another role knows nothing of it.
@@ -82,7 +82,7 @@ test(
     // A branch has the new ones, so it starts a new session, with the past as text.
     await house.line(["branch", "b", "c", "script: say Four", "--wait"]);
     expect(allOf(model.asked.at(-1)?.system)).toContain("Use pnpm.");
-    expect(first()).toContain("your session is lost");
+    expect(first()).toContain("a session that you do not have any more");
     expect(first()).toContain("Tests need Docker");
   },
 );
@@ -131,13 +131,13 @@ test("when its session is lost, the agent gets the text of the thread", slow, as
   // And again between two tasks.
   await rm(join(house.home, "agents/a/.claude/projects"), { recursive: true });
   expect(await send("a", "say Bye")).toMatchObject({ code: 0 });
-  expect(model.heard()).toContain("your session is lost");
+  expect(model.heard()).toContain("a session that you do not have any more");
   expect(model.heard()).toContain("You: The sky is red");
 
   // With its session, it needs none of this.
   const { out } = await send("a", "say Once more");
   expect(out).toContain("(starts)");
-  expect(model.heard().split("your session is lost")).toHaveLength(2);
+  expect(model.heard().split("a session that you do not have any more")).toHaveLength(2);
 });
 
 test("a session that broke before its first message starts again", slow, async () => {

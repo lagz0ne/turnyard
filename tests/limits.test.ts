@@ -35,6 +35,8 @@ roles:
     files: read
     checkBefore: fails
     skills: [any]
+    maxContext: none
+    handoff: { limit: 40000, maxTotal: 10 }
     tools: [ask, list, read, take]
     delegate:
       worker:
@@ -50,6 +52,8 @@ roles:
     files: write
     checkBefore: fails
     skills: [any]
+    maxContext: none
+    handoff: { limit: 40000, maxTotal: 10 }
     tools: [read, push]
     delegate:
       lead:

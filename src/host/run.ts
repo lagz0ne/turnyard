@@ -1,7 +1,7 @@
 import { operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { prefaceOf } from "@/agents/words";
+import { prefaceOf, toldIn } from "@/agents/words";
 import { countSlot } from "@/numbers/shape";
 import type { Grown } from "@/thread/hint";
 import { WHOLE } from "@/thread/numbers";
@@ -10,7 +10,8 @@ import { checkOf } from "@/thread/view";
 
 import { agentSlot, type Heard, type Said, type Skills, type Talk } from "./agent";
 import { type Lease, openLease } from "./lease";
-import { linesAfter, pastOf } from "./past";
+import { beforeOf } from "./note";
+import { linesAfter } from "./past";
 import { recallSlot } from "./tools";
 import type { Hears, Told } from "./wishes";
 
@@ -93,6 +94,15 @@ const skillsFor = operation({
   },
 });
 
+/** What a session read before its first step, in characters. */
+type Start = {
+  /** It knew nothing before. */
+  fresh: boolean;
+  /** It said how long it is. */
+  sized: boolean;
+  readonly read: Map<string, number>;
+};
+
 /** Starts the agent that the thread wants. */
 const startAgent = operation({
   label: "run.startAgent",
@@ -101,28 +111,42 @@ const startAgent = operation({
     agents: agentSlot.all,
     linesAfter,
     prefaceOf,
-    pastOf,
+    beforeOf,
     words: wordsSlot.required,
     recall: recallSlot.required,
     skillsFor,
   },
-  run: async (deps, { input: { lease } }): Promise<Talk> => {
-    const { agents, linesAfter, prefaceOf, pastOf, words, recall, skillsFor } = deps;
+  run: async (deps, { input: { lease } }): Promise<{ talk: Talk; start: Start }> => {
+    const { agents, linesAfter, prefaceOf, beforeOf, words, recall, skillsFor } = deps;
     const { over: until } = lease;
     const thread = lease.thread();
     const after = (thread.turn?.from ?? 1) - 1;
-    const lines = await linesAfter.run({ input: { thread: thread.id, after } });
+    const all = await linesAfter.run({ input: { thread: thread.id, after } });
+    // A fresh one in the same turn has room.
+    const lines = thread.full ? all : all.filter(({ body }) => body.kind !== "full");
     const instructions = await words.run({ input: { thread: thread.id } });
+
+    const tasks = lines.flatMap(({ body }) => (body.kind === "task" ? [body.task.text] : []));
+    const read = new Map([
+      ["its instructions", instructions.length],
+      ["its task", tasks.join("").length],
+    ]);
+    const start: Start = { fresh: false, sized: false, read };
 
     const past = async () => {
       const ask = { kind: "start" } as const;
       const { text: memory } = await recall.run({ input: { thread: thread.id, ask } });
-      return prefaceOf.run({ input: { past: await pastOf.run({ input: { thread } }), memory } });
+      const note = await beforeOf.run({ input: { thread } });
+
+      start.fresh = true;
+      read.set("the memory", memory.length).set("the note of this thread", note.length);
+
+      return prefaceOf.run({ input: { past: note, memory } });
     };
     const skills = () => skillsFor.run({ input: { lease, lines } });
     for (const agent of agents) {
       const talk = agent.run({ input: { thread, lines, past, instructions, skills, until } });
-      if (talk) return talk;
+      if (talk) return { talk, start };
     }
     throw new Error(`This host has no agent "${thread.agent}".`);
   },
@@ -132,8 +156,8 @@ const startAgent = operation({
 const hear = operation({
   label: "run.hear",
   input: z.object({ lease: z.custom<Lease>(), after: z.number() }),
-  depends: { linesAfter, give: giveSlot.required },
-  run: async ({ linesAfter, give }, { input: { lease, after } }) => {
+  depends: { linesAfter, toldIn, give: giveSlot.required },
+  run: async ({ linesAfter, toldIn, give }, { input: { lease, after } }) => {
     await lease.when((thread) => !thread.turn?.effect);
     for (const task of lease.thread().waiting) {
       if (task.how !== "now") continue;
@@ -146,9 +170,8 @@ const hear = operation({
     if (last <= after) return { heard, after };
 
     const lines = await linesAfter.run({ input: { thread: id, after } });
-    const bodies = lines.map((line) => line.body);
-    const words = bodies.filter((body) => body.kind === "task").map((body) => body.task);
-    const outcome = bodies.findLast((body) => body.kind === "outcome");
+    const words = toldIn.run({ input: { lines } });
+    const outcome = lines.map(({ body }) => body).findLast((body) => body.kind === "outcome");
     return { heard: { words, outcome }, after: lines.at(-1)?.n ?? after };
   },
 });
@@ -157,7 +180,7 @@ type Last = Extract<Said, { kind: "ask" | "fault" | "end" }>;
 
 type Broken = { readonly status: string; readonly error?: unknown; readonly reason?: unknown };
 
-type Passed = Exclude<Said, Last | { kind: "grow" | "now" | "used" }>;
+type Passed = Exclude<Said, Last | { kind: "grow" | "now" | "used" | "context" }>;
 
 /** What a person reads when something broke. */
 const whyOf = operation({
@@ -221,9 +244,16 @@ const passOn = operation({
   },
 });
 
-/** Since when it talks with the agent, and if that said no word yet. Then the text that grows now, and
- * when the pages got all of it. */
-type Talked = { readonly began: number; silent: boolean; text: string; told: number };
+/** Since when it talks with the agent, if that said no word yet, and if its program is there. Then the
+ * text that grows now, and when the pages got all of it. */
+type Talked = {
+  readonly began: number;
+  silent: boolean;
+  hears: boolean;
+  text: string;
+  told: number;
+  readonly start: Start;
+};
 
 /** Counts the first word of a run, and its tokens. */
 const countSaid = operation({
@@ -267,61 +297,132 @@ const passGrown = operation({
   },
 });
 
+/** Its session has more tokens than its preset permits. The thread writes that down, once. */
+const sayFull = operation({
+  label: "run.sayFull",
+  input: z.object({ lease: z.custom<Lease>(), size: z.number() }),
+  run: async (_, { input: { lease, size } }) => {
+    const { role, full } = lease.thread();
+    const most = role?.maxContext;
+    if (full || typeof most !== "number" || size < most) return;
+    await lease.say({ kind: "full", size });
+  },
+});
+
+/** A fresh session that is full at its first step: the next one would be full too, and each one costs
+ * money. So a person hears at once what is too large. */
+const tooLarge = operation({
+  label: "run.tooLarge",
+  input: z.object({ lease: z.custom<Lease>(), size: z.number(), start: z.custom<Start>() }),
+  run: (_, { input: { lease, size, start } }) => {
+    const isFirst = start.fresh && !start.sized;
+    start.sized = true;
+    const most = lease.thread().role?.maxContext;
+    if (!isFirst || typeof most !== "number" || size < most) return undefined;
+
+    const parts = [...start.read].filter(([, length]) => length).toSorted(([, a], [, b]) => b - a);
+    const read = parts.map(([what, length]) => `${what} ${length}`).join(", ");
+    const why = `Its fresh session has ${size} tokens from the start, and its preset permits ${most}. A next one would be full too. It read, in characters: ${read}. The rest is its program, its tools and the rules of the project.`;
+    return { kind: "fault", why, asks: true } as const;
+  },
+});
+
+type Step = Exclude<Said, Last>;
+
+/** One step of its work goes where it belongs. False: the agent hears nothing now. Or its run ends. */
+const pass = operation({
+  label: "run.pass",
+  input: z.object({
+    lease: z.custom<Lease>(),
+    said: z.custom<Step>(),
+    talked: z.custom<Talked>(),
+    trace: z.string(),
+  }),
+  depends: { passOn, passGrown, sayFull, tooLarge },
+  run: async (deps, { input: { lease, said, talked, trace } }) => {
+    const { passOn, passGrown, sayFull, tooLarge } = deps;
+    const { start } = talked;
+    switch (said.kind) {
+      case "grow":
+      case "now":
+        await passGrown.run({ input: { thread: lease.thread().id, said, talked } });
+        return false;
+      case "used":
+        await lease.say(said);
+        // Its last word comes now. A task that it hears here would be lost.
+        return false;
+      case "context":
+        await sayFull.run({ input: { lease, size: said.size } });
+        // Its last word comes now, and ours would only make it start again. When it goes on after all,
+        // it hears them at its next step.
+        if (said.late) return false;
+        return tooLarge.run({ input: { lease, size: said.size, start } }) ?? talked.hears;
+      case "text":
+        talked.text = "";
+        await passOn.run({ input: { lease, said, trace } });
+        return talked.hears;
+      case "run":
+        // A word that is taken and not heard is lost. So they wait until the program is there.
+        talked.hears = true;
+        await passOn.run({ input: { lease, said, trace } });
+        return true;
+      case "session":
+      case "did":
+      case "work":
+      case "summary":
+      case "want":
+        await passOn.run({ input: { lease, said, trace } });
+        return talked.hears;
+    }
+  },
+});
+
+/** One word of the agent: a step of its work, or its last one. */
+const step = operation({
+  label: "run.step",
+  input: z.object({
+    lease: z.custom<Lease>(),
+    said: z.custom<Said>(),
+    talked: z.custom<Talked>(),
+    trace: z.string(),
+  }),
+  depends: { pass, countSaid },
+  run: async ({ pass, countSaid }, { input: { lease, said, talked, trace } }) => {
+    countSaid.run({ input: { said, talked } });
+    return said.kind === "ask" || said.kind === "fault" || said.kind === "end"
+      ? said
+      : pass.run({ input: { lease, said, talked, trace } });
+  },
+});
+
 /** Talks with the agent until it has said its last word. None: the lease is over. */
 const talkWith = operation({
   label: "run.talkWith",
-  input: z.object({ lease: z.custom<Lease>(), talk: z.custom<Talk>(), trace: z.string() }),
-  depends: { hear, passOn, passGrown, countSaid },
-  run: async (deps, { input: { lease, talk, trace }, clock }): Promise<Last | undefined> => {
-    const { hear, passOn, passGrown, countSaid } = deps;
+  input: z.object({
+    lease: z.custom<Lease>(),
+    talk: z.custom<Talk>(),
+    start: z.custom<Start>(),
+    trace: z.string(),
+  }),
+  depends: { hear, step },
+  run: async (deps, { input: { lease, talk, start, trace }, clock }): Promise<Last | undefined> => {
+    const { hear, step } = deps;
     const began = clock.currentTimeMillis();
-    const talked = { began, silent: true, text: "", told: began };
+    const talked = { began, silent: true, hears: false, text: "", told: began, start };
 
     let { last: after } = lease.thread();
     let heard: Heard = { words: [] };
-    let hears = false;
-    const { id } = lease.thread();
-    for (;;) {
+    while (!lease.over.aborted) {
       const { done, value: said } = await talk.next(heard);
       if (lease.over.aborted) return undefined;
       if (done) return { kind: "fault", why: "The agent stopped and did not say why." };
-      countSaid.run({ input: { said, talked } });
 
-      switch (said.kind) {
-        case "ask":
-        case "fault":
-        case "end":
-          return said;
-        case "grow":
-        case "now":
-          await passGrown.run({ input: { thread: id, said, talked } });
-          heard = { words: [] };
-          continue;
-        case "used":
-          await lease.say(said);
-          // Its last word comes now. A task that it hears here would be lost.
-          heard = { words: [] };
-          continue;
-        case "run":
-          hears = true;
-          await passOn.run({ input: { lease, said, trace } });
-          break;
-        case "text":
-          talked.text = "";
-          await passOn.run({ input: { lease, said, trace } });
-          break;
-        case "session":
-        case "did":
-        case "work":
-        case "summary":
-        case "want":
-          await passOn.run({ input: { lease, said, trace } });
-          break;
-      }
-      // A word that is taken and not heard is lost. So they wait until the program is there.
+      heard = { words: [] };
+      const hears = await step.run({ input: { lease, said, talked, trace } });
+      if (typeof hears !== "boolean") return hears;
       if (hears) ({ heard, after } = await hear.run({ input: { lease, after } }));
-      if (lease.over.aborted) return undefined;
     }
+    return undefined;
   },
 });
 
@@ -351,15 +452,32 @@ const bringIn = operation({
   },
 });
 
+/** Its task goes on in a fresh session, when this one is full. */
+const handOn = operation({
+  label: "run.handOn",
+  input: z.object({ lease: z.custom<Lease>(), next: z.string() }),
+  run: async (_, { input: { lease, next } }): Promise<Told> => {
+    if (!lease.thread().full) {
+      return { end: "refused", text: "Your session has room. Go on with the task." };
+    }
+    const wrote = await lease.say({ kind: "handoff", next });
+    return wrote ? { end: "done", text: "" } : undefined;
+  },
+});
+
 /** A call that something in the container wants. None: you must answer first, and the run ends. */
 const wishFor = operation({
   label: "run.wishFor",
   input: z.object({ lease: z.custom<Lease>(), call: z.custom<Call>() }),
-  depends: { linesAfter, saveNow },
-  run: async ({ linesAfter, saveNow }, { input: { lease, call } }): Promise<Told> => {
+  depends: { linesAfter, saveNow, handOn },
+  run: async ({ linesAfter, saveNow, handOn }, { input: { lease, call } }): Promise<Told> => {
     if (call.take) {
       const wrote = await lease.say({ kind: "takes", ...call.take });
       return wrote ? { end: "done", text: "" } : undefined;
+    }
+
+    if (call.handoff !== undefined) {
+      return handOn.run({ input: { lease, next: call.handoff } });
     }
 
     const fault = call.share && (await saveNow.run({ input: { lease } }));
@@ -447,8 +565,8 @@ const isClean = operation({
 });
 
 /** The last word of a run. None: its work is not proven, or the thread is not ours any more. */
-const lastOf = operation({
-  label: "run.lastOf",
+const provenOf = operation({
+  label: "run.provenOf",
   input: z.object({ lease: z.custom<Lease>(), last: z.optional(z.custom<Last>()) }),
   depends: { isClean, isProven, whyOf },
   run: async (
@@ -469,6 +587,16 @@ const lastOf = operation({
     }
     return got.value ? last : undefined;
   },
+});
+
+/** The last word that the server hears. A task that goes on in a fresh session is not done yet, so
+ * nobody looks at its result. */
+const lastOf = operation({
+  label: "run.lastOf",
+  input: z.object({ lease: z.custom<Lease>(), last: z.optional(z.custom<Last>()) }),
+  depends: { provenOf },
+  run: async ({ provenOf }, { input }) =>
+    input.lease.thread().turn?.handoff ? input.last : provenOf.run({ input }),
 });
 
 /** Starts the agent, talks with it, and stops it. After this it does not work any more. */
@@ -510,9 +638,9 @@ const workWith = operation({
       return next;
     };
     const deaf = listen.run({ input: { thread: lease.thread().id, hears } });
-    const talk = await startAgent.run({ input: { lease } });
+    const { talk, start } = await startAgent.run({ input: { lease } });
     try {
-      return await talkWith.run({ input: { lease, talk, trace } });
+      return await talkWith.run({ input: { lease, talk, start, trace } });
     } finally {
       await talk.return().catch(() => undefined);
       deaf();

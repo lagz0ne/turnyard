@@ -5,7 +5,7 @@ import { z } from "zod/mini";
 
 import type { Line } from "@/thread/shapes";
 
-import { newsOf, noteOf } from "./words";
+import { newsOf, noteOf, toldIn } from "./words";
 
 // What an agent did not hear yet. Each word has an id that goes into its session, so that a program
 // that starts again hears it once.
@@ -45,10 +45,10 @@ export type Words = ReadonlyMap<string, string>;
 const wordsIn = operation({
   label: "missed.wordsIn",
   input: z.object({ thread: z.string(), lines: z.custom<readonly Line[]>() }),
-  depends: { wordId, answerOf, noteOf },
-  run: ({ wordId, answerOf, noteOf }, { input: { thread, lines } }): [string, string][] => {
-    const tasks = lines.flatMap(({ body }) => (body.kind === "task" ? [body.task] : []));
-    const all = tasks.map((task): [string, string] => {
+  depends: { wordId, answerOf, noteOf, toldIn },
+  run: (deps, { input: { thread, lines } }): [string, string][] => {
+    const { wordId, answerOf, noteOf, toldIn } = deps;
+    const all = toldIn.run({ input: { lines } }).map((task): [string, string] => {
       const note = noteOf.run({ input: { task, lines } }) ?? "";
       return [`task ${task.id}`, `${task.text}${note}`];
     });

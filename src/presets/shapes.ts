@@ -34,15 +34,16 @@ export const delegateShape = z.strictObject({
 
 /** One bank of memories, for the agents of a project. */
 export const bankShape = z.strictObject({
-  /** Who shares it: all roles of the project, or the threads of one role. */
-  scope: z.enum(["project", "role"], { error: 'it is "project" or "role"' }),
+  /** Who shares it: all roles of the project, the threads of one role, or nobody but one thread. */
+  scope: z.enum(["project", "role", "thread"], { error: 'it is "project", "role" or "thread"' }),
   /** true: an agent gets it at its start. false: only with the tool `recall`. */
   autoRecall: z.boolean(),
   /** How long a memory counts, such as "24h" or "7d". */
   ttl: z
     .string()
     .check(z.regex(/^(none|[1-9]\d*[hd])$/, 'it is "none", or a time such as "24h" or "7d"')),
-  /** So many characters that count at the same time. With the scope "role", for each role. */
+  /** So many characters that count at the same time. With the scope "role", for each role, and with
+   * "thread", for each thread. */
   limit: many,
 });
 
@@ -65,6 +66,15 @@ export const secretsRight = z.strictObject({
   maxCalls: many,
 });
 
+/** What a fresh session of a full thread gets to read. */
+export const handoffRight = z.strictObject({
+  /** So many characters of what the thread kept. */
+  limit: many,
+  /** One task goes on in so many fresh sessions, before a person decides. A message of a person starts the
+   * count again. */
+  maxTotal: many,
+});
+
 const roleShape = z.strictObject({
   /** A name of `turnyard.json`, or one of ours. */
   agent: z.string().check(z.minLength(1)),
@@ -78,6 +88,13 @@ const roleShape = z.strictObject({
   /** The skills of the repository that it is told about. "any": each one. A version from before this says
    * "any". */
   skills: z.optional(z.array(z.string().check(z.minLength(1)))),
+  /** So many tokens in its session, and then its thread goes on in a fresh one, with a note. none: the
+   * program of its agent decides by itself. A version from before this says "none". */
+  maxContext: z.optional(
+    z.union([z.literal("none"), many], { error: 'it is a number of tokens, or "none"' }),
+  ),
+  /** That note. A version from before this has none. */
+  handoff: z.optional(handoffRight),
   tools: z.array(z.string()),
   delegate: z.optional(z.record(z.string(), delegateShape)),
   /** What it may do with each bank. Who can write can read it too. */
@@ -122,6 +139,8 @@ export const writtenShape = z.looseObject({
             files: true,
             checkBefore: true,
             skills: true,
+            maxContext: true,
+            handoff: true,
             tools: true,
           }),
         ),
@@ -227,6 +246,8 @@ export const rightsShape = z.object({
   files: roleShape.shape.files,
   checkBefore: roleShape.shape.checkBefore,
   skills: roleShape.shape.skills,
+  maxContext: roleShape.shape.maxContext,
+  handoff: roleShape.shape.handoff,
   tools: roleShape.shape.tools,
   maxTries: many,
   maxDepth: z.optional(many),

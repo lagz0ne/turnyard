@@ -11,7 +11,7 @@ import type {
 import { capsule, operation, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { about, nameOfWords, newsOf, noteOf } from "@/agents/words";
+import { about, nameOfWords, newsOf, noteOf, toldIn } from "@/agents/words";
 import type { Coder } from "@/host/accounts";
 import type { Heard, Job, Said, Skills, Talk } from "@/host/agent";
 import type { Box } from "@/host/boxes";
@@ -342,13 +342,12 @@ const brief = operation({
     past: z.string(),
     hearing: z.custom<Hearing>(),
   }),
-  depends: { wordId, noteOf, newsOf },
-  run: async ({ wordId, noteOf, newsOf }, { input, random }) => {
+  depends: { wordId, toldIn, noteOf, newsOf },
+  run: async ({ wordId, toldIn, noteOf, newsOf }, { input, random }) => {
     const { program, thread, lines, known, past, hearing } = input;
-    const tasks = lines.flatMap(({ body }) => (body.kind === "task" ? [body.task] : []));
-    const fresh = tasks.filter(
-      (task) => !known.includes(wordId.run({ input: { thread, task: task.id } })),
-    );
+    const fresh = toldIn
+      .run({ input: { lines } })
+      .filter((task) => !known.includes(wordId.run({ input: { thread, task: task.id } })));
     for (const task of fresh) {
       const before = task === fresh[0] ? past : "";
       await program.tell(task, { before, after: noteOf.run({ input: { task, lines } }) });
@@ -473,6 +472,7 @@ const play = operation({
         work: box.work,
         calls: new Map(),
         unread: new Set(),
+        context: 0,
         thought: "",
         payer: box.payer,
         resets: box.resets,

@@ -105,6 +105,14 @@ const failed = operation({
   },
 });
 
+/** Its next run starts a fresh session, when this one is full. */
+const renewed = operation({
+  label: "thread.renewed",
+  input: z.custom<Thread>(),
+  run: (_, { input: thread }): Thread =>
+    thread.full ? { ...thread, session: undefined, full: undefined } : thread,
+});
+
 /** The agent said that it is done, and it is not. It goes on, and after too many times the thread
  * asks. */
 const unproven = operation({
@@ -117,12 +125,12 @@ const unproven = operation({
     /** What a person reads after too many times. */
     why: z.string(),
   }),
-  depends: { step, free, ask, tooOften },
+  depends: { step, free, ask, tooOften, renewed },
   run: (deps, { input: { thread, turn, now, body, why } }): Step => {
-    const { step, free, ask, tooOften } = deps;
+    const { step, free, ask, tooOften, renewed } = deps;
     const tries = turn.tries + 1;
     const next: Thread = {
-      ...free.run({ input: { thread } }),
+      ...renewed.run({ input: free.run({ input: { thread } }) }),
       turn: { ...turn, tries, check: "failed" },
     };
     if (!tooOften.run({ input: { thread, tries } })) {
@@ -230,7 +238,7 @@ const arrive = operation({
     }
 
     const next = { n: (moved?.n ?? 0) + 1, save: saved };
-    const fresh = { to: undefined, session: undefined, unsaved: undefined };
+    const fresh = { to: undefined, session: undefined, full: undefined, unsaved: undefined };
     return {
       thread: { ...thread, ...fresh, home: host, moved: next },
       bodies: [{ kind: "moved", from, to, lost: unsaved }],
@@ -252,9 +260,9 @@ const again = operation({
 export const take = operation({
   label: "thread.take",
   input: z.object({ ...given, input: z.custom<InputOf<"take">>() }),
-  depends: { step, wantsHost, nextTask, goesTo, arrive, again },
+  depends: { step, wantsHost, nextTask, goesTo, arrive, again, renewed },
   run: (deps, { input: { thread, now, input } }): Step | No => {
-    const { step, wantsHost, nextTask, goesTo, arrive, again } = deps;
+    const { step, wantsHost, nextTask, goesTo, arrive, again, renewed } = deps;
     const { host, above = 0 } = input;
     const place = goesTo.run({ input: { thread } }) ?? host;
     if (place !== host) return { kind: "no", why: `Its place is ${place}.` };
@@ -272,7 +280,7 @@ export const take = operation({
     return step.run({
       input: {
         thread: {
-          ...taken,
+          ...renewed.run({ input: taken }),
           waiting: thread.waiting.filter((each) => each !== task),
           turn: {
             task,
@@ -515,7 +523,106 @@ const turned = operation({
   }),
 });
 
-/** The turn is done, when its check passed. A branch can start here, if the files are saved. */
+const fullIn = { thread: z.custom<Thread>(), now: z.number() };
+
+/** Its session has more tokens than its preset permits. The thread says so once for each session. */
+const filled = operation({
+  label: "thread.filled",
+  input: z.object({ ...fullIn, size: z.number() }),
+  depends: { step },
+  run: ({ step }, { input: { thread, now, size } }): Step => {
+    const most = thread.role?.maxContext;
+    if (thread.full || typeof most !== "number" || size < most) {
+      return step.run({ input: { thread, now, tell: false } });
+    }
+    return step.run({
+      input: {
+        thread: { ...thread, full: true },
+        now,
+        bodies: [{ kind: "full", size, most }],
+        tell: false,
+      },
+    });
+  },
+});
+
+/** Its program made a summary by itself. Nobody knows what it forgot, so the next turn starts a fresh
+ * session, if its preset says when. */
+const shortened = operation({
+  label: "thread.shortened",
+  input: z.object({ ...fullIn, body: z.custom<Extract<Body, { kind: "summary" }>>() }),
+  depends: { step },
+  run: ({ step }, { input: { thread, now, body } }): Step => {
+    const full = typeof thread.role?.maxContext === "number" || thread.full;
+    return step.run({ input: { thread: { ...thread, full }, now, bodies: [body], tell: false } });
+  },
+});
+
+/** The task is not done, and a fresh session goes on with it. Only a full one can say that. */
+const handOff = operation({
+  label: "thread.handOff",
+  input: z.object({ ...fullIn, body: z.custom<Extract<Body, { kind: "handoff" }>>() }),
+  depends: { step },
+  run: ({ step }, { input: { thread, now, body } }): Step | No => {
+    const { turn, full } = thread;
+    if (!turn || !full) return { kind: "no", why: "Its session is not full." };
+    return step.run({
+      input: {
+        thread: { ...thread, turn: { ...turn, handoff: true } },
+        now,
+        bodies: [body],
+        tell: false,
+      },
+    });
+  },
+});
+
+/** The session ended its turn, and the turn of the thread goes on with a fresh one. After too many of
+ * them the thread asks, so a task cannot go round for ever. */
+const goesOn = operation({
+  label: "thread.goesOn",
+  input: z.object({
+    ...fullIn,
+    turn: z.custom<NonNullable<Thread["turn"]>>(),
+    text: z.string(),
+  }),
+  depends: { step, free, renewed, ask },
+  run: ({ step, free, renewed, ask }, { input: { thread, now, turn, text } }): Step => {
+    const { handoffs = 0 } = turn;
+    const rest = renewed.run({ input: free.run({ input: { thread } }) });
+    const next = { ...rest, turn: { ...turn, handoff: undefined, handoffs: handoffs + 1 } };
+    const before: Body | undefined = text ? { kind: "text", text } : undefined;
+    if (handoffs < (thread.role?.handoff?.maxTotal ?? Infinity)) {
+      return step.run({ input: { thread: next, now, bodies: before ? [before] : [] } });
+    }
+
+    return ask.run({
+      input: {
+        thread: next,
+        now,
+        question: {
+          about: "tries",
+          ask: `${handoffs} fresh sessions went on with this task, and it is not done.`,
+          choices: ["try again", "skip"],
+        },
+        before,
+      },
+    });
+  },
+});
+
+/** Where a branch can start, if the files are saved. One with a full session would be full too. */
+const markOf = operation({
+  label: "thread.markOf",
+  input: z.object({ thread: z.custom<Thread>(), point: z.optional(z.string()) }),
+  run: (_, { input: { thread, point } }) => {
+    const { session, payer, saved: save, unsaved, full } = thread;
+    if (unsaved) return undefined;
+    return full ? { payer, save } : { session, point, payer, save };
+  },
+});
+
+/** The turn is done, when its check passed. */
 const end = operation({
   label: "thread.end",
   input: z.object({
@@ -523,14 +630,16 @@ const end = operation({
     now: z.number(),
     word: z.custom<Extract<Word, { kind: "end" }>>(),
   }),
-  depends: { step, turned, checkOf },
-  run: ({ step, turned, checkOf }, { input: { thread, now, word } }): Step | No => {
-    if (checkOf.run({ input: { thread } }) && thread.turn?.check !== "passed") {
+  depends: { step, turned, checkOf, goesOn, markOf },
+  run: (deps, { input: { thread, now, word } }): Step | No => {
+    const { step, turned, checkOf, goesOn, markOf } = deps;
+    const { turn } = thread;
+    if (turn?.handoff) return goesOn.run({ input: { thread, now, turn, text: word.text } });
+    if (checkOf.run({ input: { thread } }) && turn?.check !== "passed") {
       return { kind: "no", why: "Its check did not pass." };
     }
 
-    const { session, payer, saved: save, unsaved, turn } = thread;
-    const mark = unsaved ? undefined : { session, point: word.point, payer, save };
+    const mark = markOf.run({ input: { thread, point: word.point } });
     const task = turn?.task.id ?? "";
     return step.run({
       input: {
@@ -566,11 +675,43 @@ const runs = operation({
   },
 });
 
+type SessionWord = Extract<Word, { kind: "full" | "summary" | "handoff" }>;
+
+/** How its session is doing. */
+const sessions = operation({
+  label: "thread.sessions",
+  input: z.object({ ...fullIn, word: z.custom<SessionWord>() }),
+  depends: { filled, shortened, handOff },
+  run: (deps, { input: { thread, now, word } }): Step | No => {
+    switch (word.kind) {
+      case "full":
+        return deps.filled.run({ input: { thread, now, size: word.size } });
+      case "summary":
+        return deps.shortened.run({ input: { thread, now, body: word } });
+      case "handoff":
+        return deps.handOff.run({ input: { thread, now, body: word } });
+    }
+  },
+});
+
 /** One word of the host that has the lease, with its effect. */
 const word = operation({
   label: "thread.word",
   input: z.object({ ...given, input: z.custom<InputOf<"write">>() }),
-  depends: { step, runs, free, ask, failed, want, took, files, checked, changed, end },
+  depends: {
+    step,
+    runs,
+    free,
+    ask,
+    failed,
+    want,
+    took,
+    files,
+    checked,
+    changed,
+    sessions,
+    end,
+  },
   run: (deps, { input: { thread, now, input } }): Step | No => {
     const { step, runs, free, ask, failed, want, took, files, checked, changed, end } = deps;
     const { word, rule, wrong, lease } = input;
@@ -585,9 +726,12 @@ const word = operation({
       case "did":
       case "work":
       case "used":
-      case "summary":
       case "lacks":
         return step.run({ input: { thread, now, bodies: [word], tell: false } });
+      case "full":
+      case "summary":
+      case "handoff":
+        return deps.sessions.run({ input: { thread, now, word } });
       case "saved":
       case "unsaved":
       case "joined":

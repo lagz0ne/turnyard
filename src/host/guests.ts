@@ -106,6 +106,7 @@ const all = resource({
       TURNYARD_LOOP_PASS: "{pass}",
       TURNYARD_LOOP_MODEL: "{model}",
       TURNYARD_LOOP_SKILLS: "{skills}",
+      TURNYARD_LOOP_LIMIT: "{maxContext}",
     };
     const others = Object.entries(loops).map(([name, { model, calls, context }]) => {
       const more = { TURNYARD_LOOP_CALLS: calls, TURNYARD_LOOP_CONTEXT: String(context) };

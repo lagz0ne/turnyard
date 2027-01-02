@@ -201,10 +201,12 @@ const hearBegin = operation({
     hearing.thought = "";
     if (item.type === "reasoning") return [{ kind: "now", text: "Thinks" }];
 
+    // Its turn goes on after this, so it can still hear something.
+    const size: Said = { kind: "context", size: hearing.context, late: false };
     const [step] = stepOf.run({ input: { item } });
-    if (!step) return [];
+    if (!step) return [size];
     const input = step.input.replaceAll(`${hearing.work}/`, "").slice(0, SHOWN);
-    return [{ kind: "now", text: `${step.name} ${input}` }];
+    return [{ kind: "now", text: `${step.name} ${input}` }, size];
   },
 });
 
@@ -266,7 +268,10 @@ const hearEnd = operation({
     }
     // A task came in its last moment. It gets a turn of its own.
     if (hearing.unread.size) return release.run({ input: { hearing } });
-    return [{ kind: "end", text: hearing.held ?? "", point: turn.id }];
+    return [
+      { kind: "context", size: hearing.context, late: true },
+      { kind: "end", text: hearing.held ?? "", point: turn.id },
+    ];
   },
 });
 

@@ -8,6 +8,7 @@ import type { Thread } from "@/thread/shapes";
 
 import { agentSlot } from "./agent";
 import { readSlot, saysSlot, waitSlot } from "./lease";
+import { changedSlot } from "./note";
 import {
   bringSlot,
   checkSlot,
@@ -50,6 +51,7 @@ export const host = capsule({
     save: saveSlot.required,
     first: firstSlot.required,
     own: ownSlot.required,
+    changed: changedSlot.required,
     /** The skills that it has in its folder. */
     skills: skillsSlot.required,
     bring: bringSlot.required,

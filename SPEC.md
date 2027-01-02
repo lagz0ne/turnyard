@@ -156,6 +156,7 @@ type Thread = {
            until: number };
   waiting: Task[];
   turn?: Turn;
+  full?: boolean;      // the session
   question?: Question;
   notBefore?: number;  // next try
   last: number;        // line
@@ -174,7 +175,9 @@ type Thread = {
 | `saved`, `unsaved` | The files after a run, and what stayed behind. Or why there is no save. |
 | `joined` | The files that came from another thread, or the places that both changed. |
 | `used` | The tokens of a run, with its subagents: fresh, to the cache, from the cache, out, and the size of the largest call. |
-| `summary` | The agent made its context short. |
+| `summary` | The agent made its context short, by itself. |
+| `full` | The session has as many tokens as its role permits, and how many that is. |
+| `handoff` | The next step, in the words of the agent. A fresh session goes on with the task. |
 | `fault` | Why a run broke, and which try it was. |
 | `close` | Done with its result, stopped, skipped, or dropped. |
 
@@ -612,6 +615,8 @@ type Step =
       what; state; tokens? }
   | { kind: "used"; tokens }
   | { kind: "summary"; before; after }
+  // how long its session is now
+  | { kind: "context"; tokens; late? }
   | { kind: "end"; point? }
   | { kind: "fault"; why;
       again?: number };
@@ -627,7 +632,8 @@ type Step =
 **Each adapter**
 
 - reports the model that really runs, not the one we asked for;
-- gives the session only when a new program can go on from it. When there is none, or it is lost, a new run starts from the text of the thread: its last 40,000 characters;
+- gives the session only when a new program can go on from it. When there is none, or it is lost, a new session starts with the note of a fresh session, below;
+- says how long its session is after each model call, if the program tells it;
 - passes the choices of a question on as they are, and gives back the exact one;
 - counts background work as part of the turn;
 - keeps the point after each task, if the agent can branch there;
@@ -639,7 +645,7 @@ type Step =
 - The official package checks each message. One that does not fit gets an error as its answer, and the run goes on.
 - An agent needs MCP over HTTP, because our tools come that way. Without it, the run ends with a fault.
 - It asks you with our tool `ask`. Then its program ends. A new one loads the session and gets your answer.
-- When it cannot load a session, or lost it, it starts a new one with the text of the thread.
+- When it cannot load a session, or lost it, it starts a new one with the note of a fresh session.
 - It may do what it asks for, because the container is the wall around it.
 - New words wait for the end of its turn, because ACP has no way to say them earlier.
 - Our words carry their ids. So a loaded session shows what it heard already, and hears nothing twice.
@@ -666,7 +672,7 @@ type Step =
 - Tools: one shell that stays, a file tool, and our tools. Claude gets the first two by the names that its maker taught it. Each other model gets them with a description.
 - Its session is one file that only grows. The provider's cache and the thoughts of the model stay good.
 - `system` has its own short text, ours, `AGENTS.md` and `CLAUDE.md`, and the names of the project's skills.
-- When the session gets long, Claude's provider makes a summary, and the thread shows a line. For each other model the loop asks for one itself, when the session fills 70% of `context`. Half a summary never takes the place of the session.
+- When the session gets long, Claude's provider makes a summary, and the thread shows a line. For each other model the loop asks for one itself. Both happen at 90% of `context`, and a role hands its task on before that. Half a summary never takes the place of the session.
 - A command has ten minutes. The model gets the first 8,000 and the last 16,000 bytes of its words.
 - It never takes another model by itself.
 - A model of another maker is an agent with its own name. All four lines are needed:
@@ -678,6 +684,21 @@ type Step =
   "calls": "codex",
   "context": 128000 } } }
 ```
+
+**A fresh session in place of a summary**
+
+- Each role has a number, `maxContext`. When a model call makes the session so long, the thread gets the line `full`, and the agent hears it at its next step.
+- Then it writes down what only it knows. It ends the task, or it calls `handoff` with the next step. The run ends, and a fresh session goes on with the same task in the same folder.
+- When it ends the task, the next task of the thread starts in the fresh session.
+- `handoff` is refused while the session has room, so an agent cannot end a hard task early.
+- **The note** is made by our code from the lines and the saves, and no model writes it. So the same thread gives the same note. It has two halves, and each one has at most `handoff.limit` characters:
+  1. what people and other threads asked and answered, and who works for this thread now;
+  2. the next step, the files that changed, the last check, the last words, each call once with how it ended, the files that it opened most, and then the last entries word for word.
+- Over the limit, the oldest entries go. With the tool `read` and a `query`, an agent finds each old entry of its own thread.
+- The memory comes before the note. A bank with the scope `thread` is for one thread alone.
+- **Two things go to a person.** A task that used `handoff.maxTotal` fresh sessions waits for "try again" or "skip". And a fresh session that is full before its first step asks at once, and names the longest parts that it read.
+- An agent that comes by ACP says its size only between two turns. So it does not hear "full" in the middle of one, and can hand on from the next one.
+- **The program's own summary stays on,** for one turn that is longer than all this. `maxContext` must be less than the size where it comes: 967,000 for Claude Code, 244,800 or 450,000 for Codex, and 90% of `context` for `loop`. We do not know it for other ACP agents, so there you must look yourself.
 
 **Prompts and skills**
 
@@ -712,6 +733,7 @@ type Step =
 - **A newer version changes nothing there.** A change is a migration of the whole project, because its threads and their work belong to the roles.
 - **You see the plan first:** how many threads end, and what must be over before. Then the project moves in one step.
 - **An ended thread stays,** and you can read it. Nobody gives it work. To go on, branch it: the new thread has its files, and the new preset.
+- **A long task goes on in a fresh session.** The preset says how long one session may get. Then the next one starts with a note of what was asked, done and decided.
 - **You can do all, in each thread.** The limits are for agents. Only you can say yes.
 
 **A project remembers, beyond one thread.** Two things reach a new agent: what you write, and what earlier agents kept.
@@ -731,11 +753,13 @@ start: lead
 maxTries: 3
 maxDepth: 2      # when a role delegates
 defaults:
-  role:          # its five fields
+  role:          # its seven fields
     agent: claude
     files: write
     checkBefore: fails
     skills: [any]
+    maxContext: 150000
+    handoff: { limit: 40000, maxTotal: 10 }
   delegate:      # its six fields
     delivery: [queued, immediate]
     timeout: 2h
@@ -766,6 +790,8 @@ roles:
 | `tools` | `ask`, `list`, `read`, `take`, `later`, `push`, and the MCP servers by name. What is not here, the agent does not see. |
 | `checkBefore` | What the check of a task must show before the work. `fails`: when it passes already, nobody works on the task. `any`: it runs, and the work starts in each case. After the work it must pass, always. `any` is for a role that reads, such as a reviewer. |
 | `skills` | The skills of the project that the agent is told about: their names, `[any]`, or `[]` for none. |
+| `maxContext` | So many tokens can its session have. Then the agent hands its task on to a fresh one. `none`: only its program decides. |
+| `handoff` | `limit`: each half of the note for a fresh session has at most so many characters. `maxTotal`: so many fresh sessions can go on with one task. Then a person decides, and the count starts again. It also starts again when a person writes. A session that got lost needs the note too, so the field is there with `none` as well. |
 | `threads` | `new`: a new one. `own`: one that this thread started. `giver`: the one that gave it the task. `any`: each one in the project with that role. |
 | `delivery` | `queued`: the next task. `immediate`: into the task that runs, at the next step of its agent. |
 | `approval` | `required`: a person says yes to each list. `none`: it goes without. |
@@ -774,7 +800,7 @@ roles:
 | `timeout` | So long may an agent work on it: `10m`, `2h`, `1d`, or `none`. Then it stops, and the giver gets what is there. |
 
 - **Defaults:** `defaults.role` and `defaults.delegate` fill in what a role or a line of `delegate` leaves out. Its own value wins as a whole. Lists are never joined. One preset cannot inherit from another.
-- **Refused when you save,** with the name of the field: a missing or unknown field, an unknown role, tool or agent; a role that nothing starts; a default that nothing uses; a way deeper than `maxDepth`; `giver` for a role that gives no work to this one; `immediate` with only new threads; `maxTotal` below `maxParallel`; `any` beside the name of a skill.
+- **Refused when you save,** with the name of the field: a missing or unknown field, an unknown role, tool or agent; a role that nothing starts; a default that nothing uses; a way deeper than `maxDepth`; `giver` for a role that gives no work to this one; `immediate` with only new threads; `maxTotal` below `maxParallel`; `any` beside the name of a skill; `handoff.limit` that is not below `maxContext`; `maxContext` at or over the size where the agent makes a summary by itself.
 - **A version from before a field came** is still read, and goes on as it did. The next one that you save must have the field.
 - **Skills** are no lock. They say what the agent is told, and the files of a skill are in its folder. A name that the folder does not have gives a line in the thread. Claude Code and Codex get the list as their own setting, and so does `loop`. An agent that you bring gets it in `{skills}` of its `env`, or else as words. A skill cannot give a tool: `allowed-tools` in its file adds no right.
 - **The time of `timeout`** runs only while an agent works on it. It stands still for a question, for a free place, and for work that was given on. At the end the host stops the agent and saves the files. The result says `timeout`, with the last words and the call that was on its way. Work that it gave on stops with it. This is no failed try, and the thread goes on with its next task.
@@ -798,7 +824,7 @@ roles:
 ```yaml
 memory:
   lessons:
-    scope: project  # or role
+    scope: project  # or role, thread
     autoRecall: true
     ttl: none       # or 24h, 7d
     limit: 8000
@@ -811,10 +837,10 @@ roles:
 
 | Field | What it means |
 |---|---|
-| `scope` | Who shares it. `project`: all roles. `role`: the threads of one role, each role for itself. |
+| `scope` | Who shares it. `project`: all roles. `role`: the threads of one role, each role for itself. `thread`: one thread alone, for what a later session of it must know. |
 | `autoRecall` | `true`: an agent that may read it gets it before its first task. `false`: only the tool `recall` finds it. |
 | `ttl` | So long a memory counts, in hours or days. `none`: always. |
-| `limit` | So many characters can count at the same time. With the scope `role`, for each role. |
+| `limit` | So many characters can count at the same time. With the scope `role` or `thread`, for each one of them. |
 | `read`, `write` | What a role may do with the bank. `write` can read too. |
 
 ```ts
@@ -835,6 +861,7 @@ recall({ words: "tests docker" })
 - Forgetting deletes the words, and keeps the number. The records say who did it, and not what it said.
 - An agent has no other memory: we turn off the one of Claude Code, because no other thread could read it.
 - A thread of an issue or of Slack has no memory, because strangers write there and read its answers.
+- What a thread kept for itself goes when a person deletes the thread. A branch starts with none. A migration does not ask about it, because the thread ends there.
 - In a migration, a bank goes by itself only to one of the same name. The plan asks for a place for each other one, and shows the memories that name a role that is gone.
 - **Instructions** have versions, as presets. A thread keeps the version of its start, and its children have the same one. A branch gets the newest. An empty text means: none from now on.
 
@@ -1267,6 +1294,7 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | A base that nobody uses | removed after 7 days |
 | A packed base | when it took over 30 seconds; at most 2 GB; removed after 7 days |
 | Waiting tasks in a thread | 50 |
+| One answer of `read` or `recall` | 20,000 characters |
 | Background work after the last words | 10 minutes |
 | The wait after a run that broke | 10 seconds, and then twice as long each time |
 | Places on a host | 3, if you do not say another number |

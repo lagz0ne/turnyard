@@ -30,6 +30,16 @@ const blocksOf = ({ content }: Message) =>
 
 const START = "script: ";
 
+/** How a fresh session reads the next step that it gets. */
+const NEXT = "as you wrote it down:\n- script: ";
+
+/** The last script of a text. In the first words of a fresh session, the next step is the one to do. */
+export const lineIn = (text: string) => {
+  const [, next = ""] = text.split(NEXT);
+  const script = next || text.slice(text.lastIndexOf(START) + START.length);
+  return script.split("\n")[0] ?? "";
+};
+
 /** The steps of the last script, and how many of them the messages show as done. */
 const placeIn = (messages: readonly Message[]) => {
   const at = messages.findLastIndex(
@@ -38,7 +48,7 @@ const placeIn = (messages: readonly Message[]) => {
   const found = messages.slice(at, at + 1).flatMap(blocksOf);
 
   const text = found.findLast((one) => one.text?.includes(START))?.text ?? "";
-  const line = text.slice(text.lastIndexOf(START) + START.length).split("\n")[0] ?? "";
+  const line = lineIn(text);
 
   // After a cut, the program writes an answer of its own behind the call that did not end.
   const own = (one: Message) => blocksOf(one).some(({ text }) => text === "No response requested.");
@@ -65,12 +75,16 @@ export const shareOf = (rest: string) => ({
   back: "all",
 });
 
+/** The steps that it hands on. */
+export const nextOf = (rest: string) => ({ next: START + rest.replaceAll(", ", "; ") });
+
 /** What the model answers at this step. */
 const answerOf = (step: string): { thought?: string; text: string; uses: readonly Use[] } => {
   const [verb = "", ...words] = step.split(" ");
   const rest = words.join(" ");
   switch (verb) {
     case "run":
+    case "fill":
       return { text: "I run it.", uses: [bash(rest)] };
     case "both":
       return { text: "I run both.", uses: rest.split("&").map((one) => bash(one.trim())) };
@@ -89,6 +103,9 @@ const answerOf = (step: string): { thought?: string; text: string; uses: readonl
     }
     case "give":
       return { text: "", uses: [{ name: "mcp__turnyard__delegate", input: shareOf(rest) }] };
+    // handoff run ls, say Bye: these steps are for its next session.
+    case "handoff":
+      return { text: "", uses: [{ name: "mcp__turnyard__handoff", input: nextOf(rest) }] };
     case "look":
       return { text: "", uses: [{ name: "mcp__turnyard__read", input: { thread: rest } }] };
     // use tracker__add {"title":"x"}: a tool of another server.
@@ -184,15 +201,27 @@ export const sendChunks = (deltas: readonly object[], finish_reason: string, rea
 /** The pace of `spell`: a model that writes word by word. */
 export const SPELL = 100;
 
-export const paceOf = (step: string) => (step.startsWith("spell") ? SPELL : 0);
-
 /** The pieces of a text. */
 export const piecesOf = (text: string) => text.match(/\S+\s*/g) ?? [];
+
+export type Way = {
+  readonly pace: number;
+  /** So many tokens more are in the session now. */
+  readonly more: number;
+};
+
+const WAY = { pace: 0, more: 0 };
+
+/** `fill ls`: the same as `run`, and the session is long now. */
+export const wayOf = (step: string): Way => ({
+  pace: step.startsWith("spell") ? SPELL : 0,
+  more: step.startsWith("fill") ? 9000 : 0,
+});
 
 const streamOf = (
   model: string,
   { thought, text, uses }: ReturnType<typeof answerOf>,
-  pace = 0,
+  { pace, more }: Way = WAY,
 ) => {
   const pieces = pace ? piecesOf(text) : [text];
   const blocks = [
@@ -228,7 +257,7 @@ const streamOf = (
   const usage = {
     input_tokens: 10,
     cache_creation_input_tokens: 200,
-    cache_read_input_tokens: 3000,
+    cache_read_input_tokens: 3000 + more,
     output_tokens: 1,
   };
   const events = [
@@ -297,14 +326,14 @@ const chatOf = ({ thought, text, uses }: ReturnType<typeof answerOf>) => {
 
 type Read = {
   readonly body: z.infer<typeof bodyShape>;
-  readonly tell: (said: ReturnType<typeof answerOf>, pace: number) => Response;
+  readonly tell: (said: ReturnType<typeof answerOf>, way: Way) => Response;
 };
 
 /** Both forms of a call, by the address. */
 const reads: Readonly<Record<string, (call: unknown) => Read>> = {
   "/v1/messages": (call) => {
     const body = bodyShape.parse(call);
-    return { body, tell: (said, pace) => streamOf(body.model, said, pace) };
+    return { body, tell: (said, way) => streamOf(body.model, said, way) };
   },
   "/v1/chat/completions": (call) => ({ body: readChat(call), tell: (said) => chatOf(said) }),
 };
@@ -370,7 +399,7 @@ export const makeModel = () => {
       await thinkOver(step);
       const { uses, ...said } = answerOf(step);
       const fit = uses.map((use) => fitTo(names, use));
-      return tell({ ...said, uses: fit }, paceOf(step));
+      return tell({ ...said, uses: fit }, wayOf(step));
     },
   });
   return {
