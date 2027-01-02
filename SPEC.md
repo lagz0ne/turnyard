@@ -560,6 +560,7 @@ screens()            // the file, its version
 - An agent sees the two tools only with this right. It gives all blocks of one screen. No blocks: the screen goes away.
 - A change is a call as a push is: the thread writes it down before, and the records say which rule permitted it. With `approval: required`, you see the new blocks first.
 - When a machine stops at that moment, you are asked, as with each call. To run it again is safe here: the change counts once.
+- The screens belong to the whole server, and the right to the preset of one project. So a role there changes what you see of all projects. A button can start a task in each of them, and only when you tap it.
 - You change the file on the page, with `turnyard screens`, or by the API. A key of a program cannot.
 
 </details>
@@ -988,6 +989,7 @@ requests:
 - The machine asks each minute which API keys the server has for it. It hears the names, never the keys.
 - An answer from that gate goes in pieces, and an empty piece each 15 seconds says "still here". So a model can be silent for minutes. Without the last piece, the answer broke, and the agent asks again.
 - **A limit for each account** is the number of model calls at once, for all machines together. The next calls wait in a line. It counts at the gate that has the key.
+- **An account can have a list of models.** The gate refuses a call for each other one, before it leaves. So a proxy with many models cannot cost more than you meant.
 - A container sees no account. A switch changes the account in the gate, from the next run on. Session, folder and tasks stay.
 - Codex cannot read the thoughts that another account paid for. So after a switch it starts a new session, with the words of the thread.
 - Before a switch, the page says the cost: the next call has no cache.

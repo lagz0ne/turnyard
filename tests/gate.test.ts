@@ -108,7 +108,7 @@ const begin = async (
     wire: fetch,
     signIn: signIns.read,
     news: broken.news,
-    accounts: { small: { calls: 2 } },
+    accounts: { small: { calls: 2 }, cheap: { models: ["deepseek/flash"] } },
     limits: stores.limits,
   });
   const door = gate({
@@ -163,6 +163,29 @@ const begin = async (
   const enter = (name: string) => scope.run(signIns.enter, { input: { name } });
   return { home, save, open, call, bare, wait, leave, read, enter, news };
 };
+
+test("an account with models pays for no other one", async () => {
+  const asked: string[] = [];
+  const provider = Bun.serve({
+    port: 0,
+    fetch: async (ask) => {
+      asked.push(await ask.text());
+      return Response.json({});
+    },
+  });
+  closers.push(() => provider.stop(true));
+  const { save, open, call } = await begin("http://127.0.0.1:9");
+  await save("cheap", "a-key", { url: provider.url.href });
+  const { pass } = await open("cheap");
+  const ask = (model: string) =>
+    call(pass, "/v1/messages", `Bearer ${pass}`, "mine", JSON.stringify({ model }));
+
+  expect((await ask("deepseek/flash")).status).toBe(200);
+  const no = await ask("claude-opus-5-6");
+  expect(no.status).toBe(403);
+  expect(await no.text()).toContain("pays only for deepseek/flash, and not for claude-opus-5-6.");
+  expect(asked).toEqual(['{"model":"deepseek/flash"}']);
+});
 
 test("an account has a name, and a key or the token of a plan", async () => {
   const { home, save, read } = await begin("http://127.0.0.1:9");

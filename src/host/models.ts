@@ -26,10 +26,18 @@ const newsSlot = tag<
 >({ label: "models.news" });
 
 /** What you decide for an account, in `turnyard.json`. */
-export const accountShape = z.strictObject({
-  /** So many model calls at once, from all machines together. */
-  calls: z.int().check(z.minimum(1)),
-});
+export const accountShape = z
+  .strictObject({
+    /** So many model calls at once, from all machines together. None: no limit. */
+    calls: z.optional(z.int().check(z.minimum(1))),
+    /** It pays only for these models. None: for each one that its provider has. */
+    models: z.optional(z.array(z.string()).check(z.minLength(1))),
+  })
+  .check(
+    z.refine(({ calls, models }) => calls !== undefined || models !== undefined, {
+      error: 'It needs "calls" or "models".',
+    }),
+  );
 
 const accounts = tag<Readonly<Record<string, z.infer<typeof accountShape>>>>({
   label: "models.accounts",
@@ -160,6 +168,24 @@ const nameAccount = operation({
     const { model } = z.looseObject({ model: z.string() }).parse(call);
     if (model.includes("/")) return undefined;
     return Buffer.from(JSON.stringify(Object.assign({}, call, { model: `${as}/${model}` })));
+  },
+});
+
+const modelShape = z.looseObject({ model: z.string() });
+
+/** Why this account does not pay for this call. None: it does. */
+const whyNot = operation({
+  label: "models.whyNot",
+  input: z.object({ account: z.string(), body: z.instanceof(Uint8Array) }),
+  depends: { accounts: accounts.optional },
+  run: ({ accounts }, { input: { account, body } }) => {
+    const all = accounts.present ? accounts.value : {};
+    const only = Object.hasOwn(all, account) ? all[account]?.models : undefined;
+    if (!only) return undefined;
+
+    const { model } = modelShape.parse(JSON.parse(Buffer.from(body).toString()));
+    if (only.includes(model)) return undefined;
+    return `The account "${account}" pays only for ${only.join(", ")}, and not for ${model}.`;
   },
 });
 
@@ -432,7 +458,7 @@ const withEnd = operation({
 const send = operation({
   label: "models.send",
   input: z.extend(sentShape, { agent: z.custom<Coder>(), method: z.string() }),
-  depends: { signIn: signInSlot.required, placeFor, placeOf, callOnce, withEnd, noAs },
+  depends: { signIn: signInSlot.required, whyNot, placeFor, placeOf, callOnce, withEnd, noAs },
   run: async (deps, { input: { agent, method, ...call } }): Promise<Answer> => {
     const { account, until } = call;
     const path = deps.placeOf.run({ input: { method, path: call.path, agent } });
@@ -440,6 +466,9 @@ const send = operation({
       const why = "The gate has only model calls, Git and our tools.";
       return { got: deps.noAs.run({ input: { status: 403, why } }) };
     }
+
+    const why = deps.whyNot.run({ input: call });
+    if (why) return { got: deps.noAs.run({ input: { status: 403, why } }) };
 
     const known = await deps.signIn.run({ input: { name: account } });
     // The gate that has the key counts, and only that one.
@@ -469,7 +498,7 @@ export const models = capsule({
     signIn: signInSlot.required,
     /** What the provider says about an account goes there. */
     news: newsSlot.optional,
-    /** How many calls each account may have at once. One that is not here has no limit. */
+    /** What you decided for each account. One that is not here has no limit. */
     accounts: accounts.optional,
     limits: limitsSlot.required,
   },

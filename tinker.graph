@@ -810,8 +810,9 @@ models.nameAccount exits{value} faults{} reads{} writes{} calls{} uses{} needs{}
 models.noAs exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?: ?:} own{2} depth{1} reach{0} weight{2}
 models.placeFor exits{value} faults{} reads{} writes{} calls{} uses{models.places} needs{await,clock,given,page,state} tables{} tree{.then .then catch(if)} own{3} depth{2} reach{0} weight{3}
 models.placeOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{|| if} own{2} depth{1} reach{0} weight{2}
-models.send exits{value} faults{?} reads{} writes{} calls{models.callOnce,models.noAs,models.placeFor,models.placeOf,models.withEnd,slot:models.signIn} uses{} needs{await,given} tables{} tree{models.placeOf if(models.noAs) slot:models.signIn ?:(fn models.placeFor) if(models.noAs) models.callOnce if(models.withEnd) ?:} own{5} depth{4} reach{13} weight{86}
+models.send exits{value} faults{?} reads{} writes{} calls{models.callOnce,models.noAs,models.placeFor,models.placeOf,models.whyNot,models.withEnd,slot:models.signIn} uses{} needs{await,given} tables{} tree{models.placeOf if(models.noAs) models.whyNot if(models.noAs) slot:models.signIn ?:(fn models.placeFor) if(models.noAs) models.callOnce if(models.withEnd) ?:} own{6} depth{4} reach{14} weight{91}
 models.signed exits{value} faults{} reads{} writes{} calls{models.nameAccount} uses{} needs{} tables{} tree{switch(case case(&& ?:) case case(?:(models.nameAccount)) case)} own{6} depth{3} reach{1} weight{11}
+models.whyNot exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?: ?: if if} own{4} depth{1} reach{0} weight{4}
 models.withEnd exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given,page} tables{} tree{.filter(&&) if fn(if catch) fn} own{6} depth{2} reach{0} weight{6}
 nats.keep exits{value} faults{} reads{} writes{} calls{nats.ring,nats.signInOf} uses{nats.line} needs{@nats-io/nats-core,@nats-io/transport-node,await,bun,log,page} tables{} tree{.addEventListener nats.signInOf fn if(.then .catch) nats.ring .then for(if if(nats.ring))} own{6} depth{3} reach{4} weight{23}
 nats.listen exits{value} faults{} reads{} writes{} calls{nats.subjectOf} uses{nats.line,nats.topics} needs{@nats-io/nats-core,given} tables{} tree{|| if nats.subjectOf fn(if for)} own{6} depth{2} reach{1} weight{6}
@@ -1572,4 +1573,4 @@ copy .flatMap(||(past.wordsOf)) host.past tools.callRead
 outside . files{1} lines{37}
 outside docs files{10} lines{737}
 outside model files{16} lines{2388}
-outside tests files{81} lines{18327}
+outside tests files{81} lines{18348}

@@ -201,11 +201,13 @@ turnyard use shop work-key
 
 ```json
 "accounts": {
-  "work-key": { "calls": 20 }
+  "work-key": { "calls": 20 },
+  "deep": { "models": ["deepseek/deepseek-v4.1-flash"] }
 }
 ```
 
 - So many model calls run at once, from all machines and servers together. The next ones wait in a line, and the agent sees only a slower answer. After four minutes it hears to come back later.
+- **`models`:** the account pays only for these, by the names that the agent sends. A proxy can have many models, and some cost much more. The gate refuses each other one, and the agent hears why.
 - An account on a machine that joined has its limit in the `turnyard.json` of that machine.
 
 **Bring your own agent.** Each agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com) can do tasks too. Name it in `turnyard.json`, beside `projects`. This is [OpenCode](https://opencode.ai):
