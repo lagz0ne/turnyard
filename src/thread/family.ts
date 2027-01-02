@@ -107,7 +107,7 @@ export const startShare = operation({
   depends: { step, depthOf, proofOf, childOf, counted },
   run: (deps, { input: { thread, now, share, before } }): Step => {
     const { step, depthOf, proofOf, childOf, counted } = deps;
-    const { born = 0, groups = [], saved: save, turn } = thread;
+    const { born = 0, groups = [], saved: save, turn, asked } = thread;
     const bodies = before ? [before] : [];
 
     const fresh = share.tasks.filter((gift) => gift.thread === undefined);
@@ -120,7 +120,7 @@ export const startShare = operation({
     const depth = depthOf.run({ input: { thread } }) + 1;
     const { back } = share;
     const check = proofOf.run({ input: { thread, back } });
-    const group = { id, task: turn?.task.id ?? "", back, save, check, children, depth };
+    const group = { id, task: turn?.task.id ?? "", back, save, check, children, depth, asked };
 
     const names = children.map((child) => child.id).join(", ");
     const text = `Given to ${names}. ${WAIT[share.back]}`;
@@ -222,7 +222,7 @@ const overLimit = operation({
 
     const had = thread.given?.[role] ?? 0;
     return had + gifts.length > maxTotal
-      ? `For "${role}", your preset has maxTotal: ${maxTotal}, and you gave ${had} since the person wrote here. Tell the person how far you are, and end your turn.`
+      ? `For "${role}", your preset has maxTotal: ${maxTotal}, and you gave ${had} since the last message of a person. Say how far you are, and end your turn.`
       : undefined;
   },
 });

@@ -122,7 +122,7 @@ test("maxTotal counts all messages to a role, until a person writes again", asyn
   await send("a", "a1", "give say one; wait 9s; give say two; wait 9s; give say three");
   expect(await rest()).toBe(true);
   expect(await refused("a")).toEqual([
-    'For "worker", your preset has maxTotal: 2, and you gave 2 since the person wrote here. Tell the person how far you are, and end your turn.',
+    'For "worker", your preset has maxTotal: 2, and you gave 2 since the last message of a person. Say how far you are, and end your turn.',
   ]);
 
   await send("a", "a2", "give say four");
@@ -130,6 +130,30 @@ test("maxTotal counts all messages to a role, until a person writes again", asyn
   expect(await refused("a")).toHaveLength(1);
   expect((await state("a"))?.given).toEqual({ worker: 1 });
   expect(await state("a.3")).toMatchObject({ title: "say four" });
+});
+
+test("maxTotal starts again with a message of a person that came through another thread", async () => {
+  const { send, rest, refused, state } = await makeTeam({ maxTotal: 9 });
+  await send("a", "a0", "give say one");
+  expect(await rest()).toBe(true);
+
+  // Each time, the worker writes back to the lead. Its own limit is 5.
+  for (const n of [1, 2, 3, 4, 5, 6, 7]) {
+    await send("a", `a${n}`, "give @a.1 give @a say q");
+    expect(await rest()).toBe(true);
+  }
+  expect(await refused("a.1")).toEqual([]);
+  expect((await state("a.1"))?.given).toEqual({ lead: 1 });
+});
+
+test("words that go round after one message of a person come to an end", async () => {
+  const { send, rest, refused } = await makeTeam({ maxTotal: 2 });
+  await send("a", "a1", "give say one");
+  expect(await rest()).toBe(true);
+
+  await send("a", "a2", `${"give @a.1 give @a ".repeat(4)}say end`);
+  expect(await rest()).toBe(true);
+  expect(await refused("a")).toHaveLength(1);
 });
 
 test("maxParallel counts what is open, and a correction opens nothing", async () => {

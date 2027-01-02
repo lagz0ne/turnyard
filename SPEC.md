@@ -628,7 +628,7 @@ type Step =
 
 ```yaml
 name: team
-start: lead      # with two roles or more
+start: lead
 maxTries: 3
 maxDepth: 2      # when a role delegates
 defaults:
@@ -666,7 +666,7 @@ roles:
 | `delivery` | `queued`: the next task. `immediate`: into the task that runs, at the next step of its agent. |
 | `approval` | `required`: a person says yes to each list. `none`: it goes without. |
 | `maxParallel` | So many open tasks for that role, from each giver. Immediate words into a task that it gave do not count. |
-| `maxTotal` | So many messages to that role, until a person writes to the giver again. |
+| `maxTotal` | So many messages to that role for each message of a person. It counts again when a newer one reaches the giver, also through other threads. Words that go round after the same message end there. |
 
 - **Defaults:** `defaults.role` and `defaults.delegate` fill in what a role or a line of `delegate` leaves out. Its own value wins as a whole. Lists are never joined. One preset cannot inherit from another.
 - **Refused when you save,** with the name of the field: a missing or unknown field, an unknown role, tool or agent; a role that nothing starts; a default that nothing uses; a way deeper than `maxDepth`; `giver` for a role that gives no work to this one; `immediate` with only new threads; `maxTotal` below `maxParallel`.
@@ -1139,4 +1139,4 @@ Steps 1 to 8 are built.
 - No tree inside one thread, and no agent that hands a running turn to another.
 - No goal and no plan in the queue. These live in the instructions of a preset.
 - No MCP servers that run as a command on a host, and no pages from them.
-- No roles in a team, no customers, no second region.
+- No roles for people, no customers, no second region.

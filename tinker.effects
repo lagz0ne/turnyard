@@ -1224,6 +1224,8 @@ thread.answerTries step writes{}
 thread.answered step writes{}
 thread.arrive value writes{}
 thread.ask step writes{}
+thread.askedAt value writes{}
+thread.askedNow value writes{}
 thread.atRest value writes{}
 thread.awaits value writes{}
 thread.back same writes{}

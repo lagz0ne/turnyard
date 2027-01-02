@@ -485,6 +485,9 @@ const old = { p: [{ give: ["@o", "x"] }, "end"] } as const;
 const both = { p: [{ give: ["@o"] }, "end"], q: [{ give: ["@o"] }, "end"] } as const;
 const around = { p: [{ give: ["@o"] }, "end"], o: [{ give: ["@p"] }, "end"] } as const;
 
+/** Its new thread writes back, and that makes it give again. */
+const round = { p: [{ give: ["x"] }, "end"], "p.1": [{ give: ["@p"] }, "end"] } as const;
+
 /** Words at once: for a thread that is at work, and for the one that it just started. */
 const calls = { p: [{ give: ["!o"] }, "end"] } as const;
 const steers = { p: [{ give: ["x"] }, { give: ["!p.1"] }, "end"] } as const;
@@ -492,6 +495,7 @@ const twice = { p: [{ give: ["x"] }, { give: ["y"] }, "end"] } as const;
 
 const tight = world(twice, narrow, 1, 0);
 const spare = world(twice, scarce, 0, 1);
+const rounds = world(round, scarce, 1, 0);
 const steered = world(steers, free, 1, 0);
 
 const walled = world(old, free, 1, 1, ["p", "o"], ["p"]);
@@ -517,6 +521,7 @@ const parts: Record<string, World> = {
   "words at once for its own thread, with a stop": world(steers, free, 0, 1),
   "one thread at a time": tight,
   "one message in all": spare,
+  "one message in all, and the answer makes it work again": rounds,
   "two threads that give work to each other": world(around, free, 0, 0, ["p", "o"]),
 };
 
@@ -608,6 +613,15 @@ const without: Record<string, Rules> = {
     ...base,
     in: spare,
     decide: wide({ maxTotal: 40 }),
+  },
+  "words that go round after one message of yours count together": {
+    ...base,
+    in: rounds,
+    decide: (ask) => {
+      const isRound = ask.input.kind === "send" && ask.input.order;
+      const thread = isRound && ask.thread ? { ...ask.thread, given: undefined } : ask.thread;
+      return base.decide({ ...ask, thread });
+    },
   },
   "after the stop nothing comes back": {
     ...base,

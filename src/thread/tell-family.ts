@@ -34,7 +34,7 @@ const give = operation({
 
     const { id, text, agent, old, check, immediate, steers } = child;
     const task = `${thread.id} ${group.id}`;
-    const { depth = 1, save } = group;
+    const { depth = 1, asked, save } = group;
     return {
       to: id,
       input: {
@@ -56,7 +56,7 @@ const give = operation({
         // Another agent cannot use it.
         account: agent === thread.agent ? thread.account : undefined,
         outside: thread.outside,
-        order: { thread: thread.id, task, depth, save, old, steers },
+        order: { thread: thread.id, task, depth, asked, save, old, steers },
       },
     };
   },

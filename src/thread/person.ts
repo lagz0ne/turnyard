@@ -113,19 +113,40 @@ const withOrder = operation({
   },
 });
 
-/** The thread after this task came. Your words start its count of messages again. Your stop counts more
+/** A newer message of a person starts the count of messages again, also when it came through other
+ * threads. Words that go round after the same message do not. */
+const askedAt = operation({
+  label: "thread.askedAt",
+  input: z.object({ thread: z.custom<Thread>(), at: z.number() }),
+  run: (_, { input: { thread, at } }): Thread =>
+    at > (thread.asked ?? 0) ? { ...thread, asked: at, given: undefined } : thread,
+});
+
+/** A person wrote here. Two servers can have other clocks, so it is always the newest. */
+const askedNow = operation({
+  label: "thread.askedNow",
+  input: z.object({ thread: z.custom<Thread>(), now: z.number() }),
+  depends: { askedAt },
+  run: ({ askedAt }, { input: { thread, now } }) =>
+    askedAt.run({ input: { thread, at: Math.max(now, (thread.asked ?? 0) + 1) } }),
+});
+
+/** The thread after this task came. Your stop counts more
  * than the work of another thread, and than what the agent plans itself. */
 const welcomed = operation({
   label: "thread.welcomed",
   input: z.object({ thread: z.custom<Thread>(), input: z.custom<InputOf<"send">>() }),
-  depends: { withOrder },
-  run: ({ withOrder }, { input: { thread, input } }): Thread => {
+  depends: { withOrder, askedAt, askedNow },
+  run: ({ withOrder, askedAt, askedNow }, { input: { thread, input } }): Thread => {
     const { task, order, outside = thread.outside } = input;
     if (order) {
-      return { ...thread, outside, orders: [...withOrder.run({ input: { thread, order } })] };
+      const orders = [...withOrder.run({ input: { thread, order } })];
+      const next = { ...thread, outside, orders };
+      return askedAt.run({ input: { thread: next, at: order.asked ?? 0 } });
     }
     if (task.other) return { ...thread, outside };
-    return { ...thread, outside, paused: false, given: undefined };
+    const next = { ...thread, outside, paused: false };
+    return askedNow.run({ input: { thread: next, now: task.at } });
   },
 });
 
@@ -229,14 +250,14 @@ const answerTries = operation({
 const answered = operation({
   label: "thread.answered",
   input: z.object({ ...open, question: z.custom<Question>() }),
-  depends: { step, callNow, callOver, answerTries },
-  run: ({ step, callNow, callOver, answerTries }, { input }): Step => {
+  depends: { step, callNow, callOver, answerTries, askedNow },
+  run: ({ step, callNow, callOver, answerTries, askedNow }, { input }): Step => {
     const { question, value, thread, now, line } = input;
     switch (question.about) {
       case "agent":
         // These are words of a person too.
         return step.run({
-          input: { thread: { ...thread, given: undefined }, now, bodies: [line] },
+          input: { thread: askedNow.run({ input: { thread, now } }), now, bodies: [line] },
         });
       case "may":
       case "happened":

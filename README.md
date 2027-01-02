@@ -401,7 +401,7 @@ roles:
 | `delivery`    | `queued`: its next task. `immediate`: into the task that it works on.                                                 |
 | `approval`    | `required`: you say yes each time. `none`: it goes without.                                                           |
 | `maxParallel` | So many open tasks at the same time, for this role.                                                                   |
-| `maxTotal`    | So many in total, until you write to the thread again.                                                                |
+| `maxTotal`    | So many in total for each message of yours.                                                                           |
 
 - **Nothing has a number that you do not see.** When a field is missing, the preset is not saved, and you hear which one.
 - **You can always do all.** The limits are for agents. And only you can say yes.

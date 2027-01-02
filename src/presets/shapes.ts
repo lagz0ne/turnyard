@@ -22,7 +22,7 @@ export const delegateShape = z.strictObject({
   approval: z.enum(["required", "none"]),
   /** Tasks that are open at the same time. */
   maxParallel: many,
-  /** Messages in total, until a person writes to the giver again. */
+  /** Messages in total, for each message of a person. */
   maxTotal: many,
 });
 

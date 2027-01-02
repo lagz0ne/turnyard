@@ -138,6 +138,8 @@ const groupShape = z.object({
   back: shareShape.shape.back,
   /** 1: a person wrote the task. */
   depth: z.optional(z.number()),
+  /** The message of a person that it comes from, by its time. */
+  asked: z.optional(z.number()),
   /** New ones start from these files. */
   save: z.optional(z.string()),
   /** Their results go to a task that has this check too. */
@@ -154,6 +156,8 @@ const orderShape = z.object({
   task: z.string(),
   /** 1: a person wrote the task in the other thread. */
   depth: z.number(),
+  /** The message of a person that it comes from, by its time. */
+  asked: z.optional(z.number()),
   /** The files when it came. */
   save: z.optional(z.string()),
   /** This thread was there before. */
@@ -435,8 +439,11 @@ export const threadShape = z.object({
   /** When its role may not change files: the save before its work, and the saves that came in since. */
   base: z.optional(z.string()),
   takes: z.optional(z.array(z.string())),
-  /** The messages that it gave to each role since a person wrote here. */
+  /** The messages that it gave to each role since `asked`. */
   given: z.optional(z.record(z.string(), z.number())),
+  /** The newest message of a person that its work comes from, by its time. That person wrote here, or
+   * in a thread that gave it work. */
+  asked: z.optional(z.number()),
   /** The agent's own session. The next run goes on with it. */
   session: z.optional(z.string()),
   /** The account that you chose for it. None: the project decides. */
