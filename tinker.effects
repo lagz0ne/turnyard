@@ -139,6 +139,7 @@ boxes.gitEnv value writes{}
 boxes.open key writes{}
 boxes.open plan writes{}
 boxes.proxyEnv value writes{}
+boxes.renewed value writes{}
 boxes.start value writes{}
 bridge.answer value writes{}
 bridge.ask no writes{}
@@ -492,6 +493,7 @@ files.readOne value writes{}
 files.serve value writes{}
 files.show value writes{}
 files.takeIn value writes{}
+folders.fetched value writes{}
 folders.fresh value writes{}
 folders.git value writes{}
 folders.has value writes{}
@@ -505,6 +507,7 @@ folders.newest value writes{}
 folders.open value writes{}
 folders.openStores value writes{}
 folders.paths value writes{}
+folders.renew value writes{}
 folders.settingOf value writes{}
 folders.startOf value writes{}
 folders.store value writes{}
@@ -1065,6 +1068,7 @@ pauses.list value writes{}
 pauses.now value writes{}
 pauses.turn value writes{}
 payers.choose value writes{}
+payers.firstOf value writes{}
 payers.fit value writes{}
 payers.fits value writes{}
 payers.heard value writes{}
@@ -1077,6 +1081,7 @@ payers.readIn key writes{}
 payers.readIn plan writes{}
 payers.readIn proxy writes{}
 payers.readIn value writes{}
+payers.sayNo value writes{}
 payers.secretOf value writes{}
 payers.spareFor value writes{}
 payers.whyNot value writes{}

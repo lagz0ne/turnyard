@@ -129,6 +129,7 @@ export const makeShip = async (options: {
     guest: mine.find,
     guests: mine.list,
     signIn: signIns.read,
+    limits: options.accounts,
   });
   const gateDir = join(home, "gate");
   const wanted = wishes();
@@ -240,6 +241,7 @@ export const makeShip = async (options: {
     pick: payer.pick,
     way: watched.openWay,
     secrets: exit.envFor,
+    renew: place.renew,
     once: runner.once,
   });
   const program = kit(from);

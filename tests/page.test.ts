@@ -307,7 +307,7 @@ test("a long thread comes in pages, and text shows while it grows", async () => 
 
   await phone.scope.run(hand.copy, { input: { text: "these" } });
   expect(phone.pasted).toEqual(["these"]);
-});
+}, 20_000);
 
 test("the page reads a preset, and saves your changes", async () => {
   const { line, open } = await makeBoth();

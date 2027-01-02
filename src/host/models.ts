@@ -39,7 +39,9 @@ export const accountShape = z
     }),
   );
 
-const accounts = tag<Readonly<Record<string, z.infer<typeof accountShape>>>>({
+export type Limits = Readonly<Record<string, z.infer<typeof accountShape>>>;
+
+const accounts = tag<Limits>({
   label: "models.accounts",
 });
 

@@ -500,6 +500,7 @@ export const makeHouse = async (
     guest: mine.find,
     guests: mine.list,
     signIn: signIns.read,
+    limits: options.accounts,
   });
   const { sealed, others } = makeOthers(home, closer, written.use, options);
   const diary = days({ book });
@@ -629,6 +630,7 @@ export const makeHouse = async (
     pick: payer.pick,
     way: watched.openWay,
     secrets: exit.envFor,
+    renew: place.renew,
     once: runner.once,
   });
   const program = kit(from);

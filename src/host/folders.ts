@@ -4,7 +4,7 @@ import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
-import { capsule, operation, tag } from "@tinkered/core";
+import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { Thread } from "@/thread/shapes";
@@ -236,15 +236,49 @@ git read-tree -u --reset "$save"
 if [ -n "$head" ]; then git read-tree "$head"; else git read-tree --empty; fi
 git update-index -q --refresh || true`;
 
+/** The last fetch of each store: two at once stand in each other's way. */
+const fetches = resource({
+  label: "folders.fetches",
+  factory: () => new Map<string, Promise<unknown>>(),
+});
+
+/** The store of the code has the branches that the repository has now. */
+const fetched = operation({
+  label: "folders.fetched",
+  input: z.object({ code: z.string() }),
+  depends: { git, fetches },
+  run: async ({ git, fetches }, { input: { code } }) => {
+    const args = ["-C", code, "fetch", "--quiet", "--prune"];
+    const before = fetches.get(code) ?? Promise.resolve();
+    const mine = before.catch(() => undefined).then(() => git.run({ input: { args } }));
+    fetches.set(code, mine);
+
+    await mine;
+  },
+});
+
+/** What a folder calls `origin` is the repository of now. It matters where Git reads the store, and
+ * not our gate: in a check, and in a command that is the agent. */
+const renew = operation({
+  label: "folders.renew",
+  input: z.object({ project: z.string(), repo: z.string() }),
+  depends: { storesOf, openStores, fetched },
+  run: async ({ storesOf, openStores, fetched }, { input }) => {
+    const { code = "", saves } = storesOf.run({ input });
+    await openStores.run({ input: { repo: input.repo, code, saves } });
+    await fetched.run({ input: { code } });
+  },
+});
+
 /** The newest commit of a repository, and the store that has it. */
 const newest = operation({
   label: "folders.newest",
   input: z.object({ project: z.string(), repo: z.string() }),
-  depends: { storesOf, openStores, git },
-  run: async ({ storesOf, openStores, git }, { input }) => {
+  depends: { storesOf, openStores, fetched, git },
+  run: async ({ storesOf, openStores, fetched, git }, { input }) => {
     const { code = "", saves } = storesOf.run({ input });
     await openStores.run({ input: { repo: input.repo, code, saves } });
-    await git.run({ input: { args: ["-C", code, "fetch", "--quiet", "--prune"] } });
+    await fetched.run({ input: { code } });
     return { code, commit: await git.run({ input: { args: ["-C", code, "rev-parse", "HEAD"] } }) };
   },
 });
@@ -321,13 +355,13 @@ const layOver = operation({
 const fresh = operation({
   label: "folders.fresh",
   input: z.object({ work: z.string(), code: z.optional(z.string()), fill: fillShape }),
-  depends: { git, make },
-  run: async ({ git, make }, { input: { work, code, fill } }) => {
+  depends: { fetched, make },
+  run: async ({ fetched, make }, { input: { work, code, fill } }) => {
     if (code === undefined) {
       return make.run({ input: { path: work, args: ["init", "--quiet"], fill } });
     }
 
-    await git.run({ input: { args: ["-C", code, "fetch", "--quiet", "--prune"] } });
+    await fetched.run({ input: { code } });
     // A save brings its own files.
     const files = fill ? ["--no-checkout"] : [];
     const args = ["clone", "--quiet", "--shared", ...files, code];
@@ -407,5 +441,5 @@ export const folders = capsule({
     once: onceSlot.required,
     gitEnv,
   },
-  exports: { open, has, newest, store, git },
+  exports: { open, has, newest, renew, store, git },
 });

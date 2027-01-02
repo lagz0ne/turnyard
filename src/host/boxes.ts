@@ -68,6 +68,11 @@ const secretsSlot = tag<Operation.Handle<Promise<Record<string, string>>, { who:
 
 const onceSlot = tag<Once>({ label: "boxes.once" });
 
+/** Fetches what the repository has now. */
+const renewSlot = tag<Operation.Handle<Promise<void>, { project: string; repo: string }>>({
+  label: "boxes.renew",
+});
+
 const PORT = 4000;
 
 /** In the container, this port is the door. Tools know addresses, not files. */
@@ -257,6 +262,21 @@ const open = operation({
   },
 });
 
+/** Before a command that reads the store, and not our gate: what the agent pushed is in the repository
+ * only. The answer is what its words start with. */
+const renewed = operation({
+  label: "boxes.renewed",
+  input: z.object({ project: z.string(), repo: z.optional(z.string()) }),
+  depends: { renew: renewSlot.required },
+  run: async ({ renew }, { input: { project, repo } }) => {
+    if (repo === undefined) return "";
+
+    const got = await renew.settle({ input: { project, repo } });
+    if (got.status === "success") return "";
+    return 'echo "(The repository did not answer, so origin can be too old.)"\n';
+  },
+});
+
 /** A command that is the agent. It works where the other agents work, with the same addresses, and no
  * account. */
 const bare = operation({
@@ -276,12 +296,14 @@ const bare = operation({
     launch: startSlot.required,
     end: endSlot.required,
     ready: readySlot.required,
+    renewed,
     proxyEnv,
   },
   run: async (deps, { input: { thread, command, until }, random }) => {
     const { repo, hosts, image } = deps.project.run({ input: { name: thread.project } });
     await deps.ready.run({ input: { image } });
     const place = await deps.place.run({ input: { thread, repo, image, until } });
+    const note = await deps.renewed.run({ input: { project: thread.project, repo } });
     const given = await deps.given.run({ input: { thread: thread.id } });
     const own = await deps.secrets.run({ input: { who: thread } });
     const { pass, end: endPass } = await deps.way.run({ input: { hosts, who: thread } });
@@ -305,7 +327,7 @@ const bare = operation({
             ...deps.proxyEnv.run({ input: { pass } }),
             HOME: "/home/agent",
           },
-          command: ["sh", "-c", ENTRY, "sh", "-c", `exec 2>&1\n${command}`],
+          command: ["sh", "-c", ENTRY, "sh", "-c", `exec 2>&1\n${note}${command}`],
         },
       },
     });
@@ -347,12 +369,14 @@ const check = operation({
     secrets: secretsSlot.required,
     once: onceSlot.required,
     ready: readySlot.required,
+    renewed,
     proxyEnv,
   },
   run: async (deps, { input: { thread, run, until } }) => {
     const { repo, hosts, image } = deps.project.run({ input: { name: thread.project } });
     await deps.ready.run({ input: { image } });
     const place = await deps.place.run({ input: { thread, repo, image, until } });
+    const note = await deps.renewed.run({ input: { project: thread.project, repo } });
     const own = await deps.secrets.run({ input: { who: thread } });
     const { pass, end } = await deps.way.run({ input: { hosts, who: thread } });
 
@@ -367,7 +391,7 @@ const check = operation({
             ...place.reads.map((path) => `${path}:${path}:ro`),
           ],
           script: ENTRY,
-          args: ["-c", PROVE, "check", run, String(CHECK / 1000)],
+          args: ["-c", PROVE, "check", `${note}${run}`, String(CHECK / 1000)],
           env: {
             ...own,
             ...place.env,
@@ -410,6 +434,7 @@ export const boxes = capsule({
     way: waySlot.required,
     secrets: secretsSlot.required,
     once: onceSlot.required,
+    renew: renewSlot.required,
   },
   exports: { open, bare, check },
 });

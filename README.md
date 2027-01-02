@@ -208,6 +208,7 @@ turnyard use shop work-key
 
 - So many model calls run at once, from all machines and servers together. The next ones wait in a line, and the agent sees only a slower answer. After four minutes it hears to come back later.
 - **`models`:** the account pays only for these, by the names that the agent sends. A proxy can have many models, and some cost much more. The gate refuses each other one, and the agent hears why.
+- **In a project with more accounts,** an agent with such a model takes the account that names it. Claude Code and Codex take the first one with no list. What you choose for a thread comes before that.
 - An account on a machine that joined has its limit in the `turnyard.json` of that machine.
 
 **Bring your own agent.** Each agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com) can do tasks too. Name it in `turnyard.json`, beside `projects`. This is [OpenCode](https://opencode.ai):
@@ -309,6 +310,7 @@ turnyard send shop --wait \
 ```
 
 - **The host runs the check, not the agent.** It must fail before the work, so that it shows something. If it passes already, nobody works, and the thread says so.
+- **It sees what the agent pushed.** The host fetches the repository first, so `git fetch origin` in a check has the newest commits.
 - **The task is done only when it passes after the work.** If it fails, the agent gets what the check wrote, and goes on. After `maxTries` of the preset, the thread asks you.
 - It runs in the folder of the thread, in a container with no account. It has 10 minutes.
 - On the page, write it below the first task of a new thread. In the API, it is `check`. An agent that gives work to others can give each one its check.

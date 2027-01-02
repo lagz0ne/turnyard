@@ -31,6 +31,7 @@ const begin = async (
   shop: { accounts: string[]; backup?: { ended?: string; full?: string } },
   secrets: Record<string, string>,
   env: Record<string, string> = {},
+  limits: Record<string, { models: string[] }> = {},
 ) => {
   const home = await mkdtemp(join(tmpdir(), "turnyard-payers-"));
   const official = capsule({
@@ -56,6 +57,7 @@ const begin = async (
     other: { command: ["sh"] },
     second: { command: ["sh"], calls: "codex" },
     missing: { command: ["no-such-agent"] },
+    deep: { command: ["sh"], calls: "codex", model: "deep/seek" },
   });
   const paused: string[] = [];
   const payer = payers({
@@ -66,6 +68,7 @@ const begin = async (
     guest: mine.find,
     guests: mine.list,
     signIn: signIns.read,
+    limits,
   });
   const scope = await createScope({
     capsules: [
@@ -274,6 +277,7 @@ test("an agent of yours needs an API key or a proxy for its kind of calls", asyn
     { project: "shop", agent: "codex", accounts: ["codex"] },
     { project: "shop", agent: "other", accounts: ["other"] },
     { project: "shop", agent: "second", accounts: ["codex"] },
+    { project: "shop", agent: "deep", accounts: ["codex"] },
   ]);
   // A plan cannot be its backup.
   await hear("other", refused);
@@ -282,4 +286,21 @@ test("an agent of yours needs an API key or a proxy for its kind of calls", asyn
   const plan = await begin({ accounts: ["work"] }, { work: PLAN });
   await expect(plan.pick(undefined, "other")).rejects.toThrow("for the calls of claude.");
   await expect(plan.pick(undefined, "codex")).rejects.toThrow("works in codex: work.");
+});
+
+test("an account for some models pays for these first, and for no other", async () => {
+  const signedIn = { chat: "sk-proj-a", router: "sk-proj-b", third: "sk-proj-c" };
+  const limits = { router: { models: ["deep/seek"] }, third: { models: ["a/b"] } };
+  const accounts = ["third", "chat", "router"];
+  const { pick, choose } = await begin({ accounts }, signedIn, {}, limits);
+  expect(await pick(undefined, "deep")).toEqual({ account: "router", spare: false });
+  expect(await pick("chat", "deep")).toEqual({ account: "chat", spare: false });
+  expect(await pick("third", "deep")).toEqual({ account: "router", spare: false });
+  expect(await choose("third", "deep")).toBe('"third" pays only for these models: a/b.');
+
+  // Nobody knows the model of these before they call, so one with no list pays.
+  expect(await pick(undefined, "codex")).toEqual({ account: "chat", spare: false });
+  expect(await pick(undefined, "second")).toEqual({ account: "chat", spare: false });
+  const alone = await begin({ accounts: ["third"] }, signedIn, {}, limits);
+  expect(await alone.pick(undefined, "codex")).toEqual({ account: "third", spare: false });
 });

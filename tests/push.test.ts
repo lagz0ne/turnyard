@@ -120,3 +120,40 @@ test("a folder with no repository has no remote", slow, async () => {
   );
   expect(out).toContain("No configured push destination");
 });
+
+test("a check sees what the task pushed", slow, async () => {
+  const { origin, log } = await makeOrigin();
+  const { send } = await begin({ repo: origin, rule: "yes" });
+
+  const check = "git fetch --quiet origin && git log --format=%s origin/main | grep -qx two";
+  const { code, out } = await send(
+    "a",
+    `${commit("two")}; run git push 2>&1; say Bye`,
+    "--check",
+    check,
+  );
+
+  expect(log("main")).toEqual(["two", "one"]);
+  expect(out).not.toContain("still fails");
+  expect(code).toBe(0);
+});
+
+test(
+  "a plain command sees the repository of now, and says so when it does not answer",
+  slow,
+  async () => {
+    const { origin, other } = await makeOrigin();
+    const { house } = await begin({ repo: origin, rule: "yes" });
+    const words = "git fetch --quiet origin && git log -1 --format=%s origin/main";
+    const run = (...more: string[]) =>
+      house.line(["send", "a", words, "--agent", "command", "--wait", ...more]);
+    expect((await run()).out).toContain("```\none\n```");
+
+    await other("two");
+    expect((await run()).out).toContain("```\ntwo\n```");
+
+    await rename(origin, `${origin}.away`);
+    const { out } = await run();
+    expect(out).toContain("(The repository did not answer, so origin can be too old.)\ntwo");
+  },
+);

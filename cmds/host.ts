@@ -156,6 +156,7 @@ await run(async ({ env, stdout, signal }) => {
     guest: mine.find,
     guests: mine.list,
     signIn: signIns.read,
+    limits: settings.data.accounts,
   });
   const gateDir = join(home, "gate");
   const wanted = wishes();
@@ -267,6 +268,7 @@ await run(async ({ env, stdout, signal }) => {
     pick: payer.pick,
     way: watched.openWay,
     secrets: exit.envFor,
+    renew: place.renew,
     once: runner.once,
   });
   const packed = {

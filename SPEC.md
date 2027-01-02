@@ -498,6 +498,7 @@ part({
 - When it fails after the work, the same turn goes on. The agent gets what the command wrote. After `maxTries` of the preset, you are asked: try again, or skip.
 - Only the check ends such a task. An agent that says "done" does not.
 - When the agent gave parts of the task to others, the check runs after their results came in and its own work on them ended.
+- Before a check or a plain command starts, the host fetches the repository. So `origin` has what the agent pushed. When the repository does not answer, the words of the command say so first.
 - A check has 10 minutes. One that cannot run is a fault, not a "no".
 - The ids come from the plan, such as `search/index`. So a second start sends nothing twice.
 
@@ -1001,6 +1002,7 @@ requests:
 - An answer from that gate goes in pieces, and an empty piece each 15 seconds says "still here". So a model can be silent for minutes. Without the last piece, the answer broke, and the agent asks again.
 - **A limit for each account** is the number of model calls at once, for all machines together. The next calls wait in a line. It counts at the gate that has the key.
 - **An account can have a list of models.** The gate refuses a call for each other one, before it leaves. So a proxy with many models cannot cost more than you meant.
+- **Who pays, when more than one account of the project fits:** the one that the person chose for the thread, else the one whose list has the model of the agent, else the first with no list, else the first.
 - A container sees no account. A switch changes the account in the gate, from the next run on. Session, folder and tasks stay.
 - Codex cannot read the thoughts that another account paid for. So after a switch it starts a new session, with the words of the thread.
 - Before a switch, the page says the cost: the next call has no cache.
@@ -1289,7 +1291,7 @@ The first size: 1,000 turns at once, 5,000 open pages, 300 hosts, 4 to 8 servers
 | 13. Secrets | Let an agent use a password or key that it never sees. |
 | 14. Password manager | Keep such a secret in the manager that you have already. |
 
-Steps 1 to 10, 12 and 13 are built.
+Steps 1 to 10, 12 and 13 are built. Step 14 waits: until then, Turnyard keeps each secret itself.
 
 **A step is done when its tests pass, not when it works once.** The tests stop each part at each point, and look if a task got lost.
 

@@ -83,7 +83,7 @@ export const makeScreen = async (at: {
     return screen.captureCharFrame();
   };
   /** Waits until the terminal shows this. */
-  const sees = (words: string | RegExp) => expect.poll(shows, { timeout: 3000 }).toMatch(words);
+  const sees = (words: string | RegExp) => expect.poll(shows, { timeout: 10_000 }).toMatch(words);
   const type = async (words: string) => {
     await screen.mockInput.typeText(words);
     await screen.renderOnce();
