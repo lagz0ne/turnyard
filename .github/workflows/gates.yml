@@ -137,10 +137,16 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           (cd dist && sha256sum turnyard-* > SHA256SUMS)
-          gh release create "v$VERSION" dist/* install.sh \
-            --target "$GITHUB_SHA" \
-            --title "Turnyard $VERSION" \
-            --notes-file "docs/releases/$VERSION.md"
+          # GitHub sometimes answers with an error of its own. Then a half-made release goes, and it starts again.
+          for try in 1 2 3; do
+            gh release create "v$VERSION" dist/* install.sh \
+              --target "$GITHUB_SHA" \
+              --title "Turnyard $VERSION" \
+              --notes-file "docs/releases/$VERSION.md" && exit 0
+            sleep 20
+            gh release delete "v$VERSION" --yes --cleanup-tag || true
+          done
+          exit 1
 
   # The file for a Mac joins the release when it is made.
   mac-release:
